@@ -26,7 +26,6 @@ import type {
   EmployeeSelectItem,
   DirectorItem,
   SalesCoordinatorItem,
-  SalesUserManagerItem,
 } from "./Types/CustomerTypes";
 import {
   getCustomerById,
@@ -44,7 +43,6 @@ import {
   getEmployees,
   getDirectors,
   getSalesCoordinators,
-  getSalesManagers,
 } from "./Services/CustomerMasterDataService";
 
 interface ViewCustomerModalProps {
@@ -98,7 +96,6 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
   const [employees, setEmployees] = useState<EmployeeSelectItem[]>([]);
   const [directors, setDirectors] = useState<DirectorItem[]>([]);
   const [salesCoordinators, setSalesCoordinators] = useState<SalesCoordinatorItem[]>([]);
-  const [, setSalesManagers] = useState<SalesUserManagerItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [validatingAddrId, setValidatingAddrId] = useState<number | null>(null);
   const [validationMsg, setValidationMsg] = useState<{
@@ -123,7 +120,6 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
             empData,
             dirData,
             scData,
-            smData,
             contactData,
           ] = await Promise.all([
             getCustomerById(customerId),
@@ -137,7 +133,6 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
             getEmployees().catch(() => []),
             getDirectors().catch(() => []),
             getSalesCoordinators().catch(() => []),
-            getSalesManagers().catch(() => []),
             getContactsByCompanyId(customerId).catch(() => []),
           ]);
 
@@ -153,7 +148,6 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
           setEmployees(Array.isArray(empData) ? empData : []);
           setDirectors(Array.isArray(dirData) ? dirData : []);
           setSalesCoordinators(Array.isArray(scData) ? scData : []);
-          setSalesManagers(Array.isArray(smData) ? smData : []);
           setContacts(Array.isArray(contactData) ? contactData : []);
           setAddresses(
             addrData && addrData.length > 0

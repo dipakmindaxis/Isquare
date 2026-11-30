@@ -69,15 +69,13 @@ using CompanyPlatform.CRM.Services.CustomerStatus;
             GetAllCustomerStatusesAsync()
         {
             _logger.LogInformation(
-                "Fetching all active customer statuses.");
+                "Fetching all customer statuses.");
 
             var statuses =
                 await _repository.GetAll();
 
             return statuses
-                .Where(x =>
-                    !x.IsDeleted &&
-                    x.IsActive)
+                .Where(x => !x.IsDeleted)
                 .Select(x => new CustomerStatusDto
                 {
                     CustomerStatusId =

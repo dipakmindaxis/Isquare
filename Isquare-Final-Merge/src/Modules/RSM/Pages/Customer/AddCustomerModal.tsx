@@ -46,7 +46,7 @@ import {
   getSalesCoordinators,
   getDirectors,
 } from "./Services/CustomerMasterDataService";
-import { validateEmail, validateMobile } from "./Utils/CustomerValidation";
+import { validateEmail, validateMobile, formatDateForApi } from "./Utils/CustomerValidation";
 import CustomerAddressSection from "./CustomerAddressSection";
 import SalesAssignmentSection from "./SalesAssignmentSection";
 
@@ -54,7 +54,6 @@ interface AddCustomerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  onViewCustomer?: (customerId: number) => void;
   existingCustomers?: Customer[];
 }
 
@@ -132,34 +131,6 @@ const INITIAL_FORM_STATE: CustomerFormState = {
   visitedDate: "",
   remarks: "",
   isActive: true,
-};
-
-const formatDateForApi = (dateStr?: string | null): string | null => {
-  if (!dateStr || !dateStr.trim()) return null;
-  const trimmed = dateStr.trim();
-
-  // DD-MM-YYYY or DD/MM/YYYY
-  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dmyMatch) {
-    const day = parseInt(dmyMatch[1], 10);
-    const month = parseInt(dmyMatch[2], 10) - 1;
-    const year = parseInt(dmyMatch[3], 10);
-    const d = new Date(Date.UTC(year, month, day));
-    return !isNaN(d.getTime()) ? d.toISOString() : null;
-  }
-
-  // YYYY-MM-DD
-  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (ymdMatch) {
-    const year = parseInt(ymdMatch[1], 10);
-    const month = parseInt(ymdMatch[2], 10) - 1;
-    const day = parseInt(ymdMatch[3], 10);
-    const d = new Date(Date.UTC(year, month, day));
-    return !isNaN(d.getTime()) ? d.toISOString() : null;
-  }
-
-  const d = new Date(trimmed);
-  return !isNaN(d.getTime()) ? d.toISOString() : null;
 };
 
 const AddCustomerModal: React.FC<AddCustomerModalProps> = ({

@@ -841,11 +841,6 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
                   loadMasterData();
                   fetchCustomers();
                 }}
-                onViewCustomer={(id) => {
-                  setIsAddModalOpen(false);
-                  setSelectedCustomerId(id);
-                  setIsViewModalOpen(true);
-                }}
               />
             ) : isEditModalOpen && selectedCustomerId ? (
               <EditCustomerModal
