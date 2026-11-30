@@ -2,25 +2,16 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Clock,
-  Contact,
-  PhoneCall,
-  Users2,
   CheckCircle2,
   Flag,
   CalendarCheck,
 } from "lucide-react";
 import { FollowUpMaster } from "../FollowUp/FollowUpMaster";
-import ContactTypes from "../ContactTypes/Pages/ContactTypes";
-import { CallTypeMaster } from "../CallType/CallTypeMaster";
-import { MeetingTypeMaster } from "../MeetingType/MeetingTypeMaster";
 import { ActivityTypeMaster } from "../ActivityType/ActivityTypeMaster";
 import { PriorityMaster } from "../Priority/PriorityMaster";
 
 export type FollowUpContactTab =
   | "follow-up"
-  | "contact-types"
-  | "call-type"
-  | "meeting-type"
   | "activity-type"
   | "priority";
 
@@ -43,24 +34,6 @@ const TABS: TabConfig[] = [
     icon: <Clock className="w-4 h-4" />,
   },
   {
-    id: "contact-types",
-    label: "Contact Types",
-    shortDesc: "Customer contact designations, department roles & persona categories",
-    icon: <Contact className="w-4 h-4" />,
-  },
-  {
-    id: "call-type",
-    label: "Call Types",
-    shortDesc: "Sales communication categories, outreach modes & phone call types",
-    icon: <PhoneCall className="w-4 h-4" />,
-  },
-  {
-    id: "meeting-type",
-    label: "Meeting Types",
-    shortDesc: "Discussion templates, site visit classifications & presentation formats",
-    icon: <Users2 className="w-4 h-4" />,
-  },
-  {
     id: "activity-type",
     label: "Activity Types",
     shortDesc: "Sales activity outcomes, engagement classifications & result types",
@@ -76,9 +49,6 @@ const TABS: TabConfig[] = [
 
 const TAB_ROUTES: Record<FollowUpContactTab, string> = {
   "follow-up": "/rsm/master/follow-up",
-  "contact-types": "/rsm/contact-types",
-  "call-type": "/rsm/master/call-type",
-  "meeting-type": "/rsm/master/meeting-type",
   "activity-type": "/rsm/master/activity-type",
   "priority": "/rsm/master/priority",
 };
@@ -92,9 +62,6 @@ export const FollowUpContactUpdatesMaster: React.FC<
 
   const validTabs: FollowUpContactTab[] = [
     "follow-up",
-    "contact-types",
-    "call-type",
-    "meeting-type",
     "activity-type",
     "priority",
   ];
@@ -168,9 +135,6 @@ export const FollowUpContactUpdatesMaster: React.FC<
       {/* Active Tab View */}
       <div className="w-full">
         {activeTab === "follow-up" && <FollowUpMaster isTab={true} />}
-        {activeTab === "contact-types" && <ContactTypes isTab={true} />}
-        {activeTab === "call-type" && <CallTypeMaster isTab={true} />}
-        {activeTab === "meeting-type" && <MeetingTypeMaster isTab={true} />}
         {activeTab === "activity-type" && <ActivityTypeMaster isTab={true} />}
         {activeTab === "priority" && <PriorityMaster isTab={true} />}
       </div>

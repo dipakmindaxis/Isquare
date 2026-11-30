@@ -10,13 +10,35 @@ import {
   FaTrash,
   FaFileInvoice,
   FaCheckCircle,
-  FaTimesCircle,
 } from "react-icons/fa";
-import { RefreshCw, FileText } from "lucide-react";
+import {
+  RefreshCw,
+  FileText,
+  Clock,
+  Calendar,
+  Filter,
+  RotateCcw,
+  X,
+  AlertCircle,
+  Building2,
+  UserCheck,
+  Tag,
+} from "lucide-react";
 import { toast } from "sonner";
+import apiClient from "../../../../API/apiClient";
+import { API_ENDPOINTS } from "../../../../API/apiConfig";
 import { getEnquiries, deleteEnquiry } from "./Services/EnquiryService";
+import {
+  getEnquiryStatuses,
+  getSalesManagers,
+  getBdeUsers,
+} from "./Services/EnquiryMasterDataService";
 import { getCustomers } from "../Customer/Services/CustomerService";
-import type { EnquiryDto } from "./Types/EnquiryTypes";
+import {
+  getDirectors,
+  getEmployees,
+} from "../Customer/Services/CustomerMasterDataService";
+import type { EnquiryDto, MasterItem } from "./Types/EnquiryTypes";
 import AddEnquiryModal from "./Components/AddEnquiryModal";
 
 // TODO: Import your View and Edit components once created
@@ -88,12 +110,139 @@ const actionButtonStyles = {
   delete: "bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white",
 };
 
+type QuickFilterType = "ALL" | "PENDING" | "IN_PROCESS" | "LAST_3_MONTHS" | "COMPLETED";
+
+const COMPLETED_STATUS_KEYWORDS = [
+  "completed",
+  "complete",
+  "closed",
+  "won",
+  "converted",
+  "done",
+  "order received",
+  "approved",
+];
+
+const IN_PROCESS_STATUS_KEYWORDS = [
+  "in process",
+  "in-process",
+  "in progress",
+  "in-progress",
+  "processing",
+];
+
+const getEnquiryRecordDate = (e: EnquiryDto): Date | null => {
+  const raw = e.enquiryDate || e.createdDate;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+const isWithinLastMonths = (e: EnquiryDto, months: number): boolean => {
+  if (!months || months <= 0) return true;
+  const d = getEnquiryRecordDate(e);
+  if (!d) return false;
+  const cutoff = new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setMonth(cutoff.getMonth() - months);
+  return d >= cutoff;
+};
+
+const isWithinLastDays = (e: EnquiryDto, days: number): boolean => {
+  if (!days || days <= 0) return true;
+  const d = getEnquiryRecordDate(e);
+  if (!d) return false;
+  const cutoff = new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - days);
+  return d >= cutoff;
+};
+
+const isWithinCalendarPeriod = (
+  e: EnquiryDto,
+  period: "daily" | "weekly" | "monthly" | "yearly"
+): boolean => {
+  const d = getEnquiryRecordDate(e);
+  if (!d) return false;
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (period === "daily") {
+    return d >= startOfToday;
+  }
+  if (period === "weekly") {
+    const startOfWeek = new Date(startOfToday);
+    startOfWeek.setDate(startOfWeek.getDate() - 6);
+    return d >= startOfWeek;
+  }
+  if (period === "monthly") {
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    return d >= startOfMonth;
+  }
+  if (period === "yearly") {
+    const startOfYear = new Date(now.getFullYear(), 0, 1);
+    return d >= startOfYear;
+  }
+  return true;
+};
+
+const isInProcessEnquiry = (e: EnquiryDto): boolean => {
+  const statusText = (e.enquiryStatusName || "").trim().toLowerCase();
+  const stageText = (e.enquiryStageName || "").trim().toLowerCase();
+  return IN_PROCESS_STATUS_KEYWORDS.some(
+    (kw) => statusText.includes(kw) || stageText.includes(kw)
+  );
+};
+
+const isCompletedEnquiry = (e: EnquiryDto): boolean => {
+  const statusText = (e.enquiryStatusName || "").trim().toLowerCase();
+  const stageText = (e.enquiryStageName || "").trim().toLowerCase();
+  return COMPLETED_STATUS_KEYWORDS.some(
+    (kw) => statusText.includes(kw) || stageText.includes(kw)
+  );
+};
+
+const isPendingEnquiry = (e: EnquiryDto): boolean => !isCompletedEnquiry(e);
+
 const EnquiryMaster: React.FC = () => {
   const [enquiries, setEnquiries] = useState<EnquiryDto[]>([]);
   const [companyNameMap, setCompanyNameMap] = useState<Record<number, string>>({});
+  const [statusOptions, setStatusOptions] = useState<MasterItem[]>([]);
+  const [customerOptions, setCustomerOptions] = useState<{ id: number; name: string }[]>([]);
+  const [directorOptions, setDirectorOptions] = useState<{ key: string; id?: number; name: string }[]>([]);
+  const [salesUserOptions, setSalesUserOptions] = useState<
+    { key: string; id?: number; name: string; directorKey?: string; directorId?: number }[]
+  >([]);
+  const [enquiryQuotationStatuses, setEnquiryQuotationStatuses] = useState<Record<number, string[]>>({});
+  const [quotationStatusOptions, setQuotationStatusOptions] = useState<string[]>([
+    "Draft",
+    "Sent",
+    "UnderReview",
+    "Approved",
+    "Won",
+    "Lost",
+    "Cancelled",
+    "Revised",
+    "Expired",
+  ]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Filter States
   const [filterText, setFilterText] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState<string>("All");
+  const [quickFilter, setQuickFilter] = useState<QuickFilterType>("ALL");
+  const [periodPreset, setPeriodPreset] = useState<string>("");
+  const [customMonths, setCustomMonths] = useState<string>("");
+  const [customDays, setCustomDays] = useState<string>("");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [selectedEnquiryStatus, setSelectedEnquiryStatus] = useState<string>("");
+  const [selectedQuotationStatus, setSelectedQuotationStatus] = useState<string>("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [selectedDirector, setSelectedDirector] = useState<string>("");
+  const [selectedSalesUser, setSelectedSalesUser] = useState<string>("");
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+  const [resetPaginationToggle, setResetPaginationToggle] = useState(false);
 
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -111,18 +260,196 @@ const EnquiryMaster: React.FC = () => {
   const fetchEnquiries = async () => {
     setIsLoading(true);
     try {
-      const [data, custList] = await Promise.all([
+      const [
+        data,
+        custList,
+        statusesRes,
+        managersRes,
+        bdesRes,
+        directorsRes,
+        employeesRes,
+        quotationsRes,
+      ] = await Promise.all([
         getEnquiries(),
         getCustomers().catch(() => []),
+        getEnquiryStatuses().catch(() => []),
+        getSalesManagers().catch(() => []),
+        getBdeUsers().catch(() => []),
+        getDirectors().catch(() => []),
+        getEmployees().catch(() => []),
+        apiClient.get(API_ENDPOINTS.Quotations).catch(() => ({ data: [] })),
       ]);
-      setEnquiries(Array.isArray(data) ? data : []);
+
+      const enquiryList = Array.isArray(data) ? data : [];
+      setEnquiries(enquiryList);
+
+      // Build Customer / Company Name lookup & dropdown options dynamically
       const map: Record<number, string> = {};
+      const custMap = new Map<number, string>();
       (custList || []).forEach((c: any) => {
         const cid = Number(c.customerId || c.companyId || 0);
         const cName = (c.companyName || c.customerName || "").trim();
-        if (cid > 0 && cName) map[cid] = cName;
+        if (cid > 0 && cName) {
+          map[cid] = cName;
+          custMap.set(cid, cName);
+        }
+      });
+      enquiryList.forEach((e) => {
+        if (e.customerId > 0 && !custMap.has(e.customerId) && e.customerName?.trim()) {
+          custMap.set(e.customerId, e.customerName.trim());
+        }
       });
       setCompanyNameMap(map);
+      setCustomerOptions(
+        Array.from(custMap.entries())
+          .map(([id, name]) => ({ id, name }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      // Build Enquiry Status dropdown options dynamically
+      const statusMap = new Map<string, MasterItem>();
+      (statusesRes || []).forEach((s) => {
+        if (s.name) statusMap.set(s.name.toLowerCase(), s);
+      });
+      enquiryList.forEach((e) => {
+        const sName = (e.enquiryStatusName || "").trim();
+        if (sName && !statusMap.has(sName.toLowerCase())) {
+          statusMap.set(sName.toLowerCase(), {
+            id: e.enquiryStatusId || 0,
+            name: sName,
+          });
+        }
+      });
+      setStatusOptions(
+        Array.from(statusMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      // Build Director & Sales User hierarchy dynamically
+      const dirMap = new Map<string, { key: string; id?: number; name: string }>();
+      const addDirector = (id?: number | null, name?: string | null) => {
+        const clean = (name || "").trim();
+        if (!clean || clean === "-") return;
+        const key = clean.toLowerCase();
+        if (!dirMap.has(key)) {
+          dirMap.set(key, { key, id: id && id > 0 ? id : undefined, name: clean });
+        } else if (id && id > 0 && !dirMap.get(key)!.id) {
+          dirMap.get(key)!.id = id;
+        }
+      };
+
+      (directorsRes || []).forEach((d: any) =>
+        addDirector(
+          Number(d.directorId || d.id || 0) || undefined,
+          d.directorName || d.DirectorName || d.name || d.Name
+        )
+      );
+      (managersRes || []).forEach((m: any) => addDirector(m.id, m.name));
+      (employeesRes || []).forEach((emp) => {
+        if ((emp.designation || "").toLowerCase().includes("director")) {
+          addDirector(emp.id, emp.fullName);
+        }
+        if (emp.reportingTo && emp.reportingToName) {
+          addDirector(emp.reportingTo, emp.reportingToName);
+        }
+      });
+      enquiryList.forEach((e) => {
+        addDirector(e.salesManagerId, e.salesManagerName);
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      const suMap = new Map<
+        string,
+        { key: string; id?: number; name: string; directorKey?: string; directorId?: number }
+      >();
+      const addSalesUser = (
+        id?: number | null,
+        name?: string | null,
+        directorId?: number | null,
+        directorName?: string | null
+      ) => {
+        const clean = (name || "").trim();
+        if (!clean || clean === "-") return;
+        const key = clean.toLowerCase();
+        const dirClean = (directorName || "").trim();
+        const dirKey = dirClean && dirClean !== "-" ? dirClean.toLowerCase() : undefined;
+        const existing = suMap.get(key);
+        if (!existing) {
+          suMap.set(key, {
+            key,
+            id: id && id > 0 ? id : undefined,
+            name: clean,
+            directorKey: dirKey,
+            directorId: directorId && directorId > 0 ? directorId : undefined,
+          });
+        } else {
+          if (id && id > 0 && !existing.id) existing.id = id;
+          if (dirKey && !existing.directorKey) existing.directorKey = dirKey;
+          if (directorId && directorId > 0 && !existing.directorId) existing.directorId = directorId;
+        }
+      };
+
+      (employeesRes || []).forEach((emp) => {
+        addSalesUser(emp.id, emp.fullName, emp.reportingTo, emp.reportingToName);
+      });
+      (bdesRes || []).forEach((b: any) => addSalesUser(b.id, b.name));
+      enquiryList.forEach((e) => {
+        addSalesUser(e.bdeUserId, e.bdeUserName, e.salesManagerId, e.salesManagerName);
+      });
+      setSalesUserOptions(
+        Array.from(suMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      // Build Enquiry -> Quotation Status lookup (deduplicated by latest revision per QuotationNumber)
+      const rawQuotations = Array.isArray(quotationsRes?.data)
+        ? quotationsRes.data
+        : Array.isArray((quotationsRes?.data as any)?.data)
+          ? (quotationsRes.data as any).data
+          : [];
+      const latestQuotationMap = new Map<string, any>();
+      rawQuotations.forEach((q: any) => {
+        if (q.isDeleted || q.IsDeleted) return;
+        const qNum = String(q.quotationNumber ?? q.QuotationNumber ?? "").trim().toUpperCase();
+        const qId = Number(q.quotationId ?? q.QuotationId ?? 0);
+        const rev = Number(q.revisionNumber ?? q.RevisionNumber ?? 0);
+        const groupKey = qNum || `ID-${qId}`;
+        const existing = latestQuotationMap.get(groupKey);
+        if (
+          !existing ||
+          rev > Number(existing.revisionNumber ?? existing.RevisionNumber ?? 0) ||
+          (rev === Number(existing.revisionNumber ?? existing.RevisionNumber ?? 0) &&
+            qId > Number(existing.quotationId ?? existing.QuotationId ?? 0))
+        ) {
+          latestQuotationMap.set(groupKey, q);
+        }
+      });
+
+      const eqStatusMap: Record<number, string[]> = {};
+      const discoveredStatuses = new Set<string>([
+        "Draft",
+        "Sent",
+        "UnderReview",
+        "Approved",
+        "Won",
+        "Lost",
+        "Cancelled",
+        "Revised",
+        "Expired",
+      ]);
+      latestQuotationMap.forEach((q) => {
+        const eid = Number(q.enquiryId ?? q.EnquiryId ?? 0);
+        const st = String(q.status ?? q.Status ?? "").trim();
+        if (st) discoveredStatuses.add(st);
+        if (eid > 0 && st) {
+          if (!eqStatusMap[eid]) eqStatusMap[eid] = [];
+          if (!eqStatusMap[eid].some((x) => x.toLowerCase() === st.toLowerCase())) {
+            eqStatusMap[eid].push(st);
+          }
+        }
+      });
+      setEnquiryQuotationStatuses(eqStatusMap);
+      setQuotationStatusOptions(Array.from(discoveredStatuses));
     } catch (error) {
       toast.error("Failed to load enquiries.");
       setEnquiries([]);
@@ -138,31 +465,253 @@ const EnquiryMaster: React.FC = () => {
     fetchEnquiries();
   }, []);
 
+  const validateDates = (from: string, to: string): boolean => {
+    if (from && to) {
+      const f = new Date(from);
+      const t = new Date(to);
+      if (f > t) {
+        setDateError("From Date cannot be later than To Date.");
+        return false;
+      }
+    }
+    setDateError(null);
+    return true;
+  };
+
+  const handleFromDateChange = (val: string) => {
+    setFromDate(val);
+    validateDates(val, toDate);
+    setResetPaginationToggle((p) => !p);
+  };
+
+  const handleToDateChange = (val: string) => {
+    setToDate(val);
+    validateDates(fromDate, val);
+    setResetPaginationToggle((p) => !p);
+  };
+
+  const handleQuickFilterSelect = (qf: QuickFilterType) => {
+    setQuickFilter(qf);
+    if (qf === "LAST_3_MONTHS") {
+      setPeriodPreset("3");
+    } else if (periodPreset === "3" && qf === "ALL") {
+      setPeriodPreset("");
+    }
+    setResetPaginationToggle((p) => !p);
+  };
+
+  const handleResetFilters = () => {
+    setFilterText("");
+    setQuickFilter("ALL");
+    setPeriodPreset("");
+    setCustomMonths("");
+    setCustomDays("");
+    setFromDate("");
+    setToDate("");
+    setDateError(null);
+    setSelectedEnquiryStatus("");
+    setSelectedQuotationStatus("");
+    setSelectedCustomerId("");
+    setSelectedDirector("");
+    setSelectedSalesUser("");
+    setResetPaginationToggle((p) => !p);
+  };
+
+  const hasActiveFilters = Boolean(
+    filterText.trim() ||
+      quickFilter !== "ALL" ||
+      periodPreset ||
+      customMonths ||
+      customDays ||
+      fromDate ||
+      toDate ||
+      selectedEnquiryStatus ||
+      selectedQuotationStatus ||
+      selectedCustomerId ||
+      selectedDirector ||
+      selectedSalesUser
+  );
+
+  const selectedDirectorObj = useMemo(
+    () => directorOptions.find((d) => d.key === selectedDirector) || null,
+    [directorOptions, selectedDirector]
+  );
+
+  const filteredSalesUserOptions = useMemo(() => {
+    if (!selectedDirector) return salesUserOptions;
+    return salesUserOptions.filter((u) => {
+      if (u.directorKey && u.directorKey === selectedDirector) return true;
+      if (
+        selectedDirectorObj?.id &&
+        u.directorId &&
+        u.directorId === selectedDirectorObj.id
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [salesUserOptions, selectedDirector, selectedDirectorObj]);
+
+  const activePeriodFilter = useMemo(() => {
+    if (
+      periodPreset === "daily" ||
+      periodPreset === "weekly" ||
+      periodPreset === "monthly" ||
+      periodPreset === "yearly"
+    ) {
+      return {
+        unit: "calendar" as const,
+        period: periodPreset as "daily" | "weekly" | "monthly" | "yearly",
+      };
+    }
+    if (periodPreset === "custom_days") {
+      const n = Number(customDays);
+      return Number.isFinite(n) && n > 0 ? { unit: "days" as const, value: n } : null;
+    }
+    if (periodPreset.endsWith("d")) {
+      const n = Number(periodPreset.slice(0, -1));
+      return Number.isFinite(n) && n > 0 ? { unit: "days" as const, value: n } : null;
+    }
+    if (periodPreset === "custom") {
+      const n = Number(customMonths);
+      return Number.isFinite(n) && n > 0 ? { unit: "months" as const, value: n } : null;
+    }
+    if (periodPreset) {
+      const n = Number(periodPreset);
+      return Number.isFinite(n) && n > 0 ? { unit: "months" as const, value: n } : null;
+    }
+    if (quickFilter === "LAST_3_MONTHS") return { unit: "months" as const, value: 3 };
+    return null;
+  }, [periodPreset, customMonths, customDays, quickFilter]);
+
   const filteredEnquiries = useMemo(() => {
+    if (dateError) return [];
+
+    const search = filterText.trim().toLowerCase();
+    const fromBoundary = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
+    const toBoundary = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
+
     return enquiries.filter((e) => {
-      const search = filterText.toLowerCase();
       const companyDisplay = (e.customerId && companyNameMap[e.customerId]) || e.customerName || "";
+
       const matchesSearch =
+        !search ||
         (e.enquiryNumber || "").toLowerCase().includes(search) ||
         companyDisplay.toLowerCase().includes(search) ||
         (e.customerName || "").toLowerCase().includes(search) ||
-        (e.requirementSubject || "").toLowerCase().includes(search);
+        (e.requirementSubject || "").toLowerCase().includes(search) ||
+        (e.enquiryStatusName || "").toLowerCase().includes(search) ||
+        (e.salesManagerName || "").toLowerCase().includes(search) ||
+        (e.bdeUserName || "").toLowerCase().includes(search);
+
+      const matchesQuickFilter =
+        quickFilter === "ALL" ||
+        (quickFilter === "PENDING" && isPendingEnquiry(e)) ||
+        (quickFilter === "IN_PROCESS" && isInProcessEnquiry(e)) ||
+        (quickFilter === "COMPLETED" && isCompletedEnquiry(e)) ||
+        (quickFilter === "LAST_3_MONTHS" && isWithinLastMonths(e, 3));
+
+      const matchesPeriod =
+        !activePeriodFilter ||
+        (activePeriodFilter.unit === "calendar"
+          ? isWithinCalendarPeriod(e, activePeriodFilter.period)
+          : activePeriodFilter.unit === "days"
+            ? isWithinLastDays(e, activePeriodFilter.value)
+            : isWithinLastMonths(e, activePeriodFilter.value));
+
+      let matchesDateRange = true;
+      if (fromBoundary || toBoundary) {
+        const recDate = getEnquiryRecordDate(e);
+        if (!recDate) {
+          matchesDateRange = false;
+        } else {
+          if (fromBoundary && recDate < fromBoundary) matchesDateRange = false;
+          if (toBoundary && recDate > toBoundary) matchesDateRange = false;
+        }
+      }
 
       const matchesStatus =
-        selectedStatus === "All" ||
-        (selectedStatus === "Active" && e.isActive) ||
-        (selectedStatus === "Inactive" && !e.isActive);
+        !selectedEnquiryStatus ||
+        (e.enquiryStatusName || "").trim().toLowerCase() ===
+          selectedEnquiryStatus.trim().toLowerCase();
 
-      return matchesSearch && matchesStatus;
+      const linkedQuotationStatuses = enquiryQuotationStatuses[e.enquiryId] || [];
+      const matchesQuotationStatus =
+        !selectedQuotationStatus ||
+        (selectedQuotationStatus === "NOT_QUOTED"
+          ? linkedQuotationStatuses.length === 0
+          : linkedQuotationStatuses.some(
+              (qs) => qs.trim().toLowerCase() === selectedQuotationStatus.trim().toLowerCase()
+            ));
+
+      const matchesCustomer =
+        !selectedCustomerId || String(e.customerId) === selectedCustomerId;
+
+      const matchesDirector = (() => {
+        if (!selectedDirector) return true;
+        const dirNameMatch =
+          (e.salesManagerName || "").trim().toLowerCase() === selectedDirector;
+        const dirIdMatch =
+          Boolean(selectedDirectorObj?.id) &&
+          e.salesManagerId === selectedDirectorObj?.id;
+        if (dirNameMatch || dirIdMatch) return true;
+        const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
+        const suEntry = salesUserOptions.find(
+          (u) =>
+            (bdeKey && u.key === bdeKey) ||
+            (e.bdeUserId && u.id === e.bdeUserId)
+        );
+        if (suEntry) {
+          if (suEntry.directorKey === selectedDirector) return true;
+          if (selectedDirectorObj?.id && suEntry.directorId === selectedDirectorObj.id)
+            return true;
+        }
+        return false;
+      })();
+
+      const matchesSalesUser =
+        !selectedSalesUser ||
+        (e.bdeUserName || "").trim().toLowerCase() === selectedSalesUser ||
+        (e.salesManagerName || "").trim().toLowerCase() === selectedSalesUser;
+
+      return (
+        matchesSearch &&
+        matchesQuickFilter &&
+        matchesPeriod &&
+        matchesDateRange &&
+        matchesStatus &&
+        matchesQuotationStatus &&
+        matchesCustomer &&
+        matchesDirector &&
+        matchesSalesUser
+      );
     });
-  }, [enquiries, filterText, selectedStatus]);
+  }, [
+    enquiries,
+    companyNameMap,
+    filterText,
+    quickFilter,
+    activePeriodFilter,
+    fromDate,
+    toDate,
+    dateError,
+    selectedEnquiryStatus,
+    selectedQuotationStatus,
+    enquiryQuotationStatuses,
+    selectedCustomerId,
+    selectedDirector,
+    selectedDirectorObj,
+    salesUserOptions,
+    selectedSalesUser,
+  ]);
 
-  // Analytics / Statistics
+  // Analytics / Statistics (computed dynamically from loaded enquiries)
   const stats = useMemo(() => {
     const total = enquiries.length;
-    const active = enquiries.filter((e) => e.isActive).length;
-    const inactive = total - active;
-    return { total, active, inactive };
+    const pending = enquiries.filter((e) => isPendingEnquiry(e)).length;
+    const last3Months = enquiries.filter((e) => isWithinLastMonths(e, 3)).length;
+    const completed = enquiries.filter((e) => isCompletedEnquiry(e)).length;
+    return { total, pending, last3Months, completed };
   }, [enquiries]);
 
   const handleDeleteRequest = (enquiry: EnquiryDto) => {
@@ -302,22 +851,6 @@ const EnquiryMaster: React.FC = () => {
 
   return (
     <div className="p-4 md:p-6 bg-gray-50 min-h-full space-y-6">
-      {/* Top Main Header Card */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-5 pb-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <FileText className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-[#00234a]">
-                Enquiry Master
-              </h1>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <div className="w-full">
         {isAddModalOpen ? (
           <AddEnquiryModal
@@ -380,9 +913,17 @@ const EnquiryMaster: React.FC = () => {
               </div>
             </div>
 
-            {/* Analytics / Stats Bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3 sm:gap-4">
+            {/* Analytics / Summary Cards (Clickable to Filter) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <button
+                type="button"
+                onClick={() => handleQuickFilterSelect("ALL")}
+                className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${
+                  quickFilter === "ALL"
+                    ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+                    : "border-gray-100"
+                }`}
+              >
                 <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
                   <FaFileInvoice size={20} />
                 </div>
@@ -392,65 +933,430 @@ const EnquiryMaster: React.FC = () => {
                   </p>
                   <p className="text-2xl font-bold text-gray-800">{stats.total}</p>
                 </div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3 sm:gap-4">
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickFilterSelect("PENDING")}
+                className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${
+                  quickFilter === "PENDING"
+                    ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+                    : "border-gray-100"
+                }`}
+              >
+                <div className="p-3 bg-amber-50 text-amber-600 rounded-xl shrink-0">
+                  <Clock size={20} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+                    Pending Enquiries
+                  </p>
+                  <p className="text-2xl font-bold text-amber-600">{stats.pending}</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickFilterSelect("LAST_3_MONTHS")}
+                className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${
+                  quickFilter === "LAST_3_MONTHS"
+                    ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+                    : "border-gray-100"
+                }`}
+              >
+                <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
+                  <Calendar size={20} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+                    Last 3 Months Enquiries
+                  </p>
+                  <p className="text-2xl font-bold text-indigo-600">{stats.last3Months}</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickFilterSelect("COMPLETED")}
+                className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${
+                  quickFilter === "COMPLETED"
+                    ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+                    : "border-gray-100"
+                }`}
+              >
                 <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
                   <FaCheckCircle size={20} />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
-                    Active Enquiries
+                    Completed Enquiries
                   </p>
-                  <p className="text-2xl font-bold text-emerald-600">{stats.active}</p>
+                  <p className="text-2xl font-bold text-emerald-600">{stats.completed}</p>
                 </div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3 sm:gap-4 sm:col-span-2 lg:col-span-1">
-                <div className="p-3 bg-rose-50 text-rose-600 rounded-xl shrink-0">
-                  <FaTimesCircle size={20} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
-                    Inactive Enquiries
-                  </p>
-                  <p className="text-2xl font-bold text-rose-600">{stats.inactive}</p>
-                </div>
-              </div>
+              </button>
             </div>
 
-            {/* Filter & Search Bar */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 sm:gap-4">
-              <div className="relative w-full md:w-96">
-                <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
-                <input
-                  type="text"
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  placeholder="Search by number, company, subject..."
-                  className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
-                />
-              </div>
+            {/* Filter & Search Bar (Audit Log Reference Style) */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (validateDates(fromDate, toDate)) {
+                    setResetPaginationToggle((p) => !p);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 sm:gap-4">
+                  {/* Main Search Input */}
+                  <div className="relative w-full lg:w-80 xl:w-96">
+                    <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
+                    <input
+                      type="text"
+                      value={filterText}
+                      onChange={(e) => {
+                        setFilterText(e.target.value);
+                        setResetPaginationToggle((p) => !p);
+                      }}
+                      placeholder="Search by number, company, subject, user..."
+                      className="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
+                    />
+                    {filterText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterText("");
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
 
-              <div className="flex items-center justify-between sm:justify-start gap-2 w-full md:w-auto">
-                <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">
-                  Status:
-                </span>
-                <div className="flex bg-gray-100 p-1 rounded-lg flex-1 sm:flex-initial">
-                  {["All", "Active", "Inactive"].map((st) => (
+                  {/* Quick View Pills */}
+                  <div className="flex items-center justify-between sm:justify-start gap-2 w-full lg:w-auto">
+                    <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">
+                      View:
+                    </span>
+                    <div className="flex bg-gray-100 p-1 rounded-lg flex-1 sm:flex-initial overflow-x-auto">
+                      {(
+                        [
+                          { id: "ALL", label: "All Enquiries" },
+                          { id: "PENDING", label: "Pending" },
+                          { id: "IN_PROCESS", label: "In Process" },
+                          { id: "LAST_3_MONTHS", label: "Last 3 Months" },
+                          { id: "COMPLETED", label: "Completed" },
+                        ] as { id: QuickFilterType; label: string }[]
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => handleQuickFilterSelect(tab.id)}
+                          className={`flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-all text-center whitespace-nowrap cursor-pointer ${
+                            quickFilter === tab.id
+                              ? "bg-white text-[#FF8500] shadow-sm font-semibold"
+                              : "text-gray-500 hover:text-gray-900"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Action Buttons: Filters Toggle, Search, Reset */}
+                  <div className="flex items-center gap-2 self-end lg:self-auto shrink-0">
                     <button
-                      key={st}
                       type="button"
-                      onClick={() => setSelectedStatus(st)}
-                      className={`flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-all text-center ${
-                        selectedStatus === st
-                          ? "bg-white text-[#FF8500] shadow-sm font-semibold"
-                          : "text-gray-500 hover:text-gray-900"
+                      onClick={() => setIsFiltersExpanded((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-semibold transition cursor-pointer ${
+                        isFiltersExpanded || hasActiveFilters
+                          ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
+                          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 shadow-sm"
                       }`}
+                      title="Toggle advanced filters"
                     >
-                      {st}
+                      <Filter className="w-3.5 h-3.5" />
+                      <span>Filters</span>
+                      {hasActiveFilters && (
+                        <span className="w-2 h-2 rounded-full bg-[#FF7900]" />
+                      )}
                     </button>
-                  ))}
+
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="rounded-lg bg-[#00234a] hover:bg-[#FF7900] px-4 py-2 text-sm font-semibold text-white shadow-sm transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <FaSearch size={12} />
+                      <span>Search</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      disabled={isLoading}
+                      title="Reset all filters"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 font-semibold text-sm shadow-sm transition cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-gray-500" />
+                      <span>Reset</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+
+                {/* Date Validation Alert */}
+                {dateError && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>{dateError}</span>
+                  </div>
+                )}
+
+                {/* Collapsible Advanced Filter Drawer */}
+                {isFiltersExpanded && (
+                  <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {/* Flexible Months / Calendar Period */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Time Period</span>
+                      </label>
+                      <select
+                        value={periodPreset}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPeriodPreset(val);
+                          if (val !== "custom") setCustomMonths("");
+                          if (val !== "custom_days") setCustomDays("");
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Time</option>
+                        <option value="daily">Daily (Today)</option>
+                        <option value="weekly">Weekly (Last 7 Days)</option>
+                        <option value="monthly">Monthly (This Month)</option>
+                        <option value="yearly">Yearly (This Year)</option>
+                        <option value="2d">Last 2 Days</option>
+                        <option value="7d">Last 7 Days</option>
+                        <option value="15d">Last 15 Days</option>
+                        <option value="30d">Last 30 Days</option>
+                        <option value="2">Last 2 Months</option>
+                        <option value="3">Last 3 Months</option>
+                        <option value="6">Last 6 Months</option>
+                        <option value="12">Last 12 Months</option>
+                        <option value="15">Last 15 Months</option>
+                        <option value="custom_days">Custom Days...</option>
+                        <option value="custom">Custom Months...</option>
+                      </select>
+                      {periodPreset === "custom_days" && (
+                        <input
+                          type="number"
+                          min="1"
+                          max="3650"
+                          placeholder="Enter days ago (e.g. 2)"
+                          value={customDays}
+                          onChange={(e) => {
+                            setCustomDays(e.target.value);
+                            setResetPaginationToggle((p) => !p);
+                          }}
+                          className="mt-1.5 w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                        />
+                      )}
+                      {periodPreset === "custom" && (
+                        <input
+                          type="number"
+                          min="1"
+                          max="120"
+                          placeholder="Enter months (e.g. 4)"
+                          value={customMonths}
+                          onChange={(e) => {
+                            setCustomMonths(e.target.value);
+                            setResetPaginationToggle((p) => !p);
+                          }}
+                          className="mt-1.5 w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                        />
+                      )}
+                    </div>
+
+                    {/* From Date */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                        <span>From Date</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => handleFromDateChange(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      />
+                    </div>
+
+                    {/* To Date */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                        <span>To Date</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(e) => handleToDateChange(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      />
+                    </div>
+
+                    {/* Director */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <UserCheck className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Director</span>
+                      </label>
+                      <select
+                        value={selectedDirector}
+                        onChange={(e) => {
+                          const newDir = e.target.value;
+                          setSelectedDirector(newDir);
+                          if (newDir && selectedSalesUser) {
+                            const dirObj = directorOptions.find((d) => d.key === newDir);
+                            const suStillValid = salesUserOptions.some(
+                              (u) =>
+                                u.key === selectedSalesUser &&
+                                (u.directorKey === newDir ||
+                                  (dirObj?.id && u.directorId === dirObj.id))
+                            );
+                            if (!suStillValid) setSelectedSalesUser("");
+                          }
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Directors</option>
+                        {directorOptions.map((d) => (
+                          <option key={d.key} value={d.key}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Sales User (Filtered by Director) */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <UserCheck className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Sales User</span>
+                      </label>
+                      <select
+                        value={selectedSalesUser}
+                        onChange={(e) => {
+                          setSelectedSalesUser(e.target.value);
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Sales Users</option>
+                        {filteredSalesUserOptions.map((u) => (
+                          <option key={u.key} value={u.key}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Customer / Company Name */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Customer / Company</span>
+                      </label>
+                      <select
+                        value={selectedCustomerId}
+                        onChange={(e) => {
+                          setSelectedCustomerId(e.target.value);
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Companies</option>
+                        {customerOptions.map((c) => (
+                          <option key={c.id} value={String(c.id)}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Enquiry Status */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Enquiry Status</span>
+                      </label>
+                      <select
+                        value={selectedEnquiryStatus}
+                        onChange={(e) => {
+                          setSelectedEnquiryStatus(e.target.value);
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Statuses</option>
+                        {statusOptions.map((st) => (
+                          <option key={`${st.id}-${st.name}`} value={st.name}>
+                            {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Quotation Status */}
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-gray-400" />
+                        <span>Quotation Status</span>
+                      </label>
+                      <select
+                        value={selectedQuotationStatus}
+                        onChange={(e) => {
+                          setSelectedQuotationStatus(e.target.value);
+                          setResetPaginationToggle((p) => !p);
+                        }}
+                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+                      >
+                        <option value="">All Quotation Statuses</option>
+                        <option value="NOT_QUOTED">Pending Quotation (Not Quoted)</option>
+                        {quotationStatusOptions.map((qs) => (
+                          <option key={qs} value={qs}>
+                            {qs}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </form>
+
+              {hasActiveFilters && (
+                <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs text-gray-500">
+                  <span>
+                    Showing{" "}
+                    <strong className="text-gray-800">{filteredEnquiries.length}</strong>{" "}
+                    of <strong className="text-gray-800">{enquiries.length}</strong>{" "}
+                    enquiries
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-[#FF7900] hover:underline font-semibold cursor-pointer"
+                  >
+                    Clear all filters
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Data Table */}
@@ -464,6 +1370,7 @@ const EnquiryMaster: React.FC = () => {
                     pagination
                     paginationPerPage={10}
                     paginationRowsPerPageOptions={[10, 25, 50, 100]}
+                    paginationResetDefaultPage={resetPaginationToggle}
                     customStyles={customTableStyles}
                     highlightOnHover
                     pointerOnHover
@@ -482,7 +1389,6 @@ const EnquiryMaster: React.FC = () => {
         )}
       </div>
 
-    
       {isViewModalOpen && (
         <ViewEnquiryModal
           isOpen={isViewModalOpen}

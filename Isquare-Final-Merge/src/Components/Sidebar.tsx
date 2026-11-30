@@ -25,9 +25,6 @@ import {
   GitBranch,
   Clock,
   Paperclip,
-  Contact,
-  PhoneCall,
-  Users2,
   History,
 } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -264,11 +261,6 @@ export const rsmMenuConfig: MenuItem[] = [
         to: "/rsm/master/contact-person",
       },
       {
-        icon: <Contact />,
-        label: "CONTACT TYPES",
-        to: "/rsm/contact-types",
-      },
-      {
         icon: <Paperclip />,
         label: "SALES ATTACHMENTS",
         to: "/rsm/master/sales-attachments",
@@ -282,16 +274,6 @@ export const rsmMenuConfig: MenuItem[] = [
         icon: <Paperclip />,
         label: "DOCUMENT TYPE",
         to: "/rsm/master/document-type",
-      },
-      {
-        icon: <PhoneCall />,
-        label: "CALL TYPE",
-        to: "/rsm/master/call-type",
-      },
-      {
-        icon: <Users2 />,
-        label: "MEETING TYPE",
-        to: "/rsm/master/meeting-type",
       },
       {
         icon: <CheckCircle2 />,

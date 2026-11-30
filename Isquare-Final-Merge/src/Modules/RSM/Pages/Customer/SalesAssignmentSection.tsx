@@ -1743,7 +1743,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
                   className="inline-flex items-center gap-2 rounded-xl bg-[#00234a] hover:bg-[#FF7900] text-white font-semibold px-5 py-2.5 transition shadow-[0_10px_18px_rgba(0,35,74,0.18)] cursor-pointer text-sm"
                 >
                   <Plus size={18} />
-                  <span>+ Add Level</span>
+                  <span>Add Level</span>
                 </button>
 
                 <div className="flex items-center gap-2">

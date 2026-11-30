@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { buttonStyles } from "../../../../Components/Common/buttonStyles";
-import { validatePAN, validateTAN, validateGSTIN, validateEmail, validateMobile, validateVAN } from "./Utils/CustomerValidation";
+import { validatePAN, validateTAN, validateGSTIN, validateEmail, validateMobile, validateVAN, formatDateForApi } from "./Utils/CustomerValidation";
 import type {
   CustomerUpdatePayload,
   CustomerAddress,
@@ -56,29 +56,6 @@ interface EditCustomerModalProps {
   onSuccess: () => void;
 }
 
-const formatDateForApi = (dateStr?: string | null): string | null => {
-  if (!dateStr || !dateStr.trim()) return null;
-  const trimmed = dateStr.trim();
-  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dmyMatch) {
-    const day = parseInt(dmyMatch[1], 10);
-    const month = parseInt(dmyMatch[2], 10) - 1;
-    const year = parseInt(dmyMatch[3], 10);
-    const d = new Date(Date.UTC(year, month, day));
-    return !isNaN(d.getTime()) ? d.toISOString() : null;
-  }
-  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (ymdMatch) {
-    const year = parseInt(ymdMatch[1], 10);
-    const month = parseInt(ymdMatch[2], 10) - 1;
-    const day = parseInt(ymdMatch[3], 10);
-    const d = new Date(Date.UTC(year, month, day));
-    return !isNaN(d.getTime()) ? d.toISOString() : null;
-  }
-  const d = new Date(trimmed);
-  return !isNaN(d.getTime()) ? d.toISOString() : null;
-};
-
 const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
   isOpen,
   customerId,
@@ -105,7 +82,6 @@ const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
   const [customerOwnerValue, setCustomerOwnerValue] = useState<string>("");
   const initialMobileRef = React.useRef<string>("");
   const [duplicatePopupMsg, setDuplicatePopupMsg] = useState<string | null>(null);
-  // isAddCoordinatorOpen removed
 
 
   useEffect(() => {

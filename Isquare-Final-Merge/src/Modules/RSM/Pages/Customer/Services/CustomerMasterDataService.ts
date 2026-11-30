@@ -50,7 +50,13 @@ export const getCustomerStatuses = async (): Promise<CustomerStatusItem[]> => {
     const response = await apiClient.get<CustomerStatusItem[]>(
       API_ENDPOINTS.CustomerStatus
     );
-    return ensureArray<CustomerStatusItem>(response.data);
+    return ensureArray<CustomerStatusItem>(response.data).filter(
+      (item: any) =>
+        !item.isDeleted &&
+        !item.IsDeleted &&
+        item.isActive !== false &&
+        item.IsActive !== false
+    );
   } catch {
     return [];
   }
