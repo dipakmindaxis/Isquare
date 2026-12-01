@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import Select, { type StylesConfig } from "react-select";
 import { Trash2, Camera } from "lucide-react";
 import { toast } from "sonner";
 import type { QuotationItem, Product } from "../models/quotationModels";
@@ -20,12 +21,21 @@ interface QuotationItemRowProps {
   item: QuotationItem;
   itemIndex: number;
   availableProducts: Product[];
+  availableUoms?: { id: number; name: string; code?: string }[];
   onUpdate: (updated: QuotationItem) => void;
   onRemove: () => void;
   disabled?: boolean;
+  onEnterCustomItem?: () => void;
 }
 
-function parseSafeNumeric(value: unknown): number | null {
+export interface ProductOption {
+  value: string;
+  label: string;
+  isCustom?: boolean;
+  product?: any;
+}
+
+export function parseSafeNumeric(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "number") return isNaN(value) ? null : value;
   if (typeof value === "string") {
@@ -37,7 +47,7 @@ function parseSafeNumeric(value: unknown): number | null {
   return null;
 }
 
-function getProductPurchaseRate(src: any): number | null {
+export function getProductPurchaseRate(src: any): number | null {
   if (!src) return null;
   const val =
     src.purchaseRate ??
@@ -61,7 +71,7 @@ function getProductPurchaseRate(src: any): number | null {
   return null;
 }
 
-function getProductProfit(src: any): number | null {
+export function getProductProfit(src: any): number | null {
   if (!src) return null;
   const val =
     src.profitPercentage ??
@@ -82,7 +92,7 @@ function getProductProfit(src: any): number | null {
   return num != null && Number.isFinite(num) ? Number(num.toFixed(2)) : null;
 }
 
-function getProductStock(src: any): number | null {
+export function getProductStock(src: any): number | null {
   if (!src) return null;
   const val =
     src.stock ??
@@ -98,7 +108,7 @@ function getProductStock(src: any): number | null {
   return num != null && Number.isFinite(num) && num >= 0 ? Math.round(num) : null;
 }
 
-function findProductInAvailable(
+export function findProductInAvailable(
   products: Product[],
   prodId?: any,
   code?: string | null,
@@ -154,14 +164,35 @@ function findProductInAvailable(
 export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
   item,
   availableProducts,
+  availableUoms,
   onUpdate,
   onRemove,
   disabled = false,
+  onEnterCustomItem,
 }) => {
+  const uomList = useMemo(() => {
+    if (availableUoms && availableUoms.length > 0) return availableUoms;
+    return STANDARD_UOMS;
+  }, [availableUoms]);
+
   const [imageError, setImageError] = useState(false);
   const [refreshedProduct, setRefreshedProduct] = useState<Product | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const productSelectionRequest = useRef(0);
+
+  // Discount input local string state to prevent leading zero issues (e.g. "05" -> "5") and allow backspacing to clear
+  const [discountStr, setDiscountStr] = useState<string>(() => {
+    return item.discountPercentage != null ? String(item.discountPercentage) : "0";
+  });
+
+  // Keep discountStr in sync if item.discountPercentage changes externally
+  useEffect(() => {
+    const itemDisc = item.discountPercentage != null ? Number(item.discountPercentage) : 0;
+    const currentParsed = discountStr === "" ? 0 : parseFloat(discountStr);
+    if (!isNaN(currentParsed) && currentParsed !== itemDisc) {
+      setDiscountStr(String(itemDisc));
+    }
+  }, [item.discountPercentage]);
 
   // Match selected product from availableProducts robustly
   const selectedProduct = useMemo(() => {
@@ -242,7 +273,17 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
     setImageError(false);
   }, [productImageUrl]);
 
+  const isProductSelected = Boolean(
+    (item.productId && Number(item.productId) > 0) ||
+    item.isCustom ||
+    (item.itemName && item.itemName.trim() !== "") ||
+    (item.itemCode && item.itemCode.trim() !== "")
+  );
+
+  const isCustomItem = Boolean(item.isCustom || (!item.productId && isProductSelected));
+
   const placeholderText = useMemo(() => {
+    if (isCustomItem) return "Custom";
     const name = item.itemName || selectedProduct?.productName || "";
     if (!name) return "Product";
 
@@ -258,7 +299,7 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       return words[0];
     }
     return item.brand || "Product";
-  }, [item.itemName, item.brand, selectedProduct]);
+  }, [item.itemName, item.brand, selectedProduct, isCustomItem]);
 
   const calc = calculateItemTotals(
     item.quantity,
@@ -281,6 +322,49 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
 
   const combinedTotal = calc.lineTotal + accessoriesTotal;
 
+  // Read-only calculated values for Section 2
+  const currentQty = Math.max(0, Number(item.quantity) || 0);
+  const currentRate = Math.max(0, Number(item.rate) || 0);
+  const currentDisc = Math.min(100, Math.max(0, Number(item.discountPercentage) || 0));
+  const currentGst = Math.max(0, Number(item.gstRate) || 0);
+
+  const grossBase = Number((currentRate * currentQty).toFixed(2));
+  const grossGst = Number((grossBase * (currentGst / 100)).toFixed(2));
+  const grossTotal = Number((grossBase + grossGst).toFixed(2));
+  const discountOnTotal = Number((grossTotal * (currentDisc / 100)).toFixed(2));
+  const discountedTotal = Number((grossTotal - discountOnTotal).toFixed(2));
+  const computedPurchaseRate =
+    currentQty > 0 ? Number((discountedTotal / currentQty).toFixed(2)) : discountedTotal;
+  const computedProfit = calculateProfitPercentage(grossTotal, currentQty, computedPurchaseRate);
+
+  const displayRate =
+    item.rate != null && Number.isFinite(Number(item.rate))
+      ? Number(item.rate).toFixed(2)
+      : "0.00";
+
+  const displayTax =
+    item.gstRate != null && Number.isFinite(Number(item.gstRate))
+      ? String(item.gstRate)
+      : "0";
+
+  const displayPurchaseRate =
+    item.purchaseRate != null && Number.isFinite(Number(item.purchaseRate))
+      ? Number(item.purchaseRate).toFixed(2)
+      : computedPurchaseRate > 0
+      ? computedPurchaseRate.toFixed(2)
+      : "0.00";
+
+  const displayProfit =
+    item.profitPercentage != null && Number.isFinite(Number(item.profitPercentage))
+      ? Number(item.profitPercentage) === 0
+        ? "0"
+        : Number(item.profitPercentage).toFixed(2)
+      : computedProfit != null
+      ? computedProfit === 0
+        ? "0"
+        : computedProfit.toFixed(2)
+      : "0";
+
   // 4. HSN Code lookup
   const hsnCodeValue =
     (item as any).hsnCode ||
@@ -291,6 +375,9 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
 
   // 6. UOM resolution
   const displayUom = useMemo(() => {
+    if (item.unitName && item.unitName.trim() !== "") {
+      return item.unitName.trim();
+    }
     const prod = targetProduct || selectedProduct;
     const masterUom =
       prod?.unitName?.trim() ||
@@ -298,14 +385,11 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       (prod ? getProductUom(prod.productId, prod) : null);
     if (masterUom) return masterUom;
 
-    if (item.unitName && item.unitName.trim() !== "") {
-      return item.unitName.trim();
-    }
     const itemCached = getProductUom(item.productId, item);
     if (itemCached) return itemCached;
 
-    const stdMatch = STANDARD_UOMS.find((u) => u.id === item.unitOfMeasurementId);
-    if (stdMatch) return stdMatch.name;
+    const uomMatch = uomList.find((u) => u.id === item.unitOfMeasurementId);
+    if (uomMatch) return uomMatch.name;
 
     return "Nos";
   }, [
@@ -316,6 +400,7 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
     item.itemName,
     targetProduct,
     selectedProduct,
+    uomList,
   ]);
 
   // Synchronize item fields with selected/target master product
@@ -330,9 +415,9 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       prod.unitName?.trim() ||
       (prod as any).uom?.trim() ||
       getProductUom(prod.productId, prod) ||
-      STANDARD_UOMS.find((u) => u.id === prod.unitOfMeasurementId)?.name ||
+      uomList.find((u) => u.id === prod.unitOfMeasurementId)?.name ||
       "Nos";
-    if (!item.unitName || (item.unitName === "Nos" && prodUom !== "Nos")) {
+    if (!item.unitName) {
       updates.unitName = prodUom;
       updates.unitOfMeasurementId = prod.unitOfMeasurementId || resolveUomId(prodUom);
       needsUpdate = true;
@@ -366,51 +451,6 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
   }, [targetProduct, selectedProduct]);
 
   // Handlers for editable fields in Section 2
-  const handlePurchaseRateChange = (rawValue: string) => {
-    if (rawValue.trim() === "") {
-      onUpdate({
-        ...item,
-        purchaseRate: null,
-        basePurchaseRate: null,
-        profitPercentage: null,
-        profit: null,
-      } as any);
-      return;
-    }
-    const parsed = parseFloat(rawValue);
-    const pRate = isNaN(parsed) ? null : parsed;
-    const currentQty = Math.max(0, Number(item.quantity) || 1);
-    const grossBase = Number(((Number(item.rate) || 0) * currentQty).toFixed(2));
-    const grossGst = Number((grossBase * ((Number(item.gstRate) || 0) / 100)).toFixed(2));
-    const grossTotal = Number((grossBase + grossGst).toFixed(2));
-    const profitPct = calculateProfitPercentage(grossTotal, currentQty, pRate);
-
-    onUpdate({
-      ...item,
-      purchaseRate: pRate,
-      basePurchaseRate: pRate,
-      profitPercentage: profitPct,
-      profit: profitPct,
-    } as any);
-  };
-
-  const handleProfitPercentageChange = (rawValue: string) => {
-    if (rawValue.trim() === "") {
-      onUpdate({
-        ...item,
-        profitPercentage: null,
-        profit: null,
-      });
-      return;
-    }
-    const parsed = parseFloat(rawValue);
-    const profitPct = isNaN(parsed) ? null : parsed;
-    onUpdate({
-      ...item,
-      profitPercentage: profitPct,
-      profit: profitPct,
-    });
-  };
 
   const handleStockChange = (rawValue: string) => {
     if (rawValue.trim() === "") {
@@ -470,32 +510,14 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
     const lineTotal = Number((taxableAmount + gstAmount).toFixed(2));
 
     // 5. Dynamic Purchase Rate and Profit % based on user-entered discount:
-    // Requirement 1: When a discount percentage (e.g., 4%) is applied, calculate the discount amount dynamically
-    // (e.g., Total 206.50 * 4 / 100 = 8.26).
-    // Requirement 2: Subtract this discount from the total to derive the Purchase Rate dynamically
-    // (e.g., 206.50 - 8.26 = 198.24).
-    // Requirement 3: Compute the Profit % dynamically based on this actual calculated value rather than using static values.
-    let dynamicPurchaseRate: number | null = null;
-    let dynamicProfit: number | null = null;
-
-    if (currentDisc > 0) {
-      const discountOnTotal = Number((grossTotal * (currentDisc / 100)).toFixed(2));
-      const discountedTotal = Number((grossTotal - discountOnTotal).toFixed(2));
-      dynamicPurchaseRate =
-        currentQty > 0
-          ? Number((discountedTotal / currentQty).toFixed(2))
-          : discountedTotal;
-      dynamicProfit = calculateProfitPercentage(grossTotal, currentQty, dynamicPurchaseRate);
-    } else {
-      dynamicPurchaseRate =
-        item.purchaseRate != null && !isNaN(Number(item.purchaseRate))
-          ? Number(item.purchaseRate)
-          : null;
-      dynamicProfit =
-        item.profitPercentage != null && !isNaN(Number(item.profitPercentage))
-          ? Number(item.profitPercentage)
-          : null;
-    }
+    // Purchase Rate reflects the final calculated Total including GST (e.g. 206.50 at 0%, 185.85 at 10%, 196.17 at 5%)
+    const discountOnTotal = Number((grossTotal * (currentDisc / 100)).toFixed(2));
+    const discountedTotal = Number((grossTotal - discountOnTotal).toFixed(2));
+    const dynamicPurchaseRate =
+      currentQty > 0
+        ? Number((discountedTotal / currentQty).toFixed(2))
+        : discountedTotal;
+    const dynamicProfit = calculateProfitPercentage(grossTotal, currentQty, dynamicPurchaseRate);
 
     // 6. Stock preservation (clean null if not available)
     const currentStock =
@@ -532,6 +554,48 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
     } as any);
   };
 
+  const handleDiscountChange = (raw: string) => {
+    // Allow user to clear the field completely
+    if (raw === "") {
+      setDiscountStr("");
+      handleFieldChange("discountPercentage", 0);
+      return;
+    }
+
+    // Filter out non-numeric characters except single decimal point
+    let cleaned = raw.replace(/[^0-9.]/g, "");
+    const parts = cleaned.split(".");
+    if (parts.length > 2) {
+      cleaned = parts[0] + "." + parts.slice(1).join("");
+    }
+
+    // Remove leading zero when followed by another digit (e.g., "05" -> "5", "010" -> "10", "015" -> "15")
+    if (/^0[0-9]+/.test(cleaned)) {
+      cleaned = cleaned.replace(/^0+/, "");
+      if (cleaned === "") cleaned = "0";
+    }
+
+    // Cap at 100 max
+    const parsed = parseFloat(cleaned);
+    if (!isNaN(parsed) && parsed > 100) {
+      cleaned = "100";
+    }
+
+    setDiscountStr(cleaned);
+    const validNum = isNaN(parsed) ? 0 : Math.min(100, Math.max(0, parsed));
+    handleFieldChange("discountPercentage", validNum);
+  };
+
+  const handleDiscountBlur = () => {
+    if (discountStr === "" || isNaN(parseFloat(discountStr))) {
+      setDiscountStr("0");
+      handleFieldChange("discountPercentage", 0);
+    } else {
+      const parsed = Math.min(100, Math.max(0, parseFloat(discountStr)));
+      setDiscountStr(String(parsed));
+    }
+  };
+
   const handleProductSelect = async (selectedId: string) => {
     const requestId = ++productSelectionRequest.current;
     if (!selectedId) {
@@ -539,17 +603,75 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       onUpdate({
         ...item,
         productId: null,
-        hsnCode: null,
+        isCustom: false,
+        itemCode: "",
+        itemName: "",
+        brand: "",
+        specification: "",
+        hsnCode: "",
         purchaseRate: null,
         profitPercentage: null,
         profit: null,
         stock: null,
+        rate: 0,
+        discountPercentage: 0,
+        discountAmount: 0,
+        gstRate: 0,
+        taxableAmount: 0,
+        taxAmount: 0,
+        lineTotal: 0,
+        unitName: "Nos",
+        unitOfMeasurementId: 1,
+        customImageUrl: undefined,
+        hasCustomImage: false,
+        imageUrl: undefined,
+        productImage: null,
+        productImageUrl: null,
+        productImagePath: null,
+      });
+      return;
+    }
+
+    if (selectedId === "__custom__") {
+      if (onEnterCustomItem) {
+        onEnterCustomItem();
+        return;
+      }
+      setRefreshedProduct(null);
+      onUpdate({
+        ...item,
+        productId: null,
+        isCustom: true,
+        itemCode: "",
+        itemName: "",
+        brand: "",
+        specification: "",
+        quantity: 1,
+        rate: 0,
+        discountPercentage: 0,
+        discountAmount: 0,
+        gstRate: 0,
+        taxableAmount: 0,
+        taxAmount: 0,
+        lineTotal: 0,
+        unitName: "Nos",
+        unitOfMeasurementId: 1,
+        hsnCode: "",
+        purchaseRate: null,
+        profitPercentage: null,
+        profit: null,
+        stock: null,
+        customImageUrl: undefined,
+        hasCustomImage: false,
+        imageUrl: undefined,
+        productImage: null,
+        productImageUrl: null,
+        productImagePath: null,
       });
       return;
     }
     const prod = findProductInAvailable(availableProducts, selectedId);
     if (prod) {
-      const pRate = getProductPurchaseRate(prod);
       const sRate =
         prod.standardRate != null && !isNaN(Number(prod.standardRate))
           ? Number(prod.standardRate)
@@ -568,34 +690,51 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       const gstAmount = Number((taxableAmount * (currentGst / 100)).toFixed(2));
       const lineTotal = Number((taxableAmount + gstAmount).toFixed(2));
 
-      let dynamicPurchaseRate: number | null = null;
-      let profitPct: number | null = null;
+      const discountOnTotal = Number((grossTotal * (currentDisc / 100)).toFixed(2));
+      const discountedTotal = Number((grossTotal - discountOnTotal).toFixed(2));
+      const dynamicPurchaseRate = currentQty > 0
+        ? Number((discountedTotal / currentQty).toFixed(2))
+        : discountedTotal;
+      const profitPct = calculateProfitPercentage(grossTotal, currentQty, dynamicPurchaseRate);
 
-      if (currentDisc > 0) {
-        const discountOnTotal = Number((grossTotal * (currentDisc / 100)).toFixed(2));
-        const discountedTotal = Number((grossTotal - discountOnTotal).toFixed(2));
-        dynamicPurchaseRate = currentQty > 0
-          ? Number((discountedTotal / currentQty).toFixed(2))
-          : discountedTotal;
-        profitPct = calculateProfitPercentage(grossTotal, currentQty, dynamicPurchaseRate);
-      } else {
-        dynamicPurchaseRate = pRate ?? null;
-        profitPct = getProductProfit(prod) ?? null;
-      }
+      setDiscountStr(String(currentDisc));
 
       const stockQty = getProductStock(prod);
       const hasRetainedOverride = Boolean(hasCustomOverride && item.customImageUrl);
 
-      const productUom =
+      let resolvedUomName = "Nos";
+      let resolvedUomId = 1;
+
+      const masterUomName =
         prod.unitName?.trim() ||
         (prod as any).uom?.trim() ||
-        getProductUom(prod.productId, prod) ||
-        STANDARD_UOMS.find((u) => u.id === prod.unitOfMeasurementId)?.name ||
-        "Nos";
+        getProductUom(prod.productId, prod);
+
+      if (masterUomName) {
+        const match = uomList.find(
+          (u) =>
+            u.name.toLowerCase() === masterUomName.toLowerCase() ||
+            (u.code && u.code.toLowerCase() === masterUomName.toLowerCase())
+        );
+        if (match) {
+          resolvedUomName = match.name;
+          resolvedUomId = match.id;
+        } else {
+          resolvedUomName = masterUomName;
+          resolvedUomId = prod.unitOfMeasurementId || resolveUomId(masterUomName);
+        }
+      } else if (prod.unitOfMeasurementId) {
+        const match = uomList.find((u) => u.id === prod.unitOfMeasurementId);
+        if (match) {
+          resolvedUomName = match.name;
+          resolvedUomId = match.id;
+        }
+      }
 
       const immediateItem: any = {
         ...item,
         productId: prod.productId,
+        isCustom: false,
         itemCode: prod.itemCode || "",
         itemName: prod.productName,
         brand: prod.brand || "",
@@ -615,8 +754,8 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
         taxAmount: gstAmount,
         lineTotal,
         gstRate: currentGst,
-        unitOfMeasurementId: prod.unitOfMeasurementId || resolveUomId(productUom),
-        unitName: productUom,
+        unitOfMeasurementId: resolvedUomId,
+        unitName: resolvedUomName,
         productImage: (prod as any).productImageUrl || (prod as any).ProductImageUrl || prod.productImage || prod.productImagePath || null,
         productImageUrl: (prod as any).productImageUrl || (prod as any).ProductImageUrl || prod.productImage || null,
         productImagePath: prod.productImagePath || prod.productImage || null,
@@ -746,268 +885,532 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
     });
   };
 
+  const productOptions = useMemo<ProductOption[]>(() => {
+    const options: ProductOption[] = [
+      { value: "__custom__", label: "+ Enter Custom Item", isCustom: true },
+    ];
+
+    const activeList = availableProducts.filter((p: any) => !p.isDeleted && p.isActive !== false);
+    activeList.forEach((p: any) => {
+      const pId = p.productId ?? p.ProductId ?? p.id ?? p.Id;
+      const pCode = p.itemCode ?? p.ItemCode ?? p.code ?? p.Code;
+      const pName = p.productName ?? p.ProductName ?? p.name ?? p.Name;
+      options.push({
+        value: String(pId),
+        label: pCode ? `[${pCode}] ${pName}` : pName,
+        product: p,
+      });
+    });
+
+    if (
+      item.productId &&
+      !options.some((opt) => opt.value === String(item.productId))
+    ) {
+      options.push({
+        value: String(item.productId),
+        label: item.itemCode
+          ? `[${item.itemCode}] ${item.itemName || "Selected Product"}`
+          : item.itemName || "Selected Product",
+      });
+    }
+
+    return options;
+  }, [availableProducts, item.productId, item.itemCode, item.itemName]);
+
+  const selectedProductOption = useMemo<ProductOption | null>(() => {
+    if (item.productId && Number(item.productId) > 0) {
+      return (
+        productOptions.find((opt) => opt.value === String(item.productId)) || {
+          value: String(item.productId),
+          label: item.itemCode
+            ? `[${item.itemCode}] ${item.itemName}`
+            : item.itemName || "Selected Product",
+        }
+      );
+    }
+    if (isCustomItem) {
+      return {
+        value: "__custom__",
+        label:
+          item.itemName && item.itemName.trim() !== ""
+            ? `Custom: ${item.itemName}`
+            : "+ Enter Custom Item",
+        isCustom: true,
+      };
+    }
+    return null;
+  }, [
+    item.productId,
+    isCustomItem,
+    item.itemCode,
+    item.itemName,
+    productOptions,
+  ]);
+
+  const filterProductOption = (candidate: any, rawInput: string) => {
+    if (!rawInput || !rawInput.trim()) return true;
+    if (candidate.value === "__custom__") return true;
+
+    const search = rawInput.toLowerCase().trim();
+    const label = (candidate.label || "").toLowerCase();
+    const prod = candidate.data?.product;
+    const pCode = (prod?.itemCode || "").toLowerCase();
+    const pName = (prod?.productName || "").toLowerCase();
+    const brand = (prod?.brand || "").toLowerCase();
+
+    return (
+      label.includes(search) ||
+      pCode.includes(search) ||
+      pName.includes(search) ||
+      brand.includes(search)
+    );
+  };
+
+  const customSelectStyles: StylesConfig<ProductOption, false> = useMemo(
+    () => ({
+      control: (base, state) => ({
+        ...base,
+        minHeight: "36px",
+        height: "36px",
+        borderRadius: "0.5rem",
+        borderColor: state.isFocused ? "#FF7900" : "#e5e7eb",
+        boxShadow: state.isFocused
+          ? "0 0 0 2px rgba(255, 121, 0, 0.15)"
+          : "none",
+        backgroundColor: disabled ? "#f9fafb" : "#ffffff",
+        fontSize: "0.875rem",
+        fontWeight: 500,
+        cursor: disabled ? "not-allowed" : "pointer",
+        transition: "all 0.15s ease",
+        "&:hover": {
+          borderColor: "#FF7900",
+        },
+      }),
+      valueContainer: (base) => ({
+        ...base,
+        padding: "0 8px",
+        height: "34px",
+        display: "flex",
+        alignItems: "center",
+      }),
+      input: (base) => ({
+        ...base,
+        margin: 0,
+        padding: 0,
+        color: "#1f2937",
+        fontSize: "0.875rem",
+      }),
+      singleValue: (base) => ({
+        ...base,
+        color: "#1f2937",
+        fontSize: "0.875rem",
+        fontWeight: 500,
+      }),
+      placeholder: (base) => ({
+        ...base,
+        color: "#6b7280",
+        fontSize: "0.875rem",
+      }),
+      indicatorsContainer: (base) => ({
+        ...base,
+        height: "34px",
+      }),
+      indicatorSeparator: () => ({
+        display: "none",
+      }),
+      dropdownIndicator: (base, state) => ({
+        ...base,
+        padding: "0 6px",
+        color: state.isFocused ? "#FF7900" : "#6b7280",
+        "&:hover": {
+          color: "#FF7900",
+        },
+      }),
+      clearIndicator: (base) => ({
+        ...base,
+        padding: "0 4px",
+        color: "#9ca3af",
+        "&:hover": {
+          color: "#ef4444",
+        },
+      }),
+      menu: (base) => ({
+        ...base,
+        borderRadius: "0.5rem",
+        zIndex: 99999,
+        boxShadow:
+          "0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+        border: "1px solid #e5e7eb",
+        overflow: "hidden",
+      }),
+      menuPortal: (base) => ({
+        ...base,
+        zIndex: 99999,
+      }),
+      menuList: (base) => ({
+        ...base,
+        maxHeight: "220px",
+        padding: "4px 0",
+      }),
+      option: (base, state) => {
+        const isCustom = Boolean((state.data as any)?.isCustom);
+        return {
+          ...base,
+          backgroundColor: state.isSelected
+            ? "#FF7900"
+            : state.isFocused
+            ? "#fff7ed"
+            : isCustom
+            ? "#fffbf5"
+            : "transparent",
+          color: state.isSelected
+            ? "#ffffff"
+            : isCustom
+            ? "#ea580c"
+            : "#1f2937",
+          fontWeight: isCustom || state.isSelected ? 600 : 400,
+          cursor: "pointer",
+          fontSize: "0.875rem",
+          padding: "8px 12px",
+          borderBottom: isCustom ? "1px solid #fed7aa" : undefined,
+          "&:active": {
+            backgroundColor: "#FF7900",
+            color: "#ffffff",
+          },
+        };
+      },
+    }),
+    [disabled]
+  );
+
   return (
     <>
       <tr className="hover:bg-[#f0f7ff] border-b border-gray-100 transition text-sm min-h-[52px]">
         {/* 1. Select / Code / Brand */}
         <td className="p-3 align-top min-w-[280px] border-r border-gray-100">
           <div className="space-y-2">
-            {/* Predefined product select dropdown */}
-            <select
-              value={item.productId ? String(item.productId) : ""}
-              onChange={(e) => handleProductSelect(e.target.value)}
-              disabled={disabled}
-              className="w-full text-sm h-9 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg font-medium text-gray-800 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none cursor-pointer truncate shadow-2xs"
-            >
-              <option value="">-- Choose Existing Product or Custom --</option>
-              {availableProducts.map((p: any) => {
-                const pId = p.productId ?? p.ProductId ?? p.id ?? p.Id;
-                const pCode = p.itemCode ?? p.ItemCode ?? p.code ?? p.Code;
-                const pName = p.productName ?? p.ProductName ?? p.name ?? p.Name;
-                return (
-                  <option key={pId} value={pId}>
-                    {pCode ? `[${pCode}] ` : ""}{pName}
-                  </option>
-                );
-              })}
-            </select>
-
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="Code (e.g. PRD-01)"
-                value={item.itemCode || ""}
-                onChange={(e) =>
-                  onUpdate({ ...item, itemCode: e.target.value })
-                }
-                disabled={disabled}
-                className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-gray-800 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
-              />
-              <input
-                type="text"
-                placeholder="Brand / Make"
-                value={item.brand || ""}
-                onChange={(e) =>
-                  onUpdate({ ...item, brand: e.target.value })
-                }
-                disabled={disabled}
-                className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-gray-700 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
-              />
-            </div>
-
-            <input
-              type="text"
-              placeholder="Item Name *"
-              value={item.itemName || ""}
-              onChange={(e) =>
-                onUpdate({ ...item, itemName: e.target.value })
-              }
-              disabled={disabled}
-              required
-              className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg font-medium text-gray-900 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
+            {/* Searchable Product Dropdown */}
+            <Select<ProductOption, false>
+              value={selectedProductOption}
+              onChange={(selected) => {
+                handleProductSelect(selected ? selected.value : "");
+              }}
+              options={productOptions}
+              filterOption={filterProductOption}
+              placeholder="-- Choose Existing Product or Custom --"
+              isDisabled={disabled}
+              isClearable={!disabled && isProductSelected}
+              isSearchable={true}
+              styles={customSelectStyles}
+              menuPortalTarget={typeof document !== "undefined" ? document.body : undefined}
+              menuPosition="fixed"
+              noOptionsMessage={() => "No products found"}
             />
+
+            {isProductSelected && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Code (e.g. PRD-01)"
+                    value={item.itemCode || ""}
+                    onChange={(e) =>
+                      onUpdate({ ...item, itemCode: e.target.value })
+                    }
+                    disabled={disabled}
+                    className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-gray-800 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Brand / Make"
+                    value={item.brand || ""}
+                    onChange={(e) =>
+                      onUpdate({ ...item, brand: e.target.value })
+                    }
+                    disabled={disabled}
+                    className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-gray-700 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  placeholder="Item Name *"
+                  value={item.itemName || ""}
+                  onChange={(e) =>
+                    onUpdate({ ...item, itemName: e.target.value })
+                  }
+                  disabled={disabled}
+                  required
+                  className="w-full text-sm h-8 py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg font-medium text-gray-900 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
+                />
+              </>
+            )}
           </div>
         </td>
 
         {/* 2. Technical Specification */}
         <td className="p-3 align-top min-w-[340px] border-r border-gray-100">
-          <textarea
-            placeholder="Technical Specification..."
-            rows={5}
-            value={item.specification || ""}
-            onChange={(e) =>
-              onUpdate({
-                ...item,
-                specification: e.target.value,
-                hasCustomSpecification: true,
-              })
-            }
-            disabled={disabled}
-            className="w-full h-[114px] text-sm leading-relaxed py-2 px-2.5 bg-white border border-gray-200 rounded-lg placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none resize-none transition shadow-2xs overflow-y-auto"
-          />
+          {isProductSelected ? (
+            <textarea
+              placeholder="Technical Specification..."
+              rows={5}
+              value={item.specification || ""}
+              onChange={(e) =>
+                onUpdate({
+                  ...item,
+                  specification: e.target.value,
+                  hasCustomSpecification: true,
+                })
+              }
+              disabled={disabled}
+              className="w-full h-[114px] text-sm leading-relaxed py-2 px-2.5 bg-white border border-gray-200 rounded-lg placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none resize-none transition shadow-2xs overflow-y-auto"
+            />
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 3. Image with Quotation-Specific Change Control */}
         <td className="p-3 align-top text-center w-20 min-w-[80px] border-r border-gray-100">
-          <div className="w-12 h-12 rounded-xl bg-orange-50/50 border border-orange-100 flex items-center justify-center p-1 text-center shadow-xs overflow-hidden mx-auto mt-1 relative group">
-            {productImageUrl && !imageError ? (
-              <img
-                src={productImageUrl}
-                alt={item.itemName || "Product"}
-                className="w-full h-full object-contain"
-                onError={() => setImageError(true)}
-              />
-            ) : (
-              <span className="text-[11px] font-semibold text-slate-800 tracking-tight select-none">
-                {placeholderText}
-              </span>
-            )}
-          </div>
+          {isProductSelected ? (
+            <>
+              <div className="w-12 h-12 rounded-xl bg-orange-50/50 border border-orange-100 flex items-center justify-center p-1 text-center shadow-xs overflow-hidden mx-auto mt-1 relative group">
+                {productImageUrl && !imageError ? (
+                  <img
+                    src={productImageUrl}
+                    alt={item.itemName || "Product"}
+                    className="w-full h-full object-contain"
+                    onError={() => setImageError(true)}
+                  />
+                ) : (
+                  <span className="text-[11px] font-semibold text-slate-800 tracking-tight select-none">
+                    {placeholderText}
+                  </span>
+                )}
+              </div>
 
-          {!disabled && (
-            <div className="mt-1 flex flex-col items-center">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-                onChange={handleImageFileChange}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="text-[10px] font-bold text-[#FF7900] hover:text-[#e06800] transition inline-flex items-center gap-0.5 cursor-pointer"
-                title="Change image for this quotation row only"
-              >
-                <Camera size={11} />
-                <span>Change</span>
-              </button>
-              {hasCustomOverride && (
-                <button
-                  type="button"
-                  onClick={handleResetImage}
-                  className="text-[9px] text-gray-400 hover:text-rose-600 transition mt-0.5 cursor-pointer"
-                  title="Revert to master product image"
-                >
-                  Reset
-                </button>
+              {!disabled && (
+                <div className="mt-1 flex flex-col items-center">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                    onChange={handleImageFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-[10px] font-bold text-[#FF7900] hover:text-[#e06800] transition inline-flex items-center gap-0.5 cursor-pointer"
+                    title="Change image for this quotation row only"
+                  >
+                    <Camera size={11} />
+                    <span>Change</span>
+                  </button>
+                  {hasCustomOverride && (
+                    <button
+                      type="button"
+                      onClick={handleResetImage}
+                      className="text-[9px] text-gray-400 hover:text-rose-600 transition mt-0.5 cursor-pointer"
+                      title="Revert to master product image"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
+            </>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}
         </td>
 
         {/* 4. HSN Code */}
         <td className="p-3 align-top text-center w-24 min-w-[90px] border-r border-gray-100">
-          <div className="py-2 px-2 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm font-medium text-gray-800">
-            {hsnCodeValue}
-          </div>
+          {isProductSelected ? (
+            isCustomItem ? (
+              <input
+                type="text"
+                placeholder="HSN"
+                value={item.hsnCode || ""}
+                onChange={(e) => onUpdate({ ...item, hsnCode: e.target.value })}
+                disabled={disabled}
+                className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium text-gray-800 placeholder:text-gray-400 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs truncate"
+              />
+            ) : (
+              <div
+                className="py-2 px-2 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm font-medium text-gray-800 truncate"
+                title={hsnCodeValue}
+              >
+                {hsnCodeValue}
+              </div>
+            )
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 5. Qty */}
         <td className="p-3 align-top w-20 min-w-[70px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0.001"
-            step="any"
-            value={item.quantity ?? 1}
-            onChange={(e) => handleFieldChange("quantity", e.target.value)}
-            disabled={disabled}
-            className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium text-gray-900 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <input
+              type="number"
+              min="0.001"
+              step="any"
+              value={item.quantity ?? 1}
+              onChange={(e) => handleFieldChange("quantity", e.target.value)}
+              disabled={disabled}
+              className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium text-gray-900 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 6. UOM */}
-        <td className="p-3 align-top text-center w-24 min-w-[80px] border-r border-gray-100">
-          <div className="py-2 px-2 bg-gray-50 border border-gray-200 rounded-lg text-center text-sm font-medium text-gray-800">
-            {displayUom}
-          </div>
+        <td className="p-3 align-top text-center w-28 min-w-[90px] border-r border-gray-100">
+          {isProductSelected ? (
+            <select
+              value={item.unitName || displayUom}
+              onChange={(e) => {
+                const val = e.target.value;
+                const match = uomList.find(
+                  (u) =>
+                    u.name.toLowerCase() === val.toLowerCase() ||
+                    (u.code && u.code.toLowerCase() === val.toLowerCase())
+                );
+                onUpdate({
+                  ...item,
+                  unitName: match ? match.name : val,
+                  unitOfMeasurementId: match?.id ?? item.unitOfMeasurementId ?? 1,
+                });
+              }}
+              disabled={disabled}
+              className="w-full text-xs font-semibold h-9 py-1.5 px-2 bg-white border border-gray-200 rounded-lg text-center text-gray-800 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs cursor-pointer"
+            >
+              {uomList.map((u) => (
+                <option key={`${u.id}-${u.name}`} value={u.name}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 7. Rate (₹) */}
         <td className="p-3 align-top w-28 min-w-[100px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={item.rate ?? 0}
-            onChange={(e) => handleFieldChange("rate", e.target.value)}
-            disabled={disabled}
-            className="w-full text-sm h-9 py-1.5 px-2 bg-white border border-gray-200 rounded-lg font-medium text-right focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-right text-gray-800 flex items-center justify-end select-none">
+              {displayRate}
+            </div>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 8. Disc (%) */}
         <td className="p-3 align-top w-20 min-w-[75px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            value={item.discountPercentage ?? 0}
-            onChange={(e) => handleFieldChange("discountPercentage", e.target.value)}
-            disabled={disabled}
-            className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          {item.discountPercentage > 15 && (
-            <div className="text-[9px] text-amber-600 font-bold mt-0.5 text-center" title="Requires Approval">
-              &gt;15% Disc
-            </div>
+          {isProductSelected ? (
+            <>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={discountStr}
+                onChange={(e) => handleDiscountChange(e.target.value)}
+                onBlur={handleDiscountBlur}
+                onFocus={(e) => e.target.select()}
+                disabled={disabled}
+                placeholder="0"
+                className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs"
+              />
+              {Number(item.discountPercentage) > 15 && (
+                <div className="text-[9px] text-amber-600 font-bold mt-0.5 text-center" title="Requires Approval">
+                  &gt;15% Disc
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}
         </td>
 
-        {/* 9. GST (%) */}
+        {/* 9. TAX (%) */}
         <td className="p-3 align-top w-20 min-w-[75px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            value={item.gstRate ?? 18}
-            onChange={(e) => handleFieldChange("gstRate", e.target.value)}
-            disabled={disabled}
-            className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-center text-gray-800 flex items-center justify-center select-none">
+              {displayTax}
+            </div>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 10. Total (₹) */}
         <td className="p-3 align-top w-28 min-w-[110px] text-right border-r border-gray-100">
-          <div className="text-sm font-semibold text-gray-900 py-1">
-            {formatINR(combinedTotal)}
-          </div>
-          {item.accessories && item.accessories.length > 0 ? (
-            <div className="text-[10px] text-gray-400 mt-0.5 leading-tight">
-              <div>Base: {formatINR(calc.lineTotal)}</div>
-              <div>Acc: {formatINR(accessoriesTotal)}</div>
-              <div>Taxable: {formatINR(calc.taxableAmount)}</div>
-              <div>GST: {formatINR(calc.taxAmount)}</div>
-            </div>
+          {isProductSelected ? (
+            <>
+              <div className="text-sm font-bold text-gray-900 py-1">
+                {formatINR(combinedTotal)}
+              </div>
+              {item.accessories && item.accessories.length > 0 ? (
+                <div className="text-[10px] text-gray-400 mt-0.5 leading-tight">
+                  <div>Base: {formatINR(calc.lineTotal)}</div>
+                  <div>Acc: {formatINR(accessoriesTotal)}</div>
+                  <div>Taxable: {formatINR(calc.taxableAmount)}</div>
+                  <div>GST: {formatINR(calc.taxAmount)}</div>
+                </div>
+              ) : (
+                <div className="text-[10px] text-gray-400 mt-0.5 leading-tight">
+                  <div>Taxable: {formatINR(calc.taxableAmount)}</div>
+                  <div>GST: {formatINR(calc.taxAmount)}</div>
+                </div>
+              )}
+            </>
           ) : (
-            <div className="text-[10px] text-gray-400 mt-0.5 leading-tight">
-              <div>Taxable: {formatINR(calc.taxableAmount)}</div>
-              <div>GST: {formatINR(calc.taxAmount)}</div>
-            </div>
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}
         </td>
 
         {/* 11. Purchase Rate */}
         <td className="p-3 align-top w-28 min-w-[110px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0"
-            step="any"
-            value={item.purchaseRate != null ? item.purchaseRate : ""}
-            onChange={(e) => handlePurchaseRateChange(e.target.value)}
-            disabled={disabled}
-            placeholder=""
-            className="w-full text-sm h-9 py-1.5 px-2 bg-white border border-gray-200 rounded-lg font-medium text-right focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-right text-gray-800 flex items-center justify-end select-none">
+              {displayPurchaseRate}
+            </div>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 12. Profit % */}
         <td className="p-3 align-top w-20 min-w-[80px] border-r border-gray-100">
-          <input
-            type="number"
-            step="any"
-            value={item.profitPercentage != null ? item.profitPercentage : ""}
-            onChange={(e) => handleProfitPercentageChange(e.target.value)}
-            disabled={disabled}
-            placeholder=""
-            className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-center text-gray-800 flex items-center justify-center select-none">
+              {displayProfit}
+            </div>
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* 13. Stock */}
         <td className="p-3 align-top w-20 min-w-[75px] border-r border-gray-100">
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={item.stock != null ? item.stock : ""}
-            onChange={(e) => handleStockChange(e.target.value)}
-            disabled={disabled}
-            placeholder=""
-            className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
+          {isProductSelected ? (
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={item.stock != null ? item.stock : ""}
+              onChange={(e) => handleStockChange(e.target.value)}
+              disabled={disabled}
+              placeholder=""
+              className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+          ) : (
+            <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
+          )}
         </td>
 
         {/* Actions (Delete Row) */}
@@ -1026,12 +1429,14 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
       </tr>
 
       {/* Render Linked Accessories (Preserved for existing data) */}
-      {item.accessories &&
+      {isProductSelected &&
+        item.accessories &&
         item.accessories.map((acc, aIdx) => (
           <QuotationAccessoryRow
             key={`acc-${aIdx}`}
             accessory={acc}
             parentName={item.itemName}
+            availableUoms={uomList}
             onUpdate={(updated) => handleUpdateAccessory(aIdx, updated)}
             onRemove={() => handleRemoveAccessory(aIdx)}
             disabled={disabled}

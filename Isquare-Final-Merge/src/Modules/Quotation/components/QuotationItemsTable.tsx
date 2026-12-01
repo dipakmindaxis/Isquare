@@ -6,19 +6,23 @@ import QuotationItemRow from "./QuotationItemRow";
 interface QuotationItemsTableProps {
   items: QuotationItem[];
   availableProducts: Product[];
+  availableUoms?: { id: number; name: string; code?: string }[];
   onAddItem: () => void;
   onUpdateItem: (index: number, updated: QuotationItem) => void;
   onRemoveItem: (index: number) => void;
   disabled?: boolean;
+  onEnterCustomItem?: (index: number) => void;
 }
 
 export const QuotationItemsTable: React.FC<QuotationItemsTableProps> = ({
   items,
   availableProducts,
+  availableUoms,
   onAddItem,
   onUpdateItem,
   onRemoveItem,
   disabled = false,
+  onEnterCustomItem,
 }) => {
   return (
     <div className="space-y-3">
@@ -49,12 +53,12 @@ export const QuotationItemsTable: React.FC<QuotationItemsTableProps> = ({
                 <th className="p-3.5 min-w-[280px] border-r border-[#e06800]">Select / Code / Brand</th>
                 <th className="p-3.5 min-w-[340px] border-r border-[#e06800]">Technical Specification</th>
                 <th className="p-3.5 w-20 min-w-[80px] text-center border-r border-[#e06800]">Image</th>
-                <th className="p-3.5 w-24 min-w-[90px] text-center border-r border-[#e06800]">HSN CODE</th>
+                <th className="p-3.5 w-24 min-w-[90px] text-center border-r border-[#e06800]">HSN/SAC CODE</th>
                 <th className="p-3.5 w-20 min-w-[70px] text-center border-r border-[#e06800]">Qty</th>
                 <th className="p-3.5 w-24 min-w-[80px] text-center border-r border-[#e06800]">UOM</th>
                 <th className="p-3.5 w-28 min-w-[100px] text-right border-r border-[#e06800]">Rate (₹)</th>
                 <th className="p-3.5 w-20 min-w-[75px] text-center border-r border-[#e06800]">Disc (%)</th>
-                <th className="p-3.5 w-20 min-w-[75px] text-center border-r border-[#e06800]">GST (%)</th>
+                <th className="p-3.5 w-20 min-w-[75px] text-center border-r border-[#e06800]">TAX (%)</th>
                 <th className="p-3.5 w-28 min-w-[110px] text-right border-r border-[#e06800]">Total (₹)</th>
                 <th className="p-3.5 w-28 min-w-[110px] text-right border-r border-[#e06800]">Purchase Rate</th>
                 <th className="p-3.5 w-20 min-w-[80px] text-center border-r border-[#e06800]">Profit %</th>
@@ -88,9 +92,11 @@ export const QuotationItemsTable: React.FC<QuotationItemsTableProps> = ({
                     item={item}
                     itemIndex={idx}
                     availableProducts={availableProducts}
+                    availableUoms={availableUoms}
                     onUpdate={(updated) => onUpdateItem(idx, updated)}
                     onRemove={() => onRemoveItem(idx)}
                     disabled={disabled}
+                    onEnterCustomItem={() => onEnterCustomItem?.(idx)}
                   />
                 ))
               )}

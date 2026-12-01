@@ -16,6 +16,7 @@ import {
   quotationApprovalService,
   productService,
   masterDataService,
+  saveQuotationEnrichment,
 } from "../services/quotationService";
 
 export const CreateQuotation: React.FC = () => {
@@ -27,6 +28,7 @@ export const CreateQuotation: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [availableProducts, setAvailableProducts] = useState<Product[]>([]);
   const [paymentTerms, setPaymentTerms] = useState<PaymentTerm[]>([]);
+  const [availableUoms, setAvailableUoms] = useState<{ id: number; name: string; code?: string }[]>([]);
   const [recentQuotations, setRecentQuotations] = useState<Quotation[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRecentLoading, setIsRecentLoading] = useState<boolean>(true);
@@ -35,15 +37,17 @@ export const CreateQuotation: React.FC = () => {
     const loadPrerequisites = async () => {
       setIsLoading(true);
       try {
-        const [custs, prods, terms] = await Promise.all([
+        const [custs, prods, terms, uoms] = await Promise.all([
           masterDataService.getCustomers(),
           productService.getAll(),
           masterDataService.getPaymentTerms(),
+          masterDataService.getUnitOfMeasures(),
         ]);
 
         setCustomers(custs);
         setAvailableProducts(prods);
         setPaymentTerms(terms);
+        setAvailableUoms(uoms);
 
         if (id) {
           const qId = parseInt(id, 10);
@@ -53,19 +57,31 @@ export const CreateQuotation: React.FC = () => {
             quotationChargeService.getByQuotation(qId),
           ]);
 
-          // Assemble parent-accessory relationships
+          // Assemble parent-accessory relationships and ensure UOM names are populated
           const parentItems = items.filter((i) => !i.isAccessory);
           const accessories = items.filter((i) => i.isAccessory);
 
           parentItems.forEach((p) => {
+            if (!p.unitName && p.unitOfMeasurementId) {
+              const matchedUom = uoms.find((u) => u.id === p.unitOfMeasurementId);
+              if (matchedUom) p.unitName = matchedUom.name;
+            }
             p.accessories = accessories.filter(
               (a) => a.parentQuotationItemId === p.quotationItemId
             );
+            p.accessories.forEach((acc) => {
+              if (!acc.unitName && acc.unitOfMeasurementId) {
+                const matchedUom = uoms.find((u) => u.id === acc.unitOfMeasurementId);
+                if (matchedUom) acc.unitName = matchedUom.name;
+              }
+            });
           });
 
           quote.items = parentItems;
           quote.charges = charges;
           setInitialQuotation(quote);
+        } else {
+          setInitialQuotation(null);
         }
       } catch (err) {
         console.error("Failed to load quotation form dependencies:", err);
@@ -151,6 +167,43 @@ export const CreateQuotation: React.FC = () => {
           }
         }
 
+        saveQuotationEnrichment(qId, {
+          customerName: quotationData.customerName,
+          enquiryRef: quotationData.enquiryRef,
+          enquiryId: quotationData.enquiryId,
+          customerId: quotationData.customerId,
+          subject: quotationData.subject,
+          greeting: quotationData.greeting,
+          introduction: quotationData.introduction,
+          customerGstin: quotationData.customerGstin,
+          enquiryType: quotationData.enquiryType,
+          enquiryDate: quotationData.enquiryDate,
+          closingMessage: quotationData.closingMessage,
+          salesCoordinatorName: quotationData.salesCoordinatorName,
+          salesCoordinatorPhone: quotationData.salesCoordinatorPhone,
+          quotationOwnerName: quotationData.quotationOwnerName,
+          quotationOwnerPhone: quotationData.quotationOwnerPhone,
+        });
+        if (quotationData.quotationNumber) {
+          saveQuotationEnrichment(quotationData.quotationNumber, {
+            customerName: quotationData.customerName,
+            enquiryRef: quotationData.enquiryRef,
+            enquiryId: quotationData.enquiryId,
+            customerId: quotationData.customerId,
+            subject: quotationData.subject,
+            greeting: quotationData.greeting,
+            introduction: quotationData.introduction,
+            customerGstin: quotationData.customerGstin,
+            enquiryType: quotationData.enquiryType,
+            enquiryDate: quotationData.enquiryDate,
+            closingMessage: quotationData.closingMessage,
+            salesCoordinatorName: quotationData.salesCoordinatorName,
+            salesCoordinatorPhone: quotationData.salesCoordinatorPhone,
+            quotationOwnerName: quotationData.quotationOwnerName,
+            quotationOwnerPhone: quotationData.quotationOwnerPhone,
+          });
+        }
+
         toast.success(`Quotation ${quotationData.quotationNumber || `#${qId}`} updated successfully`);
         navigate(`/rsm/quotations/${qId}`);
       } else {
@@ -222,6 +275,44 @@ export const CreateQuotation: React.FC = () => {
           }
         }
 
+        const quoteNum = createdQuote.quotationNumber || quotationData.quotationNumber;
+        saveQuotationEnrichment(newQuotationId, {
+          customerName: quotationData.customerName,
+          enquiryRef: quotationData.enquiryRef,
+          enquiryId: quotationData.enquiryId,
+          customerId: quotationData.customerId,
+          subject: quotationData.subject,
+          greeting: quotationData.greeting,
+          introduction: quotationData.introduction,
+          customerGstin: quotationData.customerGstin,
+          enquiryType: quotationData.enquiryType,
+          enquiryDate: quotationData.enquiryDate,
+          closingMessage: quotationData.closingMessage,
+          salesCoordinatorName: quotationData.salesCoordinatorName,
+          salesCoordinatorPhone: quotationData.salesCoordinatorPhone,
+          quotationOwnerName: quotationData.quotationOwnerName,
+          quotationOwnerPhone: quotationData.quotationOwnerPhone,
+        });
+        if (quoteNum) {
+          saveQuotationEnrichment(quoteNum, {
+            customerName: quotationData.customerName,
+            enquiryRef: quotationData.enquiryRef,
+            enquiryId: quotationData.enquiryId,
+            customerId: quotationData.customerId,
+            subject: quotationData.subject,
+            greeting: quotationData.greeting,
+            introduction: quotationData.introduction,
+            customerGstin: quotationData.customerGstin,
+            enquiryType: quotationData.enquiryType,
+            enquiryDate: quotationData.enquiryDate,
+            closingMessage: quotationData.closingMessage,
+            salesCoordinatorName: quotationData.salesCoordinatorName,
+            salesCoordinatorPhone: quotationData.salesCoordinatorPhone,
+            quotationOwnerName: quotationData.quotationOwnerName,
+            quotationOwnerPhone: quotationData.quotationOwnerPhone,
+          });
+        }
+
         toast.success(`Quotation created successfully! Quotation #${newQuotationId}`);
         navigate(`/rsm/quotations/${newQuotationId}`);
       }
@@ -263,10 +354,12 @@ export const CreateQuotation: React.FC = () => {
   return (
     <div className="p-4 md:p-6 bg-[#F5F7F5] min-h-full space-y-6">
       <QuotationForm
+        key={id ? `edit-${id}` : "create-quotation-fresh"}
         initialQuotation={initialQuotation}
         customers={customers}
         availableProducts={availableProducts}
         paymentTerms={paymentTerms}
+        availableUoms={availableUoms}
         onSave={handleSave}
         onCancel={() => navigate("/rsm/quotations")}
         onRefreshCustomers={async () => {

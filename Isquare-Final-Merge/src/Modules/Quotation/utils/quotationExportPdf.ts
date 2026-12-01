@@ -2,7 +2,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { Quotation, CompanyProfile, Product } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
-import { calculateItemTotals, hasQuotationDiscount } from "./quotationCalculations";
+import { calculateItemTotals, hasQuotationDiscount, convertNumberToIndianWords } from "./quotationCalculations";
 import { resolveImageUrl, getProductImageCache, productService } from "../services/quotationService";
 import { ISQUARE_LOGO_BASE64 } from "./isquareLogoBase64";
 import { ISQUARE_SEAL_BASE64 } from "./isquareSealBase64";
@@ -357,6 +357,22 @@ async function generateProgrammaticPdf(
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
   const quotationDate = formatProposalDate(quotation.quotationDate);
 
+  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived from linked enquiry date)
+  const displayEnquiryDateRef = (() => {
+    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
+    if (!rawDate) return "2026-11-27";
+    const d = new Date(rawDate);
+    if (!isNaN(d.getTime())) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    return String(rawDate).slice(0, 10);
+  })();
+
   doc.setProperties({
     title: `${quotationNumber} Customer Quotation`,
     subject: "Customer-Facing Quotation Document",
@@ -365,44 +381,46 @@ async function generateProgrammaticPdf(
 
   // 2. Company Details Resolution
   const companyName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
-  const companyAddress = "GOYAL RESIDENCY B, SR NO. 434/4A, OFFICE, B1/13, Kasarwadi, Maharashtra 411034";
-  const companyPhone = companyProfile?.phone || "+91 9028815632";
-  const companyEmail = companyProfile?.email || "sales@isquaresafety.com";
-  const companyGstin = companyProfile?.gstin || "27AARCP3435C1ZD";
-  const companyPan = companyProfile?.pan || "AARCP3435C";
 
-  // 3. Corporate Header with Official Logo (Left) and Company Details (Right)
+  // 3. Corporate Header with Official Logo (Left), Vertical Divider and Centered Details
   try {
-    doc.addImage(ISQUARE_LOGO_BASE64, "PNG", PAGE_MARGIN, 9, 48, 15);
+    doc.addImage(ISQUARE_LOGO_BASE64, "JPEG", PAGE_MARGIN, 7, 21, 16);
   } catch (err) {
-    // Fallback vector logo
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
+    doc.setFontSize(11);
     doc.setTextColor(0, 35, 74);
-    doc.text("iSQUARE", PAGE_MARGIN, 14);
-    doc.setFontSize(7.5);
-    doc.setTextColor(255, 85, 0);
-    doc.text("SAFETY EQUIPMENTS PVT. LTD.", PAGE_MARGIN, 18);
-    doc.setFont("helvetica", "italic");
-    doc.text("The complete safety solution", PAGE_MARGIN, 22);
+    doc.text("ISQUARE SAFETY", PAGE_MARGIN, 15);
   }
 
-  // Right-aligned company address & contact
+  // Center company details in the space to the right of the left-aligned logo.
+  const centerCenterX = (PAGE_MARGIN + 24 + rightX) / 2;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7);
+  doc.setFontSize(10);
+  doc.setTextColor(0, 43, 85); // #002B55
+  doc.text("Isquare Safety Equipments Private Limited", centerCenterX, 10.5, { align: "center" });
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.5);
   doc.setTextColor(16, 42, 80); // #102A50
-  doc.text(companyAddress, rightX, 13, { align: "right" });
+  doc.text(
+    "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India",
+    centerCenterX,
+    14.5,
+    { align: "center" }
+  );
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139); // #64748B
-  doc.text(`Contact: ${companyPhone}   |   Email: ${companyEmail}`, rightX, 17, { align: "right" });
-  doc.text(`GSTIN : ${companyGstin}   |   PAN : ${companyPan}`, rightX, 21, { align: "right" });
+  doc.setFontSize(6.5);
+  doc.text("Contact: +91 98201 44521   |   Email: sales@isquare.com", centerCenterX, 18, { align: "center" });
 
-  // Vibrant Orange Separator Line
+  doc.setFont("helvetica", "bold");
+  doc.text("GSTIN: 27AAFC11067HIZM   |   PAN: SPDE2343Rjj", centerCenterX, 21.5, { align: "center" });
+
+  // Two parallel orange horizontal divider lines below the Header
   doc.setDrawColor(255, 121, 0); // #FF7900
-  doc.setLineWidth(0.6);
-  doc.line(PAGE_MARGIN, 26, rightX, 26);
+  doc.setLineWidth(0.3);
+  doc.line(PAGE_MARGIN, 25.5, rightX, 25.5);
+  doc.line(PAGE_MARGIN, 27, rightX, 27);
 
   // 4. Quotation Reference & Date Strip
   doc.setFillColor(245, 248, 252); // #F5F8FC
@@ -413,9 +431,9 @@ async function generateProgrammaticPdf(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(0, 43, 85); // #002B55
-  doc.text("Ref.:", PAGE_MARGIN + 3, 33.7);
+  doc.text("Ref:", PAGE_MARGIN + 3, 33.7);
   doc.setTextColor(255, 121, 0); // #FF7900
-  doc.text(quotationNumber, PAGE_MARGIN + 12, 33.7);
+  doc.text(displayEnquiryDateRef, PAGE_MARGIN + 12, 33.7);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
@@ -456,6 +474,13 @@ async function generateProgrammaticPdf(
   }
 
   const customerDetails = customer as CustomerPdfDetails | null | undefined;
+  const customerGstin =
+    (quotation as any).customerGstin ||
+    (customerDetails as any)?.taxNumber ||
+    (customerDetails as any)?.gstNumber ||
+    (customerDetails as any)?.gstin ||
+    (customerDetails as any)?.gstNo ||
+    "";
   const contactPerson =
     options?.contactPerson ||
     quotation.contactPerson ||
@@ -481,6 +506,7 @@ async function generateProgrammaticPdf(
     : [];
 
   let cardHeight = 11 + addressLines.length * 3.5;
+  if (customerGstin) cardHeight += 3.5;
   if (contactPerson) cardHeight += 3.5;
   if (contactPhone) cardHeight += 3.5;
   if (contactEmail) cardHeight += 3.5;
@@ -509,6 +535,17 @@ async function generateProgrammaticPdf(
       curY += 3.5;
       doc.text(line, PAGE_MARGIN + 3.5, curY);
     });
+  }
+
+  if (customerGstin) {
+    curY += 3.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(0, 43, 85);
+    doc.text("GSTIN:", PAGE_MARGIN + 3.5, curY);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(16, 42, 80);
+    doc.text(customerGstin, PAGE_MARGIN + 19, curY);
   }
 
   if (contactPerson) {
@@ -551,6 +588,9 @@ async function generateProgrammaticPdf(
   const introText =
     (quotation.introduction || "").trim() ||
     "We take pleasure in submitting our competitive offer for your requirement.";
+  const enquiryType = quotation.enquiryType || "New Product Requirement";
+  const enquiryDate = quotation.enquiryDate || "";
+  const enquiryInfoText = `Ref: ${enquiryType} DT: ${enquiryDate ? formatProposalDate(enquiryDate) : quotationDate}`;
 
   // SUB: Offer for PPP
   doc.setFont("helvetica", "bold");
@@ -564,20 +604,26 @@ async function generateProgrammaticPdf(
   doc.setTextColor(0, 43, 85);
   doc.text(greetingText, PAGE_MARGIN, subY + 4.5);
 
+  // Linked Enquiry Info
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(0, 43, 85);
+  doc.text(enquiryInfoText, PAGE_MARGIN, subY + 8.5);
+
   // Introduction
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
-  doc.text(introText, PAGE_MARGIN, subY + 8);
+  doc.text(introText, PAGE_MARGIN, subY + 12.5);
 
   // 7. Product Table with Orange Header (#FF7900) & Professional Theme
-  const tableStartY = subY + 11.5;
+  const tableStartY = subY + 16.5;
   const headers = [
     "SR. NO.",
     "DESCRIPTION",
     "IMAGE",
-    "HSN CODE",
-    "GST (%)",
+    "HSN/SAC CODE",
+    "TAX (%)",
     "QTY",
     "UOM",
     "UNIT RATE (INR)",
@@ -713,6 +759,21 @@ async function generateProgrammaticPdf(
         },
       },
     ]);
+
+    // Amount in Words immediately below SUB TOTAL (aligned right)
+    rows.push([
+      {
+        content: `Amount in Words: ${convertNumberToIndianWords(calculatedSubTotal)}`,
+        colSpan: headers.length,
+        styles: {
+          halign: "right",
+          fontStyle: "bold",
+          textColor: [0, 43, 85],
+          fillColor: [248, 250, 252],
+          fontSize: 7.5,
+        },
+      },
+    ]);
   }
 
   // Column widths definition
@@ -813,7 +874,7 @@ async function generateProgrammaticPdf(
     (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY;
   let y = (finalTableY || tableStartY) + 6;
 
-  // 8. Bottom Section: Commercial Terms
+  // 8. Bottom Section: General Terms & Conditions
   let termsList: string[] = [];
   if (quotation.termsAndConditions && quotation.termsAndConditions.trim()) {
     const customLines = quotation.termsAndConditions
@@ -823,26 +884,28 @@ async function generateProgrammaticPdf(
     termsList = customLines;
   } else {
     termsList = [
-      "Taxes extra as applicable.",
-      "Prices firm for validity period.",
-      "Goods once sold will not be taken back.",
-      "Subject to Pune Jurisdiction.",
+      "Delivery Schedule: 1–2 Weeks",
+      "Payment Terms: 100% Against Proforma Invoice",
+      "Freight: Extra at Actual",
+      "Transit Insurance: In Your Scope",
+      "Offer Validity: 30 Days",
+      "Taxes: Extra at Actual",
     ];
   }
 
-  // Check page height before Commercial Terms
+  // Check page height before General Terms & Conditions
   if (y + 36 > pageHeight - 15) {
     doc.addPage();
     y = PAGE_MARGIN + 5;
   }
 
-  // Commercial Terms Header
+  // General Terms Header
   doc.setFillColor(255, 121, 0); // #FF7900
   doc.roundedRect(PAGE_MARGIN, y, 4.5, 4.5, 0.8, 0.8, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(0, 43, 85);
-  doc.text("COMMERCIAL TERMS", PAGE_MARGIN + 6.5, y + 3.5);
+  doc.text("GENERAL TERMS & CONDITIONS", PAGE_MARGIN + 6.5, y + 3.5);
 
   let termY = y + 8;
   termsList.forEach((term, idx) => {
@@ -854,38 +917,98 @@ async function generateProgrammaticPdf(
     doc.setTextColor(255, 121, 0);
     doc.text(String(idx + 1), PAGE_MARGIN + 1.2, termY - 0.2);
 
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(16, 42, 80);
-    doc.text(term, PAGE_MARGIN + 5.5, termY);
+    const colonIdx = term.indexOf(":");
+    if (colonIdx > 0) {
+      const labelPart = term.substring(0, colonIdx + 1);
+      const valPart = term.substring(colonIdx + 1);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(0, 35, 74);
+      doc.text(labelPart, PAGE_MARGIN + 5.5, termY);
+
+      const labelWidth = doc.getTextWidth(labelPart);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(16, 42, 80);
+      doc.text(valPart, PAGE_MARGIN + 5.5 + labelWidth + 1, termY);
+    } else {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(16, 42, 80);
+      doc.text(term, PAGE_MARGIN + 5.5, termY);
+    }
     termY += 4.5;
   });
 
   // 9. Closing Section & Official Stamp
   let closingY = termY + 5;
-  if (closingY + 36 > pageHeight - 15) {
+  if (closingY + 40 > pageHeight - 15) {
     doc.addPage();
     closingY = PAGE_MARGIN + 5;
   }
 
-  doc.setFont("helvetica", "normal");
+  const closingMsg =
+    quotation.closingMessage ||
+    "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times.";
+
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
   doc.setTextColor(16, 42, 80);
-  doc.text("Thanking you,", PAGE_MARGIN, closingY);
-  doc.text("Yours faithfully,", PAGE_MARGIN, closingY + 4);
+
+  const closingLines = doc.splitTextToSize(closingMsg, contentWidth);
+  closingLines.forEach((cline: string) => {
+    doc.text(cline, PAGE_MARGIN, closingY);
+    closingY += 3.5;
+  });
+
+  closingY += 1;
   doc.setFont("helvetica", "bold");
+  doc.text("Yours faithfully,", PAGE_MARGIN, closingY);
   doc.setTextColor(0, 43, 85);
-  doc.text(`For ${companyName}`, PAGE_MARGIN, closingY + 8);
+  doc.text(`For ${companyName.toUpperCase().includes("ISQUARE") ? "ISQUARE Safety Equipments PVT.LTD" : companyName}`, PAGE_MARGIN, closingY + 4.5);
 
   // Circular Blue Company Stamp
   try {
-    doc.addImage(ISQUARE_SEAL_BASE64, "PNG", PAGE_MARGIN, closingY + 10, 22, 22);
+    doc.addImage(ISQUARE_SEAL_BASE64, "PNG", PAGE_MARGIN, closingY + 6.5, 22, 22);
   } catch (err) {
     console.warn("Could not embed stamp in signatory area:", err);
   }
 
-  // 10. Center-Aligned Contact Note (Mr. Irfan Attar)
-  const noteY = closingY + 35;
+  // 10. Center-Aligned Contact Note
+  const salesCoordinatorName =
+    quotation.salesCoordinatorName ||
+    (quotation as any)?.salesManagerName ||
+    (quotation as any)?.bdeUserName ||
+    "";
+  const salesCoordinatorPhone =
+    quotation.salesCoordinatorPhone ||
+    (quotation as any)?.salesManagerMobile ||
+    (quotation as any)?.bdeUserMobile ||
+    "";
+  const quotationOwnerName =
+    quotation.quotationOwnerName ||
+    (companyProfile as any)?.contactPerson ||
+    "Mr. Irfan Attar";
+  const quotationOwnerPhone =
+    quotation.quotationOwnerPhone ||
+    companyProfile?.phone ||
+    "+91 9028815632";
+
+  const salesCoordinatorText = (() => {
+    const scPart = salesCoordinatorName
+      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
+      : "";
+    const ownerPart = quotationOwnerName
+      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
+      : "";
+    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
+    if (scPart) return scPart;
+    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
+    return "Mr. Irfan Attar (+91 9028815632)";
+  })();
+
+  const noteY = closingY + 31;
   doc.setDrawColor(214, 224, 236);
   doc.setLineWidth(0.3);
   doc.line(PAGE_MARGIN + 25, noteY - 3, rightX - 25, noteY - 3);
@@ -902,7 +1025,7 @@ async function generateProgrammaticPdf(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(0, 43, 85);
-  doc.text("Mr. Irfan Attar", pageWidth / 2, noteY + 4.5, { align: "center" });
+  doc.text(salesCoordinatorText, pageWidth / 2, noteY + 4.5, { align: "center" });
 
   // 11. Clean Dynamic Page Numbering ("Page X of Y")
   const totalPages = doc.getNumberOfPages();

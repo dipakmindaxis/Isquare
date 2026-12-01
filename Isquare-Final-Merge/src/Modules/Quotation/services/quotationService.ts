@@ -25,6 +25,7 @@ import type {
 } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import type { PaymentTerm } from "../../RSM/Pages/Recruitment/PaymentTerm/Services/PaymentTermService";
+import { getAllUnitOfMeasures } from "../../RSM/Pages/Master/EnquiryMaster/UnitOfMeasure/UnitOfMeasureService";
 import { STANDARD_UOMS } from "../utils/quotationCalculations";
 
 // Helper to normalize array responses
@@ -76,6 +77,75 @@ export interface QuotationEnrichmentData {
   subject?: string | null;
   greeting?: string | null;
   introduction?: string | null;
+  customerGstin?: string | null;
+  enquiryType?: string | null;
+  enquiryDate?: string | null;
+  closingMessage?: string | null;
+  salesCoordinatorName?: string | null;
+  salesCoordinatorPhone?: string | null;
+  quotationOwnerName?: string | null;
+  quotationOwnerPhone?: string | null;
+  termsMap?: Record<string, string>;
+}
+
+/**
+ * Generates an enquiry-date-based quotation reference number:
+ * Format: QT-YYYY-MM-DD-X (for initial proposal, where X is 1, 2, ... for that enquiry date)
+ * For revisions: QT-YYYY-MM-DD-X-R (where R is revisionNumber, e.g. 1, 2)
+ * Preserves existing reference during editing.
+ */
+export function generateEnquiryDateQuotationNumber(
+  enquiryDate?: string | null,
+  existingQuotations: { quotationNumber?: string | null; revisionNumber?: number }[] = [],
+  revisionNumber: number = 0,
+  baseQuotationNumber?: string | null
+): string {
+  // If editing an existing quotation or base quotation number is provided:
+  if (baseQuotationNumber && baseQuotationNumber !== "QT-2026-DRAFT" && !baseQuotationNumber.includes("DRAFT")) {
+    if (revisionNumber > 0) {
+      const baseMatch = baseQuotationNumber.match(/^(QT-\d{4}-\d{2}-\d{2}-\d+)(?:-\d+)?$/i);
+      const root = baseMatch ? baseMatch[1] : baseQuotationNumber;
+      return `${root}-${revisionNumber}`;
+    }
+    return baseQuotationNumber;
+  }
+
+  // Determine date string YYYY-MM-DD
+  let datePart = "";
+  if (enquiryDate && enquiryDate.trim()) {
+    const d = new Date(enquiryDate);
+    if (!isNaN(d.getTime())) {
+      datePart = d.toISOString().split("T")[0];
+    } else {
+      const match = enquiryDate.match(/\d{4}-\d{2}-\d{2}/);
+      if (match) datePart = match[0];
+    }
+  }
+  if (!datePart) {
+    datePart = new Date().toISOString().split("T")[0];
+  }
+
+  const prefix = `QT-${datePart}-`;
+  // Find highest sequence number X for this datePart among existingQuotations
+  let maxSeq = 0;
+  for (const q of existingQuotations) {
+    const num = q.quotationNumber;
+    if (num && num.startsWith(prefix)) {
+      const remainder = num.slice(prefix.length);
+      const parts = remainder.split("-");
+      const seq = parseInt(parts[0], 10);
+      if (!isNaN(seq) && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+  }
+
+  const newSeq = maxSeq + 1;
+  const root = `${prefix}${newSeq}`;
+  if (revisionNumber > 0) {
+    return `${root}-${revisionNumber}`;
+  }
+  return root;
 }
 
 export function getQuotationEnrichmentCache(): Record<string, QuotationEnrichmentData> {
@@ -119,6 +189,15 @@ export async function enrichQuotations(quotations: Quotation[]): Promise<Quotati
       if (!q.subject && cached.subject) q.subject = cached.subject;
       if (!q.greeting && cached.greeting) q.greeting = cached.greeting;
       if (!q.introduction && cached.introduction) q.introduction = cached.introduction;
+      if (!q.customerGstin && cached.customerGstin) q.customerGstin = cached.customerGstin;
+      if (!q.enquiryType && cached.enquiryType) q.enquiryType = cached.enquiryType;
+      if (!q.enquiryDate && cached.enquiryDate) q.enquiryDate = cached.enquiryDate;
+      if (!q.closingMessage && cached.closingMessage) q.closingMessage = cached.closingMessage;
+      if (!q.salesCoordinatorName && cached.salesCoordinatorName) q.salesCoordinatorName = cached.salesCoordinatorName;
+      if (!q.salesCoordinatorPhone && cached.salesCoordinatorPhone) q.salesCoordinatorPhone = cached.salesCoordinatorPhone;
+      if (!q.quotationOwnerName && cached.quotationOwnerName) q.quotationOwnerName = cached.quotationOwnerName;
+      if (!q.quotationOwnerPhone && cached.quotationOwnerPhone) q.quotationOwnerPhone = cached.quotationOwnerPhone;
+      if (!q.termsMap && cached.termsMap) q.termsMap = cached.termsMap;
     }
   }
 
@@ -137,15 +216,27 @@ export async function enrichQuotations(quotations: Quotation[]): Promise<Quotati
   }
 
   const customerMap = new Map<number, string>();
+  const customerGstinMap = new Map<number, string>();
   for (const c of customers) {
     const id = Number(c.customerId || (c as any).companyId || 0);
     const name = c.companyName || c.customerName || (c as any).clientName || "";
+    const gstin = c.gstin || (c as any).taxNumber || "";
     if (id && name) {
       customerMap.set(id, name);
+    }
+    if (id && gstin) {
+      customerGstinMap.set(id, gstin);
     }
   }
 
   const enquiryMap = new Map<number, string>();
+  const enquiryDetailMap = new Map<number, {
+    ref: string;
+    date?: string;
+    type?: string;
+    salesCoordinatorName?: string;
+    salesCoordinatorPhone?: string;
+  }>();
   for (const e of enquiries) {
     const id = Number(e.enquiryId || (e as any).id || 0);
     const no =
@@ -155,22 +246,39 @@ export async function enrichQuotations(quotations: Quotation[]): Promise<Quotati
     if (id && no) {
       enquiryMap.set(id, no);
     }
+    if (id) {
+      enquiryDetailMap.set(id, {
+        ref: no || `ENQ-${String(id).padStart(3, "0")}`,
+        date: e.enquiryDate || (e as any).date || undefined,
+        type: e.enquiryTypeName || e.enquiryType || undefined,
+        salesCoordinatorName: e.salesManagerName || e.bdeUserName || e.salesCoordinatorName || undefined,
+        salesCoordinatorPhone: e.contactMobile || e.salesManagerMobile || e.bdeUserMobile || undefined,
+      });
+    }
   }
 
-  // 3. Map customerName and enquiryRef
+  // 3. Map customerName, customerGstin, enquiryRef, enquiryDate, enquiryType, salesCoordinator
   for (const q of quotations) {
     if (q.customerId) {
       const matchName = customerMap.get(Number(q.customerId));
       if (matchName) {
         q.customerName = matchName;
       }
+      if (!q.customerGstin) {
+        const matchGstin = customerGstinMap.get(Number(q.customerId));
+        if (matchGstin) q.customerGstin = matchGstin;
+      }
     }
 
-    if (!q.enquiryRef && q.enquiryId) {
-      const matchEnq = enquiryMap.get(Number(q.enquiryId));
-      if (matchEnq) {
-        q.enquiryRef = matchEnq;
-      } else {
+    if (q.enquiryId) {
+      const eqDetail = enquiryDetailMap.get(Number(q.enquiryId));
+      if (eqDetail) {
+        if (!q.enquiryRef) q.enquiryRef = eqDetail.ref;
+        if (!q.enquiryDate && eqDetail.date) q.enquiryDate = eqDetail.date;
+        if (!q.enquiryType && eqDetail.type) q.enquiryType = eqDetail.type;
+        if (!q.salesCoordinatorName && eqDetail.salesCoordinatorName) q.salesCoordinatorName = eqDetail.salesCoordinatorName;
+        if (!q.salesCoordinatorPhone && eqDetail.salesCoordinatorPhone) q.salesCoordinatorPhone = eqDetail.salesCoordinatorPhone;
+      } else if (!q.enquiryRef) {
         q.enquiryRef = `ENQ-${String(q.enquiryId).padStart(3, "0")}`;
       }
     } else if (q.enquiryRef && q.enquiryRef.includes(" - ")) {
@@ -179,8 +287,8 @@ export async function enrichQuotations(quotations: Quotation[]): Promise<Quotati
     }
 
     // Persist enrichment
-    if (q.quotationId && (q.customerName || q.enquiryRef || q.subject || q.greeting || q.introduction)) {
-      saveQuotationEnrichment(q.quotationId, {
+    if (q.quotationId && (q.customerName || q.enquiryRef || q.subject || q.greeting || q.introduction || q.customerGstin || q.enquiryType || q.enquiryDate || q.closingMessage)) {
+      const enrichmentToSave: QuotationEnrichmentData = {
         customerName: q.customerName,
         enquiryRef: q.enquiryRef,
         enquiryId: q.enquiryId,
@@ -188,17 +296,19 @@ export async function enrichQuotations(quotations: Quotation[]): Promise<Quotati
         subject: q.subject,
         greeting: q.greeting,
         introduction: q.introduction,
-      });
+        customerGstin: q.customerGstin,
+        enquiryType: q.enquiryType,
+        enquiryDate: q.enquiryDate,
+        closingMessage: q.closingMessage,
+        salesCoordinatorName: q.salesCoordinatorName,
+        salesCoordinatorPhone: q.salesCoordinatorPhone,
+        quotationOwnerName: q.quotationOwnerName,
+        quotationOwnerPhone: q.quotationOwnerPhone,
+        termsMap: q.termsMap,
+      };
+      saveQuotationEnrichment(q.quotationId, enrichmentToSave);
       if (q.quotationNumber) {
-        saveQuotationEnrichment(q.quotationNumber, {
-          customerName: q.customerName,
-          enquiryRef: q.enquiryRef,
-          enquiryId: q.enquiryId,
-          customerId: q.customerId,
-          subject: q.subject,
-          greeting: q.greeting,
-          introduction: q.introduction,
-        });
+        saveQuotationEnrichment(q.quotationNumber, enrichmentToSave);
       }
     }
   }
@@ -1388,5 +1498,22 @@ export const masterDataService = {
       console.warn("Failed to fetch enquiries:", error);
       return [];
     }
+  },
+
+  getUnitOfMeasures: async (): Promise<{ id: number; name: string; code?: string }[]> => {
+    try {
+      const uoms = await getAllUnitOfMeasures();
+      const active = (uoms || [])
+        .filter((u) => u.unitOfMeasureIsActive && !u.unitOfMeasureIsDeleted)
+        .map((u) => ({
+          id: u.unitOfMeasureId,
+          name: u.unitOfMeasureName,
+          code: u.unitOfMeasureCode,
+        }));
+      if (active.length > 0) return active;
+    } catch (error) {
+      console.warn("Failed to fetch unit of measures from Enquiry Master API:", error);
+    }
+    return STANDARD_UOMS;
   },
 };

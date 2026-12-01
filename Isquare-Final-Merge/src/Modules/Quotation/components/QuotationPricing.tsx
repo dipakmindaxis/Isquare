@@ -33,22 +33,22 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
   installationCharges = 0,
   otherCharges = 0,
   charges = [],
-  freightType = "Custom value",
-  installationType = "Custom value",
+  freightType = "",
+  installationType = "",
   otherChargesDescription = "Standard Packaging & Handling",
   onChange,
   disabled = false,
 }) => {
   // Local state to preserve custom numeric values when toggling between dropdown options
   const [selectedFreightType, setSelectedFreightType] = useState<string>(
-    freightType || (freightCharges > 0 ? "Custom value" : "Inclusive")
+    freightType || ""
   );
   const [lastCustomFreight, setLastCustomFreight] = useState<number>(
     freightCharges > 0 ? freightCharges : 1500
   );
 
   const [selectedInstallationType, setSelectedInstallationType] = useState<string>(
-    installationType || (installationCharges > 0 ? "Custom value" : "At your scope")
+    installationType || ""
   );
   const [lastCustomInstallation, setLastCustomInstallation] = useState<number>(
     installationCharges > 0 ? installationCharges : 2500
@@ -60,18 +60,14 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
 
   // Synchronize when external props change
   useEffect(() => {
-    if (freightType) {
-      setSelectedFreightType(freightType);
-    }
+    setSelectedFreightType(freightType || "");
     if (freightCharges > 0) {
       setLastCustomFreight(freightCharges);
     }
   }, [freightType, freightCharges]);
 
   useEffect(() => {
-    if (installationType) {
-      setSelectedInstallationType(installationType);
-    }
+    setSelectedInstallationType(installationType || "");
     if (installationCharges > 0) {
       setLastCustomInstallation(installationCharges);
     }
@@ -208,6 +204,7 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
               disabled={disabled}
               className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 cursor-pointer shadow-xs"
             >
+              <option value="">Select Option</option>
               <option value="Custom value">Custom value</option>
               <option value="Extra at actual">Extra at actual</option>
               <option value="Inclusive">Inclusive</option>
@@ -238,12 +235,14 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
             )}
           </div>
 
-          <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
-            <span>Effective Freight:</span>
-            <span className="font-semibold text-gray-800">
-              {formatINR(freightCharges)}
-            </span>
-          </div>
+          {Boolean(selectedFreightType) && (
+            <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
+              <span>Effective Freight:</span>
+              <span className="font-semibold text-gray-800">
+                {formatINR(freightCharges)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 2. INSTALLATION CARD */}
@@ -258,6 +257,7 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
               disabled={disabled}
               className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 cursor-pointer shadow-xs"
             >
+              <option value="">Select Option</option>
               <option value="Custom value">Custom value</option>
               <option value="At your scope">At your scope</option>
             </select>
@@ -288,12 +288,14 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
             )}
           </div>
 
-          <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
-            <span>Effective Installation:</span>
-            <span className="font-semibold text-gray-800">
-              {formatINR(installationCharges)}
-            </span>
-          </div>
+          {Boolean(selectedInstallationType) && (
+            <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
+              <span>Effective Installation:</span>
+              <span className="font-semibold text-gray-800">
+                {formatINR(installationCharges)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* 3. OTHER CHARGES (DESC & AMOUNT) CARD */}

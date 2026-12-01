@@ -12,6 +12,7 @@ import { resolveImageUrl } from "../services/quotationService";
 interface QuotationAccessoryRowProps {
   accessory: QuotationItem;
   parentName?: string;
+  availableUoms?: { id: number; name: string; code?: string }[];
   onUpdate: (updated: QuotationItem) => void;
   onRemove: () => void;
   disabled?: boolean;
@@ -20,10 +21,12 @@ interface QuotationAccessoryRowProps {
 export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
   accessory,
   parentName,
+  availableUoms,
   onUpdate,
   onRemove,
   disabled = false,
 }) => {
+  const uomList = availableUoms && availableUoms.length > 0 ? availableUoms : STANDARD_UOMS;
   const suggested = getSuggestedAccessories(parentName);
   const calc = calculateItemTotals(
     accessory.quantity,
@@ -175,12 +178,12 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
       </td>
 
       {/* 6. UOM */}
-      <td className="p-3 align-top w-24 min-w-[80px]">
+      <td className="p-3 align-top w-28 min-w-[90px]">
         <select
           value={accessory.unitOfMeasurementId || 1}
           onChange={(e) => {
             const uId = parseInt(e.target.value, 10);
-            const uMatch = STANDARD_UOMS.find((u) => u.id === uId);
+            const uMatch = uomList.find((u) => u.id === uId);
             onUpdate({
               ...accessory,
               unitOfMeasurementId: uId,
@@ -188,10 +191,10 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
             });
           }}
           disabled={disabled}
-          className="w-full text-sm py-1.5 px-2 bg-white border border-gray-300 rounded text-gray-700 font-medium focus:outline-none"
+          className="w-full text-xs font-semibold py-1.5 px-2 bg-white border border-gray-300 rounded text-gray-700 font-medium focus:border-[#FF7900] focus:outline-none cursor-pointer"
         >
-          {STANDARD_UOMS.map((uom) => (
-            <option key={uom.id} value={uom.id}>
+          {uomList.map((uom) => (
+            <option key={`${uom.id}-${uom.name}`} value={uom.id}>
               {uom.name}
             </option>
           ))}
@@ -200,20 +203,11 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
 
       {/* 7. Rate */}
       <td className="p-3 align-top w-28 min-w-[100px]">
-        <input
-          type="number"
-          min="0"
-          step="any"
-          value={accessory.rate ?? 0}
-          onChange={(e) =>
-            onUpdate({
-              ...accessory,
-              rate: Math.max(0, parseFloat(e.target.value) || 0),
-            })
-          }
-          disabled={disabled}
-          className="w-full text-sm py-1.5 px-2 bg-white border border-gray-300 rounded font-medium text-right focus:ring-1 focus:ring-blue-500 focus:outline-none no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-        />
+        <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded font-medium text-right text-gray-800 flex items-center justify-end select-none">
+          {accessory.rate != null && Number.isFinite(Number(accessory.rate))
+            ? Number(accessory.rate).toFixed(2)
+            : "0.00"}
+        </div>
       </td>
 
       {/* 8. Discount % */}
@@ -240,26 +234,14 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
 
       {/* 9. GST % */}
       <td className="p-3 align-top w-20 min-w-[70px]">
-        <input
-          type="number"
-          min="0"
-          max="100"
-          step="any"
-          value={accessory.gstRate ?? 18}
-          onChange={(e) =>
-            onUpdate({
-              ...accessory,
-              gstRate: Math.max(0, parseFloat(e.target.value) || 0),
-            })
-          }
-          disabled={disabled}
-          className="w-full text-sm py-1.5 px-2 text-center bg-white border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-        />
+        <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded font-medium text-center text-gray-800 flex items-center justify-center select-none">
+          {accessory.gstRate ?? 18}
+        </div>
       </td>
 
       {/* 10. Line Total */}
       <td className="p-3 align-top w-28 min-w-[110px] text-right">
-        <div className="text-sm font-semibold text-gray-900">
+        <div className="text-sm font-bold text-gray-900">
           {formatINR(calc.lineTotal)}
         </div>
         <div className="text-[10px] text-gray-400 mt-0.5">

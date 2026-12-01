@@ -430,7 +430,14 @@ export const QuotationDetails: React.FC = () => {
 
   const termsDisplay = quotation.termsAndConditions && quotation.termsAndConditions.trim()
     ? quotation.termsAndConditions.replace(/Mumbai/gi, "Pune")
-    : "1. Taxes extra as applicable.\n2. Prices firm for validity period.\n3. Goods once sold will not be taken back.\n4. Subject to Pune Jurisdiction.";
+    : [
+        "1. Delivery Schedule: 1–2 Weeks",
+        "2. Payment Terms: 100% Against Proforma Invoice",
+        "3. Freight: Extra at Actual",
+        "4. Transit Insurance: In Your Scope",
+        "5. Offer Validity: 30 Days",
+        "6. Taxes: Extra at Actual",
+      ].join("\n");
 
   return (
     <div className="p-4 md:p-6 bg-[#F1F4F1] min-h-screen space-y-6 text-[#172B4D]">
@@ -770,23 +777,23 @@ export const QuotationDetails: React.FC = () => {
             </div>
           </div>
 
-          {/* Commercial Terms & Legal Conditions */}
+          {/* General Terms & Conditions */}
           <div className="bg-white p-5 rounded-xl border border-[#E2E8F0] shadow-xs space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#172B4D]">
-              Commercial Terms &amp; Legal Conditions
+              General Terms &amp; Conditions
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs bg-[#F5F7F8] p-4 rounded-xl border border-[#E2E8F0]">
               <div>
                 <span className="text-[#64748B] block text-[10px] uppercase font-bold tracking-wider">
                   Delivery Period
                 </span>
-                <span className="font-bold text-[#172B4D] mt-0.5 block">{quotation.deliveryPeriod || "2-3 Weeks"}</span>
+                <span className="font-bold text-[#172B4D] mt-0.5 block">{quotation.deliveryPeriod || "1–2 Weeks"}</span>
               </div>
               <div>
                 <span className="text-[#64748B] block text-[10px] uppercase font-bold tracking-wider">
                   Payment Terms
                 </span>
-                <span className="font-bold text-[#172B4D] mt-0.5 block">{quotation.paymentTermsName || "Standard as agreed"}</span>
+                <span className="font-bold text-[#172B4D] mt-0.5 block">{quotation.paymentTermsName || "100% Against Proforma Invoice"}</span>
               </div>
               <div>
                 <span className="text-[#64748B] block text-[10px] uppercase font-bold tracking-wider">
@@ -800,8 +807,21 @@ export const QuotationDetails: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-1 text-sm text-[#172B4D] leading-relaxed bg-[#F5F7F8] p-4 rounded-xl border border-[#E2E8F0] whitespace-pre-line">
-              {termsDisplay}
+            <div className="pt-1 text-sm text-[#172B4D] leading-relaxed bg-[#F5F7F8] p-4 rounded-xl border border-[#E2E8F0] space-y-2">
+              {termsDisplay.split(/\r?\n/).filter(Boolean).map((line, idx) => {
+                const colonIdx = line.indexOf(":");
+                if (colonIdx > 0) {
+                  const labelPart = line.substring(0, colonIdx + 1);
+                  const valPart = line.substring(colonIdx + 1);
+                  return (
+                    <div key={idx} className="flex items-start gap-2">
+                      <span className="font-bold text-[#00234a]">{labelPart}</span>
+                      <span className="text-[#172B4D]">{valPart}</span>
+                    </div>
+                  );
+                }
+                return <div key={idx}>{line}</div>;
+              })}
             </div>
           </div>
 
