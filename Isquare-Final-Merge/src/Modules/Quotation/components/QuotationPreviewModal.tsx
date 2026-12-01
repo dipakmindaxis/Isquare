@@ -15,16 +15,17 @@ import type { Quotation, CompanyProfile, Product } from "../models/quotationMode
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import type { Contact } from "../../RSM/Pages/Master/Contact/Types/ContactTypes";
 import { getContactById, getContactsByCompanyId } from "../../RSM/Pages/Master/Contact/Services/ContactService";
-import { formatINR, calculateItemTotals, hasQuotationDiscount } from "../utils/quotationCalculations";
+import { formatINR, calculateItemTotals, hasQuotationDiscount, convertNumberToIndianWords } from "../utils/quotationCalculations";
 import { exportQuotationToPdf, loadImageAsDataUrl } from "../utils/quotationExportPdf";
 import { exportQuotationToCustomerExcel } from "../utils/quotationExportExcel";
 import { ISQUARE_SEAL_BASE64 } from "../utils/isquareSealBase64";
+import { ISQUARE_LOGO_BASE64 } from "../utils/isquareLogoBase64";
 import {
   isCustomerFormatQuotation,
   getCustomerQuotationFile,
   downloadOriginalCustomerQuotation,
 } from "../utils/customerQuotationStorage";
-import { resolveImageUrl, productService } from "../services/quotationService";
+import { resolveImageUrl, productService, generateEnquiryDateQuotationNumber } from "../services/quotationService";
 
 interface QuotationPreviewModalProps {
   isOpen: boolean;
@@ -36,7 +37,7 @@ interface QuotationPreviewModalProps {
   onCreateRevision?: () => void;
   onConvertToOrder?: () => void;
   isConvertingToOrder?: boolean;
-  onUpdateFields?: (fields: { subject?: string; greeting?: string; introduction?: string }) => void;
+  onUpdateFields?: (fields: { subject?: string; greeting?: string; introduction?: string; closingMessage?: string }) => void;
 }
 
 function formatProposalDate(dateString?: string | null): string {
@@ -200,6 +201,10 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
       ? quotation.introduction
       : "We take pleasure in submitting our competitive offer for your requirement."
   );
+  const [editableClosingMessage, setEditableClosingMessage] = useState<string>(
+    quotation.closingMessage ||
+    "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times."
+  );
 
   useEffect(() => {
     if (quotation.subject !== undefined && quotation.subject !== null) {
@@ -211,7 +216,10 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     if (quotation.introduction !== undefined && quotation.introduction !== null) {
       setEditableIntroduction(quotation.introduction);
     }
-  }, [quotation.subject, quotation.greeting, quotation.introduction, isOpen]);
+    if (quotation.closingMessage !== undefined && quotation.closingMessage !== null) {
+      setEditableClosingMessage(quotation.closingMessage);
+    }
+  }, [quotation.subject, quotation.greeting, quotation.introduction, quotation.closingMessage, isOpen]);
 
   useEffect(() => {
     setShowDiscount(hasDiscount);
@@ -342,18 +350,81 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
   );
   const uploadedFileRecord = getCustomerQuotationFile(quotation.quotationId);
 
-  // Quotation Number
+  // Quotation Number (Enquiry-date-based reference)
   const quotationNumber =
     quotation.quotationNumber ||
-    `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
+    generateEnquiryDateQuotationNumber(quotation.enquiryDate, [], quotation.revisionNumber);
 
-  // Company details resolution
-  const companyName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
-  const companyAddress = "GOYAL RESIDENCY B, SR NO. 434/4A, OFFICE, B1/13, Kasarwadi, Maharashtra 411034";
-  const companyPhone = companyProfile?.phone || "+91 9028815632";
-  const companyEmail = companyProfile?.email || "sales@isquaresafety.com";
-  const companyGstin = companyProfile?.gstin || "27AARCP3435C1ZD";
-  const companyPan = companyProfile?.pan || "AARCP3435C";
+  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived strictly from linked enquiry date)
+  const displayEnquiryDateRef = (() => {
+    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
+    if (!rawDate) return "2026-11-27";
+    const d = new Date(rawDate);
+    if (!isNaN(d.getTime())) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    return String(rawDate).slice(0, 10);
+  })();
+
+  // Company details resolution for Customer-Facing Preview Header
+  const companyDisplayName = "Isquare Safety Equipments Private Limited";
+  const companyDisplayAddress =
+    "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India";
+  const companyDisplayPhone = "+91 98201 44521";
+  const companyDisplayEmail = "sales@isquare.com";
+  const companyDisplayGstin = "27AAFC11067HIZM";
+  const companyDisplayPan = "SPDE2343Rjj";
+  const companyLogo = ISQUARE_LOGO_BASE64;
+  const companyName = companyProfile?.companyName || companyDisplayName;
+
+  const customerGstin =
+    quotation.customerGstin ||
+    customer?.gstin ||
+    (customer as any)?.taxNumber ||
+    (customer as any)?.gstNumber ||
+    (customer as any)?.gstNo ||
+    "";
+
+  const enquiryType = quotation.enquiryType || "New Product Requirement";
+  const enquiryDate = quotation.enquiryDate || "";
+
+  // Dynamic Sales Coordinator and footer contacts
+  const salesCoordinatorName =
+    quotation.salesCoordinatorName ||
+    (quotation as any)?.salesManagerName ||
+    (quotation as any)?.bdeUserName ||
+    "";
+  const salesCoordinatorPhone =
+    quotation.salesCoordinatorPhone ||
+    (quotation as any)?.salesManagerMobile ||
+    (quotation as any)?.bdeUserMobile ||
+    "";
+  const quotationOwnerName =
+    quotation.quotationOwnerName ||
+    (companyProfile as any)?.contactPerson ||
+    "Mr. Irfan Attar";
+  const quotationOwnerPhone =
+    quotation.quotationOwnerPhone ||
+    companyProfile?.phone ||
+    "+91 9028815632";
+
+  const salesCoordinatorText = (() => {
+    const scPart = salesCoordinatorName
+      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
+      : "";
+    const ownerPart = quotationOwnerName
+      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
+      : "";
+    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
+    if (scPart) return scPart;
+    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
+    return "Mr. Irfan Attar (+91 9028815632)";
+  })();
 
   // Customer Name & Address resolution
   const customerName =
@@ -520,6 +591,16 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             max-width: 100% !important;
             height: auto;
           }
+          .header-flex {
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+          }
+          .header-logo {
+            height: 65px !important;
+            width: auto !important;
+            max-height: 65px !important;
+          }
         </style>
       `;
 
@@ -573,9 +654,18 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     try {
       const pdfQuote: Quotation = {
         ...quotation,
+        quotationNumber: quotationNumber,
         subject: editableSubject,
         greeting: editableGreeting,
         introduction: editableIntroduction,
+        closingMessage: editableClosingMessage,
+        customerGstin: customerGstin,
+        enquiryType: enquiryType,
+        enquiryDate: enquiryDate,
+        salesCoordinatorName: salesCoordinatorName,
+        salesCoordinatorPhone: salesCoordinatorPhone,
+        quotationOwnerName: quotationOwnerName,
+        quotationOwnerPhone: quotationOwnerPhone,
       };
       await exportQuotationToPdf(pdfQuote, companyProfile, customer, showDiscount, {
         contactPerson,
@@ -602,9 +692,18 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
       }
       const excelQuote: Quotation = {
         ...quotation,
+        quotationNumber: quotationNumber,
         subject: editableSubject,
         greeting: editableGreeting,
         introduction: editableIntroduction,
+        closingMessage: editableClosingMessage,
+        customerGstin: customerGstin,
+        enquiryType: enquiryType,
+        enquiryDate: enquiryDate,
+        salesCoordinatorName: salesCoordinatorName,
+        salesCoordinatorPhone: salesCoordinatorPhone,
+        quotationOwnerName: quotationOwnerName,
+        quotationOwnerPhone: quotationOwnerPhone,
       };
       await exportQuotationToCustomerExcel(
         excelQuote,
@@ -620,7 +719,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     }
   };
 
-  // Commercial Terms list matching Reference Screenshot
+  // General Terms list matching Reference Screenshot
   let termsList: string[] = [];
   if (quotation.termsAndConditions && quotation.termsAndConditions.trim()) {
     const customLines = quotation.termsAndConditions
@@ -630,10 +729,12 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     termsList = customLines;
   } else {
     termsList = [
-      "Taxes extra as applicable.",
-      "Prices firm for validity period.",
-      "Goods once sold will not be taken back.",
-      "Subject to Pune Jurisdiction.",
+      "Delivery Schedule: 1–2 Weeks",
+      "Payment Terms: 100% Against Proforma Invoice",
+      "Freight: Extra at Actual",
+      "Transit Insurance: In Your Scope",
+      "Offer Validity: 30 Days",
+      "Taxes: Extra at Actual",
     ];
   }
 
@@ -758,84 +859,52 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             </div>
           )}
 
-          {/* 1. Corporate Letterhead Header matching Reference */}
-          <div className="border-b-2 border-[#FF7900] pb-3">
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-              {/* Left: iSQUARE Corporate Logo & Title */}
-              <div className="flex items-center gap-3">
-                {/* Flame Shield SVG Logo */}
-                <div className="w-14 h-14 shrink-0 flex items-center justify-center">
-                  <svg viewBox="0 0 100 120" className="w-full h-full drop-shadow-xs">
-                    {/* Shield outline */}
-                    <path
-                      d="M 50 6 L 86 21 L 86 65 C 86 92 50 115 50 115 C 50 115 14 92 14 65 L 14 21 Z"
-                      fill="none"
-                      stroke="#00234a"
-                      strokeWidth="6"
-                      strokeLinejoin="round"
-                    />
-                    {/* Vibrant orange outer flame */}
-                    <path
-                      d="M 50 24 C 58 38 72 50 72 67 C 72 82 59 93 50 93 C 41 93 28 82 28 67 C 28 50 42 38 50 24 Z"
-                      fill="#FF5500"
-                    />
-                    {/* Warm orange middle flame */}
-                    <path
-                      d="M 50 42 C 54 52 63 60 63 70 C 63 79 56 86 50 86 C 44 86 37 79 37 70 C 37 60 46 52 50 42 Z"
-                      fill="#FF8C00"
-                    />
-                    {/* Bright yellow inner flame */}
-                    <path
-                      d="M 50 58 C 52 64 57 69 57 75 C 57 80 53 83 50 83 C 47 83 43 80 43 75 C 43 69 48 64 50 58 Z"
-                      fill="#FFD700"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-2xl font-black tracking-tight text-[#00234a]">
-                      iSQUARE
-                    </span>
-                    <span className="text-xs font-bold text-[#FF5500]">®</span>
-                  </div>
-                  <p className="text-[10px] font-extrabold tracking-wider text-[#00234a] uppercase -mt-0.5">
-                    SAFETY EQUIPMENTS PVT. LTD.
-                  </p>
-                  <p className="text-[10px] text-[#FF5500] italic font-serif mt-0.5">
-                    The complete safety solution
-                  </p>
-                </div>
+          {/* 1. Corporate Letterhead Header matching Reference Image */}
+          <div className="pb-2">
+            <div className="header-flex flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
+              {/* Left Section: New ISQUARE SAFETY® logo */}
+              <div className="shrink-0 flex items-center justify-center sm:justify-start">
+                <img
+                  src={companyLogo}
+                  alt="ISQUARE SAFETY® Logo"
+                  className="header-logo h-16 sm:h-20 w-auto object-contain max-h-20 shrink-0"
+                  style={{ height: "70px", width: "auto" }}
+                />
               </div>
 
-              {/* Right: Company Registered Address */}
-              <div className="flex items-center gap-3 sm:gap-4 self-stretch sm:self-center justify-between sm:justify-end">
-                <div className="text-right text-[10px] sm:text-[11px] text-[#64748B] space-y-0.5 max-w-xs sm:max-w-sm">
-                  <p className="font-semibold text-[#102A50] leading-snug">
-                    {companyAddress}
-                  </p>
-                  <p className="text-[#64748B]">
-                    <span className="font-medium text-[#102A50]">Contact:</span> {companyPhone}
-                    <span className="mx-1.5 text-slate-300">|</span>
-                    <span className="font-medium text-[#102A50]">Email:</span> {companyEmail}
-                  </p>
-                  <p className="text-[#64748B] font-mono text-[10px]">
-                    <span className="font-medium text-[#102A50]">GSTIN:</span> {companyGstin}
-                    <span className="mx-1.5 text-slate-300">|</span>
-                    <span className="font-medium text-[#102A50]">PAN:</span> {companyPan}
-                  </p>
-                </div>
+              {/* Centered Section: Company Name & details */}
+              <div className="flex-1 text-center space-y-0.5">
+                <h2 className="text-base sm:text-lg md:text-[20px] font-bold tracking-tight text-[#002B55]">
+                  {companyDisplayName}
+                </h2>
+                <p className="text-[11px] sm:text-xs font-semibold text-[#102A50] leading-tight">
+                  {companyDisplayAddress}
+                </p>
+                <p className="text-[10px] sm:text-[11px] text-[#102A50] font-medium leading-tight">
+                  <span>Contact: {companyDisplayPhone}</span>
+                  <span className="mx-2 text-slate-300">|</span>
+                  <span>Email: {companyDisplayEmail}</span>
+                </p>
+                <p className="text-[10px] sm:text-[11px] text-[#102A50] font-bold leading-tight">
+                  <span>GSTIN: {companyDisplayGstin}</span>
+                  <span className="mx-2 text-slate-300">|</span>
+                  <span>PAN: {companyDisplayPan}</span>
+                </p>
               </div>
             </div>
 
-            {/* Thin Orange Horizontal Separator below Header */}
-            <div className="w-full border-b-2 border-[#FF7900] mt-3 mb-1"></div>
+            {/* Two parallel orange horizontal lines below the header */}
+            <div className="w-full flex flex-col gap-[3px] pt-3 pb-1">
+              <div className="w-full h-[1.5px] bg-[#FF7900]"></div>
+              <div className="w-full h-[1.5px] bg-[#FF7900]"></div>
+            </div>
           </div>
 
           {/* Quotation Reference & Date Strip */}
           <div className="bg-[#F5F8FC] border border-[#D6E0EC] rounded-lg px-4 py-2 flex flex-wrap justify-between items-center text-xs shadow-2xs">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-[#002B55]">Ref.:</span>
-              <span className="font-black text-[#FF7900] tracking-wide text-sm">{quotationNumber}</span>
+              <span className="font-bold text-[#002B55]">Ref:</span>
+              <span className="font-black text-[#FF7900] tracking-wide text-sm">{displayEnquiryDateRef}</span>
             </div>
             <div className="flex items-center gap-1.5 text-[#102A50] font-medium">
               <Calendar size={13} className="text-[#FF7900] shrink-0" />
@@ -872,6 +941,12 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 <div>
                   <span className="font-semibold text-[#002B55]">Email id: </span>
                   <span className="text-[#102A50]">{contactEmail}</span>
+                </div>
+              )}
+              {customerGstin && (
+                <div>
+                  <span className="font-semibold text-[#002B55]">GSTIN: </span>
+                  <span className="text-[#102A50] font-mono">{customerGstin}</span>
                 </div>
               )}
             </div>
@@ -916,6 +991,15 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 title="Greeting"
               />
             </div>
+
+            {/* Linked Enquiry Information */}
+            {(enquiryType || enquiryDate) && (
+              <div className="pt-0.5 pb-1">
+                <div className="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-50/70 border border-blue-200/80 text-[11px] font-bold text-[#002B55]">
+                  <span>Ref: {enquiryType || "New Product Requirement"} DT: {enquiryDate ? formatProposalDate(enquiryDate) : formatProposalDate(quotation.quotationDate)}</span>
+                </div>
+              </div>
+            )}
 
             {/* 3. Introduction: Normal paragraph text with left indentation and spacing */}
             <div className="pl-4 sm:pl-5">
@@ -1177,6 +1261,14 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             </table>
           </div>
 
+          {/* Amount in Words immediately below SUB TOTAL */}
+          <div className="bg-[#F8FAFC] border border-[#D6E0EC] rounded-lg px-4 py-2.5 text-xs flex justify-end items-center gap-1.5 shadow-2xs mt-2 text-right">
+            <span className="font-bold text-[#002B55]">Amount in Words:</span>
+            <span className="font-bold text-[#102A50]">
+              {convertNumberToIndianWords(calculatedSubTotal)}
+            </span>
+          </div>
+
           {/* 4. Bottom Section: Commercial Terms */}
           <div className="pt-2">
             <div className="flex items-center gap-2 mb-2">
@@ -1184,26 +1276,54 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 <FileText size={14} className="text-white" />
               </div>
               <span className="text-xs font-black tracking-wider uppercase text-[#002B55]">
-                COMMERCIAL TERMS
+                GENERAL TERMS &amp; CONDITIONS
               </span>
             </div>
             <div className="space-y-1.5 text-xs text-[#102A50]">
-              {termsList.map((term, tIdx) => (
-                <div key={tIdx} className="flex items-center gap-2">
-                  <div className="w-5 h-5 rounded-full border-2 border-[#FF7900] text-[#FF7900] font-bold text-[10px] flex items-center justify-center shrink-0">
-                    {tIdx + 1}
+              {termsList.map((term, tIdx) => {
+                const colonIdx = term.indexOf(":");
+                const hasColon = colonIdx > 0;
+                const label = hasColon ? term.substring(0, colonIdx + 1) : "";
+                const val = hasColon ? term.substring(colonIdx + 1).trim() : term;
+                return (
+                  <div key={tIdx} className="flex items-center gap-2">
+                    <div className="w-5 h-5 rounded-full border-2 border-[#FF7900] text-[#FF7900] font-bold text-[10px] flex items-center justify-center shrink-0">
+                      {tIdx + 1}
+                    </div>
+                    <div className="text-[11px] leading-snug">
+                      {hasColon ? (
+                        <>
+                          <span className="font-bold text-[#002B55]">{label} </span>
+                          <span className="font-medium text-[#102A50]">{val}</span>
+                        </>
+                      ) : (
+                        <span>{term}</span>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-[11px] leading-snug">{term}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           {/* 5. Closing Section matching Client Reference */}
           <div className="pt-2 text-xs text-[#102A50] space-y-1">
-            <div className="font-semibold">Thanking you,</div>
-            <div className="font-semibold">Yours faithfully,</div>
-            <div className="font-bold text-[#002B55]">For {companyName}</div>
+            <textarea
+              rows={2}
+              value={editableClosingMessage}
+              onChange={(e) => {
+                const val = e.target.value;
+                setEditableClosingMessage(val);
+                onUpdateFields?.({ closingMessage: val });
+              }}
+              placeholder="Thanking you and anticipating your valued order which shall have our best and prompt attention at all times."
+              className="w-full bg-transparent text-[#102A50] font-bold text-[11px] sm:text-xs leading-relaxed outline-none resize-none border-none p-0"
+              title="Closing Message"
+            />
+            <div className="font-semibold pt-1">Yours faithfully,</div>
+            <div className="font-bold text-[#002B55]">
+              For {companyName.toUpperCase().includes("ISQUARE") ? "ISQUARE Safety Equipments PVT.LTD" : companyName}
+            </div>
 
             {/* Circular Blue Company Stamp replacing Authorized Signatory */}
             <div className="pt-2 pb-1">
@@ -1222,7 +1342,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 Note: If you need any clarification or further assistance please feel free to contact
               </p>
               <p className="text-xs font-bold text-[#002B55]">
-                Mr. Irfan Attar
+                {salesCoordinatorText}
               </p>
             </div>
           </div>

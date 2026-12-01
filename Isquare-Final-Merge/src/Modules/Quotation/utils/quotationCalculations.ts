@@ -295,3 +295,95 @@ export function hasQuotationDiscount(quotation?: Quotation | null): boolean {
   });
 }
 
+/**
+ * Converts a numeric amount into Indian Currency Words (Rupees and Paise).
+ * Example: 233.64 -> "Two Hundred Thirty-Three Rupees and Sixty-Four Paise Only."
+ * Example: 206.50 -> "Two Hundred Six Rupees and Fifty Paise Only."
+ * Example: 100000 -> "One Lakh Rupees Only."
+ */
+export function convertNumberToIndianWords(amount: number | null | undefined): string {
+  if (amount == null || isNaN(amount) || amount === 0) {
+    return "Zero Rupees Only.";
+  }
+
+  const absAmount = Math.abs(amount);
+  const rupees = Math.floor(absAmount);
+  const paise = Math.round((absAmount - rupees) * 100);
+
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+  ];
+
+  const tens = [
+    "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety",
+  ];
+
+  function convertTwoDigits(num: number): string {
+    if (num === 0) return "";
+    if (num < 20) return ones[num];
+    const t = Math.floor(num / 10);
+    const o = num % 10;
+    return o > 0 ? `${tens[t]}-${ones[o]}` : tens[t];
+  }
+
+  function convertThreeDigits(num: number): string {
+    if (num === 0) return "";
+    const h = Math.floor(num / 100);
+    const rem = num % 100;
+    const parts: string[] = [];
+    if (h > 0) {
+      parts.push(`${ones[h]} Hundred`);
+    }
+    if (rem > 0) {
+      parts.push(convertTwoDigits(rem));
+    }
+    return parts.join(" ");
+  }
+
+  function convertIndianInteger(num: number): string {
+    if (num === 0) return "";
+    const parts: string[] = [];
+
+    const crore = Math.floor(num / 10000000);
+    let rem = num % 10000000;
+
+    const lakh = Math.floor(rem / 100000);
+    rem = rem % 100000;
+
+    const thousand = Math.floor(rem / 1000);
+    rem = rem % 1000;
+
+    const hundred = rem;
+
+    if (crore > 0) {
+      parts.push(`${convertIndianInteger(crore)} Crore`);
+    }
+    if (lakh > 0) {
+      parts.push(`${convertTwoDigits(lakh)} Lakh`);
+    }
+    if (thousand > 0) {
+      parts.push(`${convertTwoDigits(thousand)} Thousand`);
+    }
+    if (hundred > 0) {
+      parts.push(convertThreeDigits(hundred));
+    }
+
+    return parts.filter(Boolean).join(" ");
+  }
+
+  const rupeesWord = convertIndianInteger(rupees);
+  const paiseWord = paise > 0 ? convertTwoDigits(paise) : "";
+
+  if (rupeesWord && paiseWord) {
+    return `${rupeesWord} Rupees and ${paiseWord} Paise Only.`;
+  } else if (rupeesWord) {
+    return `${rupeesWord} Rupees Only.`;
+  } else if (paiseWord) {
+    return `${paiseWord} Paise Only.`;
+  }
+  return "Zero Rupees Only.";
+}
+
+

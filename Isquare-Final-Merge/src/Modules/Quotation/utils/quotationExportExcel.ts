@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import type { Quotation, CompanyProfile, Product } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
-import { calculateItemTotals, hasQuotationDiscount } from "./quotationCalculations";
+import { calculateItemTotals, hasQuotationDiscount, convertNumberToIndianWords } from "./quotationCalculations";
 import {
   isCustomerFormatQuotation,
   downloadOriginalCustomerQuotation,
@@ -106,6 +106,22 @@ export async function exportQuotationToCustomerExcel(
     quotation.quotationNumber ||
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
 
+  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived strictly from linked enquiry date)
+  const displayEnquiryDateRef = (() => {
+    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
+    if (!rawDate) return "2026-11-27";
+    const d = new Date(rawDate);
+    if (!isNaN(d.getTime())) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    return String(rawDate).slice(0, 10);
+  })();
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "iSQUARE CRM";
   workbook.created = new Date();
@@ -159,35 +175,24 @@ export async function exportQuotationToCustomerExcel(
   worksheet.getRow(2).height = 105;
   worksheet.mergeCells(`B2:${lastColLetter}2`);
   const headerCell = worksheet.getCell("B2");
-  const compName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
-  const companyAddr =
-    "GOYAL RESIDENCY B, SR NO. 434/4A, OFFICE, B1/13, Kasarwadi, Maharashtra 411034";
-  const companyPhone = companyProfile?.phone || "+91 9028815632";
-  const companyEmail = companyProfile?.email || "sales@isquaresafety.com";
-  const companyGstin = companyProfile?.gstin || "27AARCP3435C1ZD";
-  const companyPan = companyProfile?.pan || "AARCP3435C";
 
   headerCell.value = {
     richText: [
       {
-        font: { name: "Arial", size: 14, bold: true, color: { argb: "FF002B55" } },
-        text: `${compName}\n`,
+        font: { name: "Arial", size: 13, bold: true, color: { argb: "FF002B55" } },
+        text: "Isquare Safety Equipments Private Limited\n",
       },
       {
-        font: { name: "Arial", size: 9.5, italic: true, bold: false, color: { argb: "FFFF7900" } },
-        text: "The complete safety solution\n",
+        font: { name: "Arial", size: 9, bold: true, color: { argb: "FF102A50" } },
+        text: "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India\n",
       },
       {
-        font: { name: "Arial", size: 9, color: { argb: "FF4A5568" } },
-        text: `${companyAddr}\n`,
+        font: { name: "Arial", size: 8.5, color: { argb: "FF4A5568" } },
+        text: "Contact: +91 98201 44521  |  Email: sales@isquare.com\n",
       },
       {
-        font: { name: "Arial", size: 9, color: { argb: "FF4A5568" } },
-        text: `Contact: ${companyPhone}  |  Email: ${companyEmail}\n`,
-      },
-      {
-        font: { name: "Arial", size: 9, bold: true, color: { argb: "FF002B55" } },
-        text: `GSTIN : ${companyGstin}  |  PAN : ${companyPan}`,
+        font: { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } },
+        text: "GSTIN: 27AAFC11067HIZM  |  PAN: SPDE2343Rjj",
       },
     ],
   };
@@ -197,7 +202,7 @@ export async function exportQuotationToCustomerExcel(
     wrapText: true,
   };
   headerCell.border = {
-    top: { style: "medium", color: { argb: "FF2D6A4F" } }, // Dark green top border from reference
+    top: { style: "medium", color: { argb: "FF002B55" } },
     bottom: { style: "medium", color: { argb: "FFFF7900" } }, // Vibrant orange bottom border
     left: { style: "thin", color: { argb: "FFD6E0EC" } },
     right: { style: "thin", color: { argb: "FFD6E0EC" } },
@@ -211,8 +216,8 @@ export async function exportQuotationToCustomerExcel(
     });
     // Position company logo on the left of Row 2, vertically centered
     worksheet.addImage(logoId, {
-      tl: { col: 1.15, row: 1.25 },
-      ext: { width: 145, height: 49 },
+      tl: { col: 1.15, row: 1.2 },
+      ext: { width: 65, height: 50 },
     });
   } catch (err) {
     console.warn("Could not embed company logo in Excel:", err);
@@ -225,7 +230,7 @@ export async function exportQuotationToCustomerExcel(
   worksheet.getRow(4).height = 24;
   worksheet.mergeCells("B4:E4");
   const refCell = worksheet.getCell("B4");
-  refCell.value = `Ref.: ${qNum}`;
+  refCell.value = `Ref: ${displayEnquiryDateRef}`;
   refCell.font = { name: "Arial", size: 9.5, bold: true, color: { argb: "FF002B55" } };
   refCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   refCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
@@ -242,7 +247,7 @@ export async function exportQuotationToCustomerExcel(
   // Spacer row 5
   worksheet.getRow(5).height = 6;
 
-  // 4. Customer Information Block (Rows 6 to 11)
+  // 4. Customer Information Block
   const custDetails = customer as CustomerDetails | null | undefined;
   const customerName =
     (quotation as any).companyName ||
@@ -252,6 +257,13 @@ export async function exportQuotationToCustomerExcel(
   const customerAddress =
     custDetails?.billingAddress ||
     custDetails?.address ||
+    "";
+  const customerGstin =
+    (quotation as any).customerGstin ||
+    (custDetails as any)?.taxNumber ||
+    (custDetails as any)?.gstNumber ||
+    (custDetails as any)?.gstin ||
+    (custDetails as any)?.gstNo ||
     "";
   const contactPerson =
     quotation.contactPerson ||
@@ -270,119 +282,158 @@ export async function exportQuotationToCustomerExcel(
     custDetails?.emailAddress ||
     "";
 
-  // Row 6: To,
-  worksheet.getRow(6).height = 18;
-  worksheet.mergeCells(`B6:${lastColLetter}6`);
-  const toCell = worksheet.getCell("B6");
+  let custRowIdx = 6;
+  const custStartRow = custRowIdx;
+
+  // Row: To,
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const toCell = worksheet.getCell(`B${custRowIdx}`);
   toCell.value = "To,";
   toCell.font = { name: "Arial", size: 9, bold: true, color: { argb: "FF64748B" } };
   toCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   toCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+  custRowIdx++;
 
-  // Row 7: Customer Company Name
-  worksheet.getRow(7).height = 20;
-  worksheet.mergeCells(`B7:${lastColLetter}7`);
-  const cNameCell = worksheet.getCell("B7");
+  // Row: Customer Company Name
+  worksheet.getRow(custRowIdx).height = 20;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const cNameCell = worksheet.getCell(`B${custRowIdx}`);
   cNameCell.value = customerName.toUpperCase();
   cNameCell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FF002B55" } };
   cNameCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   cNameCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+  custRowIdx++;
 
-  // Row 8: Customer Address
-  worksheet.getRow(8).height = customerAddress ? 24 : 16;
-  worksheet.mergeCells(`B8:${lastColLetter}8`);
-  const cAddrCell = worksheet.getCell("B8");
+  // Row: Customer Address
+  worksheet.getRow(custRowIdx).height = customerAddress ? 24 : 16;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const cAddrCell = worksheet.getCell(`B${custRowIdx}`);
   cAddrCell.value = customerAddress || "—";
   cAddrCell.font = { name: "Arial", size: 8.5, color: { argb: "FF64748B" } };
   cAddrCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true, indent: 1 };
   cAddrCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+  custRowIdx++;
 
-  // Row 9: Kind Attn
-  worksheet.getRow(9).height = 18;
-  worksheet.mergeCells(`B9:${lastColLetter}9`);
-  const attnCell = worksheet.getCell("B9");
+  // Row: Customer GSTIN (if present)
+  if (customerGstin) {
+    worksheet.getRow(custRowIdx).height = 18;
+    worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+    const gstinCell = worksheet.getCell(`B${custRowIdx}`);
+    gstinCell.value = `GSTIN: ${customerGstin}`;
+    gstinCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF002B55" } };
+    gstinCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+    gstinCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+    custRowIdx++;
+  }
+
+  // Row: Kind Attn
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const attnCell = worksheet.getCell(`B${custRowIdx}`);
   attnCell.value = `Kind Attn: ${contactPerson || "—"}`;
   attnCell.font = { name: "Arial", size: 8.5, color: { argb: "FF102A50" } };
   attnCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   attnCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+  custRowIdx++;
 
-  // Row 10: Mob. No.
-  worksheet.getRow(10).height = 18;
-  worksheet.mergeCells(`B10:${lastColLetter}10`);
-  const mobCell = worksheet.getCell("B10");
+  // Row: Mob. No.
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const mobCell = worksheet.getCell(`B${custRowIdx}`);
   mobCell.value = `Mob. No.: ${contactPhone || "—"}`;
   mobCell.font = { name: "Arial", size: 8.5, color: { argb: "FF102A50" } };
   mobCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   mobCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
+  custRowIdx++;
 
-  // Row 11: Email id
-  worksheet.getRow(11).height = 18;
-  worksheet.mergeCells(`B11:${lastColLetter}11`);
-  const emailCell = worksheet.getCell("B11");
+  // Row: Email id
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const emailCell = worksheet.getCell(`B${custRowIdx}`);
   emailCell.value = `Email id: ${contactEmail || "—"}`;
   emailCell.font = { name: "Arial", size: 8.5, color: { argb: "FF102A50" } };
   emailCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   emailCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F8FC" } };
 
-  // Add border around customer card (rows 6-11)
-  for (let r = 6; r <= 11; r++) {
+  const custEndRow = custRowIdx;
+  custRowIdx++;
+
+  // Add border around customer card
+  for (let r = custStartRow; r <= custEndRow; r++) {
     const row = worksheet.getRow(r);
     row.getCell("B").border = {
       ...row.getCell("B").border,
       left: { style: "thin", color: { argb: "FFD6E0EC" } },
-      ...(r === 6 ? { top: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
-      ...(r === 11 ? { bottom: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
+      ...(r === custStartRow ? { top: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
+      ...(r === custEndRow ? { bottom: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
     };
     row.getCell(lastColLetter).border = {
       ...row.getCell(lastColLetter).border,
       right: { style: "thin", color: { argb: "FFD6E0EC" } },
-      ...(r === 6 ? { top: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
-      ...(r === 11 ? { bottom: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
+      ...(r === custStartRow ? { top: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
+      ...(r === custEndRow ? { bottom: { style: "thin", color: { argb: "FFD6E0EC" } } } : {}),
     };
   }
 
-  // Spacer row 12
-  worksheet.getRow(12).height = 6;
+  // Spacer row
+  worksheet.getRow(custRowIdx).height = 6;
+  custRowIdx++;
 
-  // 5. Subject Line (Row 13)
-  worksheet.getRow(13).height = 18;
-  worksheet.mergeCells(`B13:${lastColLetter}13`);
-  const subCell = worksheet.getCell("B13");
+  // 5. Subject Line
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const subCell = worksheet.getCell(`B${custRowIdx}`);
   const subjectVal = (quotation.subject || "").trim() || "Offer for PPP";
   subCell.value = `SUB: ${subjectVal}`;
   subCell.font = { name: "Arial", size: 9, bold: true, color: { argb: "FF002B55" } };
   subCell.alignment = { vertical: "middle", horizontal: "left" };
+  custRowIdx++;
 
-  // 6. Salutation & Intro (Rows 14 & 15)
-  worksheet.getRow(14).height = 18;
-  worksheet.mergeCells(`B14:${lastColLetter}14`);
-  const salutationCell = worksheet.getCell("B14");
+  // 6. Salutation, Linked Enquiry & Intro
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const salutationCell = worksheet.getCell(`B${custRowIdx}`);
   salutationCell.value = (quotation.greeting || "").trim() || "Dear Sir/Madam,";
   salutationCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF002B55" } };
   salutationCell.alignment = { vertical: "middle", horizontal: "left" };
+  custRowIdx++;
 
-  worksheet.getRow(15).height = 18;
-  worksheet.mergeCells(`B15:${lastColLetter}15`);
-  const introCell = worksheet.getCell("B15");
+  const enquiryType = quotation.enquiryType || "New Product Requirement";
+  const enquiryDate = quotation.enquiryDate || "";
+  const enquiryInfo = `Ref: ${enquiryType} DT: ${enquiryDate ? formatExcelDate(enquiryDate) : formatExcelDate(quotation.quotationDate)}`;
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const enquiryCell = worksheet.getCell(`B${custRowIdx}`);
+  enquiryCell.value = enquiryInfo;
+  enquiryCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF002B55" } };
+  enquiryCell.alignment = { vertical: "middle", horizontal: "left" };
+  custRowIdx++;
+
+  worksheet.getRow(custRowIdx).height = 18;
+  worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
+  const introCell = worksheet.getCell(`B${custRowIdx}`);
   introCell.value =
     (quotation.introduction || "").trim() ||
     "We take pleasure in submitting our competitive offer for your requirement.";
   introCell.font = { name: "Arial", size: 8.5, color: { argb: "FF64748B" } };
   introCell.alignment = { vertical: "middle", horizontal: "left" };
+  custRowIdx++;
 
-  // Spacer row 16
-  worksheet.getRow(16).height = 6;
+  // Spacer row
+  worksheet.getRow(custRowIdx).height = 6;
+  custRowIdx++;
 
-  // 7. Product Table Header (Row 17)
-  const headerRowIdx = 17;
+  // 7. Product Table Header
+  const headerRowIdx = custRowIdx;
   worksheet.getRow(headerRowIdx).height = 26;
 
   const headers = [
     { key: "sr", title: "SR. NO." },
     { key: "desc", title: "DESCRIPTION" },
     { key: "img", title: "IMAGE" },
-    { key: "hsn", title: "HSN CODE" },
-    { key: "gst", title: "GST (%)" },
+    { key: "hsn", title: "HSN/SAC CODE" },
+    { key: "gst", title: "TAX (%)" },
     { key: "qty", title: "QTY" },
     { key: "uom", title: "UOM" },
     { key: "rate", title: "UNIT RATE (INR)" },
@@ -413,7 +464,7 @@ export async function exportQuotationToCustomerExcel(
   });
 
   // 8. Populate Product Rows
-  let currentRowIdx = 18;
+  let currentRowIdx = headerRowIdx + 1;
   const items = quotation.items || [];
 
   for (let idx = 0; idx < items.length; idx++) {
@@ -708,9 +759,26 @@ export async function exportQuotationToCustomerExcel(
     right: { style: "thin", color: { argb: "FFD6E0EC" } },
   };
 
+  currentRowIdx++;
+
+  // Amount in Words Row immediately below SUB TOTAL (aligned right)
+  worksheet.getRow(currentRowIdx).height = 22;
+  worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
+  const wordsCell = worksheet.getCell(`B${currentRowIdx}`);
+  const amountWords = convertNumberToIndianWords(calculatedSubTotal);
+  wordsCell.value = `Amount in Words: ${amountWords}`;
+  wordsCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF002B55" } };
+  wordsCell.alignment = { vertical: "middle", horizontal: "right", indent: 1 };
+  wordsCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFF8FAFC" },
+  };
+  wordsCell.border = thinBorder;
+
   currentRowIdx += 2; // Spacer
 
-  // 10. Commercial Terms
+  // 10. General Terms & Conditions
   let defaultTerms: string[] = [];
   if (quotation.termsAndConditions && quotation.termsAndConditions.trim()) {
     defaultTerms = quotation.termsAndConditions
@@ -719,17 +787,19 @@ export async function exportQuotationToCustomerExcel(
       .filter(Boolean);
   } else {
     defaultTerms = [
-      "Taxes extra as applicable.",
-      "Prices firm for validity period.",
-      "Goods once sold will not be taken back.",
-      "Subject to Pune Jurisdiction.",
+      "Delivery Schedule: 1–2 Weeks",
+      "Payment Terms: 100% Against Proforma Invoice",
+      "Freight: Extra at Actual",
+      "Transit Insurance: In Your Scope",
+      "Offer Validity: 30 Days",
+      "Taxes: Extra at Actual",
     ];
   }
 
   worksheet.getRow(currentRowIdx).height = 20;
   worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
   const termsHeaderCell = worksheet.getCell(`B${currentRowIdx}`);
-  termsHeaderCell.value = "COMMERCIAL TERMS";
+  termsHeaderCell.value = "GENERAL TERMS & CONDITIONS";
   termsHeaderCell.font = { name: "Arial", size: 9.5, bold: true, color: { argb: "FF002B55" } };
   termsHeaderCell.alignment = { vertical: "middle", horizontal: "left" };
   currentRowIdx++;
@@ -747,20 +817,27 @@ export async function exportQuotationToCustomerExcel(
   currentRowIdx++; // Spacer
 
   // 11. Company Authorization Closing
-  worksheet.getRow(currentRowIdx).height = 18;
-  worksheet.getCell(`B${currentRowIdx}`).value = "Thanking you,";
-  worksheet.getCell(`B${currentRowIdx}`).font = { name: "Arial", size: 8.5, color: { argb: "FF102A50" } };
+  const closingMsg =
+    quotation.closingMessage ||
+    "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times.";
+
+  worksheet.getRow(currentRowIdx).height = 22;
+  worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
+  const closingMsgCell = worksheet.getCell(`B${currentRowIdx}`);
+  closingMsgCell.value = closingMsg;
+  closingMsgCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } };
+  closingMsgCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
   currentRowIdx++;
 
   worksheet.getRow(currentRowIdx).height = 18;
   worksheet.getCell(`B${currentRowIdx}`).value = "Yours faithfully,";
-  worksheet.getCell(`B${currentRowIdx}`).font = { name: "Arial", size: 8.5, color: { argb: "FF102A50" } };
+  worksheet.getCell(`B${currentRowIdx}`).font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } };
   currentRowIdx++;
 
   worksheet.getRow(currentRowIdx).height = 20;
   worksheet.mergeCells(`B${currentRowIdx}:E${currentRowIdx}`);
   const forCompCell = worksheet.getCell(`B${currentRowIdx}`);
-  forCompCell.value = `For ${companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd."}`;
+  forCompCell.value = "For ISQUARE Safety Equipments PVT.LTD";
   forCompCell.font = { name: "Arial", size: 9.5, bold: true, color: { argb: "FF002B55" } };
   currentRowIdx++;
 
@@ -782,6 +859,38 @@ export async function exportQuotationToCustomerExcel(
   currentRowIdx += 2;
 
   // 13. Centered Contact Note
+  const salesCoordinatorName =
+    quotation.salesCoordinatorName ||
+    (quotation as any)?.salesManagerName ||
+    (quotation as any)?.bdeUserName ||
+    "";
+  const salesCoordinatorPhone =
+    quotation.salesCoordinatorPhone ||
+    (quotation as any)?.salesManagerMobile ||
+    (quotation as any)?.bdeUserMobile ||
+    "";
+  const quotationOwnerName =
+    quotation.quotationOwnerName ||
+    (companyProfile as any)?.contactPerson ||
+    "Mr. Irfan Attar";
+  const quotationOwnerPhone =
+    quotation.quotationOwnerPhone ||
+    companyProfile?.phone ||
+    "+91 9028815632";
+
+  const salesCoordinatorText = (() => {
+    const scPart = salesCoordinatorName
+      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
+      : "";
+    const ownerPart = quotationOwnerName
+      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
+      : "";
+    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
+    if (scPart) return scPart;
+    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
+    return "Mr. Irfan Attar (+91 9028815632)";
+  })();
+
   worksheet.getRow(currentRowIdx).height = 3.5;
   worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
   worksheet.getCell(`B${currentRowIdx}`).fill = {
@@ -795,7 +904,7 @@ export async function exportQuotationToCustomerExcel(
   worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
   const noteCell = worksheet.getCell(`B${currentRowIdx}`);
   noteCell.value =
-    "Note: If you need any clarification or further assistance please feel free to contact\r\nMr. Irfan Attar";
+    `Note: If you need any clarification or further assistance please feel free to contact\r\n${salesCoordinatorText}`;
   noteCell.font = { name: "Arial", size: 8.5, color: { argb: "FF64748B" } };
   noteCell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
 

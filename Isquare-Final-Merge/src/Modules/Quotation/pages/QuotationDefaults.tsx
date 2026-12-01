@@ -15,12 +15,19 @@ export const QuotationDefaults: React.FC = () => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
   // Form State
-  const [defaultDeliveryPeriod, setDefaultDeliveryPeriod] = useState<string>("2-3 Weeks");
+  const [defaultDeliveryPeriod, setDefaultDeliveryPeriod] = useState<string>("1–2 Weeks");
   const [paymentTermId, setPaymentTermId] = useState<number | null>(null);
   const [standardWarranty, setStandardWarranty] = useState<string>("1 Year Standard");
   const [quotationValidity, setQuotationValidity] = useState<string>("30 Days");
   const [standardTermsAndConditions, setStandardTermsAndConditions] = useState<string>(
-    "1. Taxes extra as applicable.\n2. Prices firm for validity period.\n3. Goods once sold will not be taken back.\n4. Subject to Pune Jurisdiction."
+    [
+      "1. Delivery Schedule: 1–2 Weeks",
+      "2. Payment Terms: 100% Against Proforma Invoice",
+      "3. Freight: Extra at Actual",
+      "4. Transit Insurance: In Your Scope",
+      "5. Offer Validity: 30 Days",
+      "6. Taxes: Extra at Actual",
+    ].join("\n")
   );
   const [companyName, setCompanyName] = useState<string>("ISQUARE Technologies");
   const [gstNumber, setGstNumber] = useState<string>("27AAAAA0000A1Z5");

@@ -14,10 +14,14 @@ import AddQuotationContactModal from "./AddQuotationContactModal";
 export interface EnquiryOption {
   enquiryId?: number;
   enquiryNumber: string;
+  enquiryDate?: string;
+  enquiryTypeName?: string;
   customerId?: number | null;
   companyName: string;
   productName: string;
   displayLabel: string;
+  salesCoordinatorName?: string;
+  salesCoordinatorPhone?: string;
 }
 
 interface QuotationInformationProps {
@@ -39,6 +43,11 @@ interface QuotationInformationProps {
     contactEmail?: string | null;
     enquiryId?: number | null;
     enquiryRef?: string;
+    enquiryDate?: string | null;
+    enquiryType?: string | null;
+    salesCoordinatorName?: string | null;
+    salesCoordinatorPhone?: string | null;
+    quotationNumber?: string;
     quotationDate?: string;
     status?: string;
     revisionNumber?: number;
@@ -81,10 +90,31 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
   const selectedContact =
     selectedContactId !== null
       ? contacts.find((c) => Number(c.contactId) === Number(selectedContactId))
+      : contactPerson
+      ? contacts.find(
+          (c) => (c.fullName || "").trim().toLowerCase() === contactPerson.trim().toLowerCase()
+        )
       : undefined;
 
+  const isSelectedContactPrimary = Boolean(
+    (selectedContact as any)?.isPrimary ||
+    (selectedContact as any)?.isDefault ||
+    Number(selectedContact?.contactId) === 0 ||
+    (selectedContact?.designation || "").trim().toLowerCase().includes("primary")
+  );
+
   const selectedContactName = selectedContact
-    ? `${selectedContact.fullName}${selectedContact.designation ? ` (${selectedContact.designation})` : ""}`
+    ? `${selectedContact.fullName}${
+        (selectedContact.designation || "").trim().toLowerCase().includes("primary")
+          ? ` (${selectedContact.designation})`
+          : isSelectedContactPrimary
+          ? selectedContact.designation
+            ? ` (${selectedContact.designation} - Primary Contact)`
+            : " (Primary Contact)"
+          : selectedContact.designation
+          ? ` (${selectedContact.designation})`
+          : ""
+      }`
     : "";
 
   // 1. Company Name Searchable Combobox state
@@ -213,13 +243,22 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
 
           const label = `${eqNo || (eqId ? `ENQ-${eqId}` : "ENQ")} - ${compName} - ${product}`;
 
+          const eqDate = eq.enquiryDate || eq.date || "";
+          const eqType = eq.enquiryTypeName || eq.enquiryType || "";
+          const scName = eq.salesManagerName || eq.bdeUserName || eq.salesCoordinatorName || "";
+          const scPhone = eq.contactMobile || eq.salesManagerMobile || eq.bdeUserMobile || "";
+
           return {
             enquiryId: eqId,
             enquiryNumber: eqNo,
+            enquiryDate: eqDate,
+            enquiryTypeName: eqType,
             customerId: eq.customerId ? Number(eq.customerId) : null,
             companyName: compName,
             productName: product,
             displayLabel: label,
+            salesCoordinatorName: scName,
+            salesCoordinatorPhone: scPhone,
           };
         });
 
@@ -375,11 +414,19 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
         enquiryId: eqId,
         enquiryRef: eqNum,
         customerId: matchedCustId,
+        enquiryDate: item.enquiryDate || null,
+        enquiryType: item.enquiryTypeName || null,
+        salesCoordinatorName: item.salesCoordinatorName || null,
+        salesCoordinatorPhone: item.salesCoordinatorPhone || null,
       });
     } else {
       onChangeRef.current({
         enquiryId: eqId,
         enquiryRef: eqNum,
+        enquiryDate: item.enquiryDate || null,
+        enquiryType: item.enquiryTypeName || null,
+        salesCoordinatorName: item.salesCoordinatorName || null,
+        salesCoordinatorPhone: item.salesCoordinatorPhone || null,
       });
     }
   };
@@ -433,13 +480,44 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           return;
         }
 
-        // Extract primary contact details from Customer Master
-        const custName =
-          currentCust?.customerName || currentCust?.companyName || "";
+        // Extract company and contact person details from Customer Master
+        const targetCompanyName = (
+          currentCust?.companyName ||
+          (currentCust as any)?.company ||
+          ""
+        ).trim();
+        const targetCompanyNameLower = targetCompanyName.toLowerCase();
+
+        // Check contact person name across all possible customer fields
+        let contactPersonFromCust = (
+          currentCust?.contactPerson ||
+          (currentCust as any)?.contactName ||
+          ""
+        ).trim();
+
+        // If contactPerson is not set directly, check customerName (which holds the contact individual's name in Customer Master)
+        if (!contactPersonFromCust && currentCust?.customerName) {
+          const cName = currentCust.customerName.trim();
+          const cNameLower = cName.toLowerCase();
+          if (
+            cNameLower &&
+            cNameLower !== targetCompanyNameLower &&
+            !/\b(pvt|ltd|limited|inc|llc|corp|corporation|technologies|equipments)\b/i.test(cName)
+          ) {
+            contactPersonFromCust = cName;
+          }
+        }
+
+        const hasValidCustPerson = Boolean(
+          contactPersonFromCust &&
+          contactPersonFromCust.toLowerCase() !== targetCompanyNameLower
+        );
+
         const custMobile =
           currentCust?.mobile ||
           currentCust?.phone ||
           (currentCust as any)?.mobileNumber ||
+          (currentCust as any)?.phoneNo ||
           currentCust?.alternateMobile ||
           "";
         const custEmail =
@@ -456,19 +534,6 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           (currentCust as any)?.designationName ||
           "";
 
-        const primaryContact: Contact | null = custName
-          ? ({
-              contactId: 0,
-              companyId: compCompanyId,
-              fullName: custName,
-              department: custDept || null,
-              designation: custDesig || "Primary Contact",
-              mobileNo: custMobile || null,
-              emailAddress: custEmail || null,
-              isPrimary: true,
-            } as any)
-          : null;
-
         const validCompanyIds = new Set<number>();
         if (compCompanyId > 0) validCompanyIds.add(Number(compCompanyId));
         if (currentCust?.companyId && Number(currentCust.companyId) > 0) {
@@ -478,19 +543,25 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           validCompanyIds.add(Number(currentCust.customerId));
         }
 
-        const targetCompanyName = (
-          currentCust?.companyName ||
-          currentCust?.customerName ||
-          ""
-        )
-          .trim()
-          .toLowerCase();
+        // Shared company resolution: include other customer records with the same company name
+        if (targetCompanyNameLower) {
+          customers.forEach((c) => {
+            const cName = (c.companyName || (c as any).company || "").trim().toLowerCase();
+            if (cName === targetCompanyNameLower) {
+              if (c.companyId && Number(c.companyId) > 0) validCompanyIds.add(Number(c.companyId));
+              if (c.customerId && Number(c.customerId) > 0) validCompanyIds.add(Number(c.customerId));
+            }
+          });
+        }
 
-        // 1. Fetch contacts via getContactsByCompanyId
+        // 1. Fetch contacts via getContactsByCompanyId across all resolved company IDs
         let list: Contact[] = [];
         try {
-          const fetchId = currentCust?.companyId || compCompanyId;
-          list = await getContactsByCompanyId(fetchId);
+          const idsToFetch = Array.from(validCompanyIds);
+          const results = await Promise.all(
+            idsToFetch.map((id) => getContactsByCompanyId(id).catch(() => [] as Contact[]))
+          );
+          list = results.flat();
         } catch {
           // fallback
         }
@@ -517,11 +588,17 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           if (cCompId > 0 && validCompanyIds.has(cCompId)) {
             return true;
           }
-          if (targetCompanyName && c.companyName) {
+          if (targetCompanyNameLower && c.companyName) {
             const contactComp = c.companyName.trim().toLowerCase();
-            if (contactComp === targetCompanyName) {
+            if (contactComp === targetCompanyNameLower) {
               return true;
             }
+          }
+          if (
+            hasValidCustPerson &&
+            (c.fullName || "").trim().toLowerCase() === contactPersonFromCust.toLowerCase()
+          ) {
+            return true;
           }
           return false;
         });
@@ -534,24 +611,47 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
         // Combine primary contact from Customer Master with active contacts from Contact Master
         const uniqueContacts: Contact[] = [];
         const seenIds = new Set<number>();
-
-        if (primaryContact) {
-          uniqueContacts.push(primaryContact);
-          seenIds.add(0);
-        }
+        const seenNames = new Set<string>();
 
         for (const item of activeContacts) {
           const cid = Number(item.contactId);
-          if (
-            cid > 0 &&
-            !seenIds.has(cid) &&
-            (!custName ||
-              (item.fullName || "").trim().toLowerCase() !==
-                custName.trim().toLowerCase())
-          ) {
+          const nameKey = (item.fullName || "").trim().toLowerCase();
+          if (cid > 0 && !seenIds.has(cid)) {
             seenIds.add(cid);
+            if (nameKey) seenNames.add(nameKey);
+
+            // If contact matches contactPersonFromCust, ensure isPrimary is set and enrich details
+            const matchesCustPerson =
+              hasValidCustPerson &&
+              nameKey === contactPersonFromCust.toLowerCase();
+            if (matchesCustPerson) {
+              (item as any).isPrimary = true;
+              if (custMobile) item.mobileNo = custMobile;
+              if (custEmail) item.emailAddress = custEmail;
+            } else {
+              if (!item.mobileNo && custMobile) item.mobileNo = custMobile;
+              if (!item.emailAddress && custEmail) item.emailAddress = custEmail;
+            }
             uniqueContacts.push(item);
           }
+        }
+
+        // If customer master had a separate contact person not in activeContacts, add it
+        if (
+          hasValidCustPerson &&
+          !seenNames.has(contactPersonFromCust.toLowerCase())
+        ) {
+          const primaryContactFromCust: Contact = {
+            contactId: 0,
+            companyId: compCompanyId,
+            fullName: contactPersonFromCust,
+            department: custDept || null,
+            designation: custDesig || "Primary Contact",
+            mobileNo: custMobile || null,
+            emailAddress: custEmail || null,
+            isPrimary: true,
+          } as any;
+          uniqueContacts.unshift(primaryContactFromCust);
         }
 
         setContacts(uniqueContacts);
@@ -588,17 +688,66 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           }
         }
 
-        // Priority: if not explicitly matched, auto-select the first contact (Customer Master Primary Contact)
+        // Auto-select default/primary contact when not yet matched (or on company change):
         if (!matched && uniqueContacts.length > 0) {
-          matched = uniqueContacts[0];
+          // Priority 1: Contact marked with isPrimary
+          matched = uniqueContacts.find(
+            (c: any) => c.isPrimary === true || c.isPrimary === 1 || c.isPrimary === "true"
+          );
+
+          // Priority 2: Contact marked with isDefault
+          if (!matched) {
+            matched = uniqueContacts.find(
+              (c: any) => c.isDefault === true || c.isDefault === 1 || c.isDefault === "true"
+            );
+          }
+
+          // Priority 3: Contact with designation containing "primary"
+          if (!matched) {
+            matched = uniqueContacts.find(
+              (c: any) => (c.designation || "").trim().toLowerCase().includes("primary")
+            );
+          }
+
+          // Priority 4: Contact with department containing "primary"
+          if (!matched) {
+            matched = uniqueContacts.find(
+              (c: any) => (c.department || "").trim().toLowerCase().includes("primary")
+            );
+          }
+
+          // Priority 5: Contact matching customer master's contact person
+          if (!matched && hasValidCustPerson) {
+            matched = uniqueContacts.find(
+              (c: any) =>
+                (c.fullName || "").trim().toLowerCase() === contactPersonFromCust.toLowerCase()
+            );
+          }
+
+          // Priority 6: If exactly one contact exists for this company, it is the default
+          if (!matched && uniqueContacts.length === 1) {
+            matched = uniqueContacts[0];
+          }
         }
 
         if (matched) {
           const selId = Number(matched.contactId);
           setSelectedContactId(selId);
-          const dispName = `${matched.fullName}${
-            matched.designation ? ` (${matched.designation})` : ""
-          }`;
+          const isPrimary = Boolean(
+            (matched as any).isPrimary ||
+            (matched as any).isDefault ||
+            selId === 0 ||
+            (matched.designation || "").trim().toLowerCase().includes("primary")
+          );
+          const hasPrimaryInDesig = (matched.designation || "").trim().toLowerCase().includes("primary");
+          const dispDesig = hasPrimaryInDesig
+            ? matched.designation
+            : isPrimary
+            ? matched.designation
+              ? `${matched.designation} (Primary Contact)`
+              : "Primary Contact"
+            : matched.designation || "";
+          const dispName = `${matched.fullName}${dispDesig ? ` (${dispDesig})` : ""}`;
           setContactInput(dispName);
           setContactSearchTerm("");
           onChangeRef.current({
@@ -644,23 +793,33 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
 
   const isFirstMountRef = useRef<boolean>(true);
   const prevCustomerIdRef = useRef<number>(customerId);
+  const prevCustomersLengthRef = useRef<number>(customers.length);
 
   useEffect(() => {
     if (isFirstMountRef.current) {
       isFirstMountRef.current = false;
-      fetchContactsForCompany(customerId, contactId, false);
+      prevCustomersLengthRef.current = customers.length;
+      if (customerId && customerId > 0) {
+        fetchContactsForCompany(customerId, contactId, false);
+      }
       return;
     }
 
-    if (prevCustomerIdRef.current !== customerId) {
-      prevCustomerIdRef.current = customerId;
+    const customerChanged = prevCustomerIdRef.current !== customerId;
+    const customersJustLoaded = prevCustomersLengthRef.current === 0 && customers.length > 0;
+    prevCustomerIdRef.current = customerId;
+    prevCustomersLengthRef.current = customers.length;
+
+    if (customerChanged) {
       setSelectedContactId(null);
       setContacts([]);
       setContactInput("");
       setContactSearchTerm("");
       fetchContactsForCompany(customerId, null, true);
+    } else if (customersJustLoaded && customerId && customerId > 0 && contacts.length === 0) {
+      fetchContactsForCompany(customerId, contactId, false);
     }
-  }, [customerId, contactId, fetchContactsForCompany]);
+  }, [customerId, contactId, customers.length, contacts.length, fetchContactsForCompany]);
 
   // Keep local state in sync if contactId prop changes externally (e.g. edit mode async load)
   useEffect(() => {
@@ -718,8 +877,22 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
     const matched = contacts.find(
       (c) => Number(c.contactId) === Number(newContactId)
     );
+    const isPrimary = Boolean(
+      (matched as any)?.isPrimary ||
+      (matched as any)?.isDefault ||
+      newContactId === 0 ||
+      (matched?.designation || "").trim().toLowerCase().includes("primary")
+    );
+    const hasPrimaryInDesig = (matched?.designation || "").trim().toLowerCase().includes("primary");
+    const dispDesig = hasPrimaryInDesig
+      ? matched?.designation
+      : isPrimary
+      ? matched?.designation
+        ? `${matched.designation} (Primary Contact)`
+        : "Primary Contact"
+      : matched?.designation || "";
     const dispName = matched
-      ? `${matched.fullName}${matched.designation ? ` (${matched.designation})` : ""}`
+      ? `${matched.fullName}${dispDesig ? ` (${dispDesig})` : ""}`
       : "";
     setContactInput(dispName);
     setContactSearchTerm("");
@@ -1055,8 +1228,21 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
                       filteredContacts.map((c) => {
                         const cId = Number(c.contactId);
                         const isSelected = selectedContactId !== null && Number(selectedContactId) === cId;
-                        const isPrimary = (c as any).isPrimary || cId === 0;
-                        const dispName = `${c.fullName}${c.designation ? ` (${c.designation})` : ""}`;
+                        const isPrimary = Boolean(
+                          (c as any).isPrimary ||
+                          (c as any).isDefault ||
+                          cId === 0 ||
+                          (c.designation || "").trim().toLowerCase().includes("primary")
+                        );
+                        const hasPrimaryInDesig = (c.designation || "").trim().toLowerCase().includes("primary");
+                        const dispDesig = hasPrimaryInDesig
+                          ? c.designation
+                          : isPrimary
+                          ? c.designation
+                            ? `${c.designation} (Primary Contact)`
+                            : "Primary Contact"
+                          : c.designation || "";
+                        const dispName = `${c.fullName}${dispDesig ? ` (${dispDesig})` : ""}`;
                         return (
                           <button
                             key={cId}
@@ -1391,16 +1577,24 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
             </span>
             <span className="font-semibold text-gray-900">
               {selectedContact?.fullName ||
-                (selectedContactId ? "N/A" : "Select Contact Person")}
+                (selectedContactId !== null ? "N/A" : "Select Contact Person")}
             </span>
 
-            {(selectedContact?.designation || selectedContact?.department) && (
+            {selectedContact && (
               <span className="ml-2 text-slate-600">
-                ({selectedContact.designation || ""}
-                {selectedContact.designation && selectedContact.department
-                  ? " - "
+                {(selectedContact.designation || "").trim().toLowerCase().includes("primary")
+                  ? `(${selectedContact.designation})`
+                  : isSelectedContactPrimary
+                  ? selectedContact.designation
+                    ? `(${selectedContact.designation} - Primary Contact)`
+                    : "(Primary Contact)"
+                  : (selectedContact.designation || selectedContact.department)
+                  ? `(${selectedContact.designation || ""}${
+                      selectedContact.designation && selectedContact.department
+                        ? " - "
+                        : ""
+                    }${selectedContact.department || ""})`
                   : ""}
-                {selectedContact.department || ""})
               </span>
             )}
 

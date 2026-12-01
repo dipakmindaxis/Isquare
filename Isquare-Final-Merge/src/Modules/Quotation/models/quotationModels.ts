@@ -32,6 +32,15 @@ export interface Quotation {
   charges?: QuotationCharge[];
   contactPersonId?: number | null;
   contactPerson?: string | null;
+  closingMessage?: string | null;
+  enquiryType?: string | null;
+  enquiryDate?: string | null;
+  customerGstin?: string | null;
+  salesCoordinatorName?: string | null;
+  salesCoordinatorPhone?: string | null;
+  quotationOwnerName?: string | null;
+  quotationOwnerPhone?: string | null;
+  termsMap?: Record<string, string>;
 }
 
 export interface QuotationItem {
@@ -70,6 +79,7 @@ export interface QuotationItem {
   profitPercentage?: number | null;
   profit?: number | null;
   stock?: number | null;
+  isCustom?: boolean;
 }
 
 export interface QuotationCharge {
@@ -298,6 +308,7 @@ export interface Product {
   profitPercentage?: number | null;
   profit?: number | null;
   stock?: number | null;
+  isCustom?: boolean;
 }
 
 
