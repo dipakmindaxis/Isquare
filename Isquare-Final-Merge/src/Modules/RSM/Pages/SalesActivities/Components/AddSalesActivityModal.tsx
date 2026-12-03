@@ -750,14 +750,14 @@ export const AddSalesActivityModal: React.FC<AddSalesActivityModalProps> = ({
         </div>
         {/* Unified Customer Module Style Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 bg-gray-50/60">
-          <div className="p-5 sm:p-6 md:p-8 space-y-6 max-h-[80vh] overflow-y-auto">
+          <div className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto">
             {/* SECTION 1: ACTIVITY DETAILS */}
-            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-xs space-y-5">
-              <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-3">
+            <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-5 shadow-xs space-y-4">
+              <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-2.5">
                 <Building size={16} />
                 <span>Section 1 - Activity Details</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
                 {/* 1. Company Name */}
                 <div className="relative">
                   <label className={labelStyle}>
@@ -890,6 +890,21 @@ export const AddSalesActivityModal: React.FC<AddSalesActivityModalProps> = ({
                   </div>
                 </div>
 
+                {/* 6. Activity Date */}
+                <div className="relative">
+                  <label className={labelStyle}>
+                    Activity Date <RequiredAst />
+                  </label>
+                  <input
+                    type="date"
+                    value={activityDate}
+                    onChange={(e) => setActivityDate(e.target.value)}
+                    className={`${baseInputStyle} ${isSubmitted && !activityDate ? "border-red-500" : ""
+                      }`}
+                    required
+                  />
+                </div>
+
                 {/* 7. Activity Type */}
                 <div className="relative">
                   <label className={labelStyle}>
@@ -917,36 +932,19 @@ export const AddSalesActivityModal: React.FC<AddSalesActivityModalProps> = ({
                   />
                 </div>
 
-                {/* 8. Activity Date */}
+                {/* 8. Sub Activity */}
                 <div className="relative">
-                  <label className={labelStyle}>
-                    Activity Date <RequiredAst />
-                  </label>
-                  <input
-                    type="date"
-                    value={activityDate}
-                    onChange={(e) => setActivityDate(e.target.value)}
-                    className={`${baseInputStyle} ${isSubmitted && !activityDate ? "border-red-500" : ""
-                      }`}
-                    required
-                  />
-                </div>
-
-                {/* 9. Activity Time */}
-                <div className="relative">
-                  <label className={labelStyle}>
-                    Activity Time <RequiredAst />
-                  </label>
+                  <label className={labelStyle}>Sub Activity</label>
                   <input
                     type="text"
-                    value={activityTime}
-                    onChange={(e) => setActivityTime(e.target.value)}
-                    placeholder=""
+                    value={subType}
+                    onChange={(e) => setSubType(e.target.value)}
+                    placeholder="Enter Sub Activity..."
                     className={baseInputStyle}
                   />
                 </div>
 
-                {/* 10. Status */}
+                {/* 9. Status */}
                 <div className="relative">
                   <label className={labelStyle}>
                     Status <RequiredAst />
@@ -972,27 +970,29 @@ export const AddSalesActivityModal: React.FC<AddSalesActivityModalProps> = ({
                   />
                 </div>
 
-                {/* 11. Sub Activity */}
+                {/* 10. Activity Time */}
                 <div className="relative">
-                  <label className={labelStyle}>Sub Activity</label>
+                  <label className={labelStyle}>
+                    Activity Time <RequiredAst />
+                  </label>
                   <input
-                    type="text"
-                    value={subType}
-                    onChange={(e) => setSubType(e.target.value)}
-                    placeholder="Enter Sub Activity..."
-                    className={baseInputStyle}
+                    type="time"
+                    value={activityTime}
+                    onChange={(e) => setActivityTime(e.target.value)}
+                    className={`${baseInputStyle} ${isSubmitted && !activityTime ? "border-red-500" : ""}`}
+                    required
                   />
                 </div>
               </div>
             </div>
 
             {/* SECTION 2: DISCUSSION & NOTES */}
-            <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-xs space-y-5">
-              <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-3">
+            <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-5 shadow-xs space-y-4">
+              <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-2.5">
                 <Clock size={16} />
                 <span>Section 2 - Discussion & Notes</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {/* Subject / Purpose */}
                 <div className="relative">
                   <label className={labelStyle}>Subject / Purpose</label>

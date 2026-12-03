@@ -127,11 +127,6 @@ export const rsmMenuConfig: MenuItem[] = [
         label: "QUOTATION APPROVALS",
         to: "/rsm/quotations/approvals",
       },
-      {
-        icon: <Receipt />,
-        label: "QUOTATION CHARGES",
-        to: "/rsm/quotations/charges",
-      },
     ],
   },
 

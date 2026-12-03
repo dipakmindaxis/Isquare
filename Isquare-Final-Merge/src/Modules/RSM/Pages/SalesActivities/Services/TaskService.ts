@@ -529,6 +529,7 @@ export const createTask = async (payload: TaskCreatePayload): Promise<TaskItem> 
     taskStatusId: Number(payload.taskStatusId || 1),
     startDate: payload.startDate ? new Date(payload.startDate).toISOString() : new Date().toISOString(),
     dueDate: payload.dueDate ? new Date(payload.dueDate).toISOString() : new Date().toISOString(),
+    completionDate: payload.completionDate ? new Date(payload.completionDate).toISOString() : null,
     reminderId: linkedReminderId || null,
     remarks: payload.remarks?.trim() || "",
     createdBy: validCreatedBy,
@@ -557,6 +558,7 @@ export const createTask = async (payload: TaskCreatePayload): Promise<TaskItem> 
         taskStatusName: data.taskStatusName || payload.taskStatusName || undefined,
         startDate: payload.startDate,
         dueDate: payload.dueDate,
+        completionDate: data.completionDate ? String(data.completionDate).split("T")[0] : payload.completionDate,
         reminderId: linkedReminderId,
         reminderDate: payload.reminderDate,
         reminderTime: payload.reminderTime,
@@ -618,7 +620,7 @@ export const createTask = async (payload: TaskCreatePayload): Promise<TaskItem> 
       activity: "Task Created & Assigned",
       remarks: payload.remarks ? `Assigned to ${payload.assignedToName || "Employee"}. ${payload.remarks}` : `Assigned to ${payload.assignedToName || "Employee"}`,
       performedBy: payload.assignedBy || payload.createdBy || 1,
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   return savedTask;
@@ -669,6 +671,14 @@ export const updateTask = async (
       taskStatusId: payload.taskStatusId ?? existingTask?.taskStatusId ?? 1,
       startDate: payload.startDate ?? existingTask?.startDate ?? new Date().toISOString(),
       dueDate: payload.dueDate ?? existingTask?.dueDate ?? new Date().toISOString(),
+      completionDate:
+        payload.completionDate !== undefined
+          ? payload.completionDate
+            ? new Date(payload.completionDate).toISOString()
+            : null
+          : existingTask?.completionDate
+            ? new Date(existingTask.completionDate).toISOString()
+            : null,
       reminderId: linkedReminderId || null,
       remarks: payload.remarks ?? existingTask?.remarks ?? "",
       createdBy: existingTask?.createdBy ?? 1,
@@ -701,6 +711,8 @@ export const updateTask = async (
           t.isCompleted
         ),
         dueDate: payload.dueDate ?? t.dueDate,
+        completionDate:
+          payload.completionDate !== undefined ? payload.completionDate : t.completionDate,
         reminderDate: payload.reminderDate !== undefined ? payload.reminderDate : t.reminderDate,
         reminderTime: payload.reminderTime !== undefined ? payload.reminderTime : t.reminderTime,
         remarks: payload.remarks !== undefined ? payload.remarks : t.remarks,
@@ -724,7 +736,7 @@ export const updateTask = async (
       activity: payload.taskStatusName ? `Status: ${payload.taskStatusName}` : "Task Details Updated",
       remarks: payload.remarks || undefined,
       performedBy: payload.assignedBy || 1,
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   return updatedTask;
@@ -779,7 +791,7 @@ export const completeTask = async (taskId: number, remarks?: string): Promise<bo
     activity: "Task Completed & Approved",
     remarks: remarks || "Task marked as completed and approved",
     performedBy: 1,
-  }).catch(() => {});
+  }).catch(() => { });
 
   return true;
 };
@@ -835,7 +847,7 @@ export const updateTaskStatusFlow = async (
     activity: `Status Changed: ${statusName}`,
     remarks: remarks || `Status changed to ${statusName}`,
     performedBy: performedBy || 1,
-  }).catch(() => {});
+  }).catch(() => { });
 
   return true;
 };
@@ -903,13 +915,23 @@ export const deleteTask = async (taskId: number, taskTitle?: string): Promise<bo
   return true;
 };
 
+export const isTaskInProgressStatus = (statusName?: string | null): boolean => {
+  const s = (statusName || "").toLowerCase().trim();
+  return (
+    s.includes("progress") ||
+    s.includes("process") ||
+    s.includes("ongoing") ||
+    s.includes("working")
+  );
+};
+
 export const getTaskSummaryStats = (tasks?: TaskItem[]): TaskSummaryStats => {
   const list = tasks || safeGetTasks();
   const today = new Date().toISOString().split("T")[0];
   const isDone = (t: TaskItem) => isTaskCompletedStatus(t.taskStatusName, t.taskStatusId, t.isCompleted);
   const completed = list.filter((t) => isDone(t)).length;
-  const inProgress = list.filter((t) => !isDone(t) && (t.taskStatusName || "").toLowerCase().includes("progress")).length;
-  const pending = list.filter((t) => !isDone(t) && !(t.taskStatusName || "").toLowerCase().includes("progress")).length;
+  const inProgress = list.filter((t) => !isDone(t) && isTaskInProgressStatus(t.taskStatusName)).length;
+  const pending = list.filter((t) => !isDone(t) && !isTaskInProgressStatus(t.taskStatusName)).length;
   const dueToday = list.filter((t) => t.dueDate === today).length;
   const overdue = list.filter((t) => !isDone(t) && t.dueDate < today).length;
   return {

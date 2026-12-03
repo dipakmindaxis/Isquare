@@ -8,10 +8,9 @@ import {
   ShoppingCart,
   FileSpreadsheet,
   Download,
-  Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Quotation, CompanyProfile, Product } from "../models/quotationModels";
+import type { Quotation, CompanyProfile, Product, QuotationDefault } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import type { Contact } from "../../RSM/Pages/Master/Contact/Types/ContactTypes";
 import { getContactById, getContactsByCompanyId } from "../../RSM/Pages/Master/Contact/Services/ContactService";
@@ -26,6 +25,17 @@ import {
   downloadOriginalCustomerQuotation,
 } from "../utils/customerQuotationStorage";
 import { resolveImageUrl, productService, generateEnquiryDateQuotationNumber } from "../services/quotationService";
+import {
+  fetchEmployeeHierarchy,
+  fetchEnquiryByIdSafe,
+  resolveSalesCoordinatorDisplay,
+  type EmployeeHierarchyRecord,
+} from "../utils/salesCoordinatorHelper";
+import {
+  fetchQuotationDefaultSafe,
+  fetchCompanyProfileSafe,
+  resolveCompanyHeaderInfo,
+} from "../utils/companyHeaderHelper";
 
 interface QuotationPreviewModalProps {
   isOpen: boolean;
@@ -205,6 +215,30 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     quotation.closingMessage ||
     "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times."
   );
+  const [employees, setEmployees] = useState<EmployeeHierarchyRecord[]>([]);
+  const [linkedEnquiry, setLinkedEnquiry] = useState<any | null>(null);
+  const [quotationDefault, setQuotationDefault] = useState<QuotationDefault | null>(null);
+  const [liveCompanyProfile, setLiveCompanyProfile] = useState<CompanyProfile | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+    Promise.all([
+      fetchEmployeeHierarchy(),
+      fetchEnquiryByIdSafe(quotation.enquiryId),
+      fetchQuotationDefaultSafe(),
+      fetchCompanyProfileSafe(),
+    ]).then(([empList, enq, qDef, cProf]) => {
+      if (!mounted) return;
+      setEmployees(empList);
+      setLinkedEnquiry(enq);
+      setQuotationDefault(qDef);
+      setLiveCompanyProfile(cProf);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen, quotation.enquiryId]);
 
   useEffect(() => {
     if (quotation.subject !== undefined && quotation.subject !== null) {
@@ -371,16 +405,18 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     return String(rawDate).slice(0, 10);
   })();
 
-  // Company details resolution for Customer-Facing Preview Header
-  const companyDisplayName = "Isquare Safety Equipments Private Limited";
-  const companyDisplayAddress =
-    "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India";
-  const companyDisplayPhone = "+91 98201 44521";
-  const companyDisplayEmail = "sales@isquare.com";
-  const companyDisplayGstin = "27AAFC11067HIZM";
-  const companyDisplayPan = "SPDE2343Rjj";
+  // Company details resolution for Customer-Facing Preview Header (Quotation Defaults -> Company Profile -> fallback)
+  const resolvedHeader = resolveCompanyHeaderInfo(
+    quotationDefault,
+    liveCompanyProfile || companyProfile
+  );
+  const companyDisplayName = resolvedHeader.companyName;
+  const companyDisplayAddress = resolvedHeader.companyAddress;
+  const companyDisplayPhone = resolvedHeader.companyPhone;
+  const companyDisplayEmail = resolvedHeader.companyEmail;
+  const companyDisplayGstin = resolvedHeader.companyGstin;
   const companyLogo = ISQUARE_LOGO_BASE64;
-  const companyName = companyProfile?.companyName || companyDisplayName;
+  const companyName = resolvedHeader.companyName;
 
   const customerGstin =
     quotation.customerGstin ||
@@ -393,38 +429,14 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
   const enquiryType = quotation.enquiryType || "New Product Requirement";
   const enquiryDate = quotation.enquiryDate || "";
 
-  // Dynamic Sales Coordinator and footer contacts
-  const salesCoordinatorName =
-    quotation.salesCoordinatorName ||
-    (quotation as any)?.salesManagerName ||
-    (quotation as any)?.bdeUserName ||
-    "";
-  const salesCoordinatorPhone =
-    quotation.salesCoordinatorPhone ||
-    (quotation as any)?.salesManagerMobile ||
-    (quotation as any)?.bdeUserMobile ||
-    "";
-  const quotationOwnerName =
-    quotation.quotationOwnerName ||
-    (companyProfile as any)?.contactPerson ||
-    "Mr. Irfan Attar";
-  const quotationOwnerPhone =
-    quotation.quotationOwnerPhone ||
-    companyProfile?.phone ||
-    "+91 9028815632";
-
-  const salesCoordinatorText = (() => {
-    const scPart = salesCoordinatorName
-      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
-      : "";
-    const ownerPart = quotationOwnerName
-      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
-      : "";
-    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
-    if (scPart) return scPart;
-    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
-    return "Mr. Irfan Attar (+91 9028815632)";
-  })();
+  // Dynamic Sales Coordinator and Reporting Director footer contact
+  const salesCoordinatorText = resolveSalesCoordinatorDisplay(
+    quotation,
+    customer,
+    employees,
+    companyProfile,
+    linkedEnquiry
+  );
 
   // Customer Name & Address resolution
   const customerName =
@@ -505,7 +517,9 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         inp.setAttribute("value", (inp as HTMLInputElement).value);
       });
       printableElement.querySelectorAll("textarea").forEach((txt) => {
-        (txt as HTMLTextAreaElement).textContent = (txt as HTMLTextAreaElement).value;
+        const el = txt as HTMLTextAreaElement;
+        el.textContent = el.value;
+        el.style.height = `${el.scrollHeight}px`;
       });
 
       // 2. Remove any previous print iframe
@@ -532,18 +546,27 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         return;
       }
 
-      // 4. Collect stylesheets from parent document (Tailwind, fonts, etc.)
-      let stylesHtml = "";
-      document.querySelectorAll("style, link[rel='stylesheet']").forEach((node) => {
-        stylesHtml += node.outerHTML;
+      // 4. Collect stylesheets from parent document (inline CSS rules first so live production builds never print unstyled)
+      let inlinedCss = "";
+      let fallbackLinksHtml = "";
+      Array.from(document.styleSheets).forEach((sheet) => {
+        try {
+          const rules = Array.from(sheet.cssRules || []);
+          inlinedCss += rules.map((r) => r.cssText).join("\n") + "\n";
+        } catch {
+          if (sheet.href) {
+            fallbackLinksHtml += `<link rel="stylesheet" href="${sheet.href}" />`;
+          }
+        }
       });
+      const stylesHtml = `${fallbackLinksHtml}<style>${inlinedCss}</style>`;
 
       // 5. Dedicated A4 print styling for exact colors, borders, and multi-page pagination
       const printSpecificCss = `
         <style>
           @page {
             size: A4 portrait;
-            margin: 8mm 8mm 10mm 8mm;
+            margin: 5mm 6mm 5mm 6mm;
           }
           * {
             -webkit-print-color-adjust: exact !important;
@@ -556,8 +579,8 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             padding: 0 !important;
             background: #ffffff !important;
             color: #0f172a !important;
-            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
-            font-size: 12px;
+            font-family: 'Times New Roman', Times, serif !important;
+            font-size: 11.5px;
             width: 100% !important;
             height: auto !important;
             overflow: visible !important;
@@ -565,20 +588,96 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           #printableDocument {
             width: 100% !important;
             max-width: 100% !important;
+            min-height: 0 !important;
             margin: 0 !important;
-            padding: 0 !important;
+            padding: 6px 16px !important;
             background: #ffffff !important;
-            border: none !important;
+            border: 2px solid #FF7900 !important;
+            box-decoration-break: clone !important;
+            -webkit-box-decoration-break: clone !important;
             box-shadow: none !important;
             overflow: visible !important;
+            font-family: 'Times New Roman', Times, serif !important;
+          }
+          #printableDocument > :not([hidden]) ~ :not([hidden]) {
+            margin-top: 4px !important;
+          }
+          #printableDocument .-mx-4 {
+            margin-left: -16px !important;
+            margin-right: -16px !important;
+          }
+          #printableDocument .py-2 {
+            padding-top: 3px !important;
+            padding-bottom: 3px !important;
+          }
+          #printableDocument .pb-3 {
+            padding-bottom: 5px !important;
+          }
+          #printableDocument .my-2 {
+            margin-top: 3px !important;
+            margin-bottom: 3px !important;
+          }
+          #printableDocument .pt-2 {
+            padding-top: 2px !important;
+          }
+          #printableDocument .pt-3 {
+            padding-top: 4px !important;
+          }
+          #printableDocument .pb-1 {
+            padding-bottom: 1px !important;
+          }
+          #printableDocument .mb-2 {
+            margin-bottom: 3px !important;
+          }
+          #printableDocument .mt-auto {
+            margin-top: 4px !important;
+          }
+          #printableDocument .space-y-1\\.5 > :not([hidden]) ~ :not([hidden]) {
+            margin-top: 2px !important;
+          }
+          #printableDocument .w-20 {
+            width: 80px !important;
+            min-width: 80px !important;
+            white-space: nowrap !important;
+          }
+          #printableDocument input,
+          #printableDocument textarea {
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
+            resize: none !important;
+            overflow: hidden !important;
+            padding: 0 !important;
+            appearance: none !important;
+            -webkit-appearance: none !important;
+          }
+          #printableDocument textarea {
+            min-height: 0 !important;
+            line-height: 1.25 !important;
           }
           .print\\:hidden {
             display: none !important;
           }
+          #printableDocument .overflow-x-auto {
+            overflow-x: hidden !important;
+            border-bottom: none !important;
+          }
+          #printableDocument .min-w-\\[280px\\] {
+            min-width: 0 !important;
+          }
           table {
             width: 100% !important;
+            max-width: 100% !important;
             border-collapse: collapse !important;
             page-break-inside: auto !important;
+          }
+          table th, table td {
+            padding-top: 3.5px !important;
+            padding-bottom: 3.5px !important;
+          }
+          table tbody tr:last-child td {
+            border-bottom: 1px solid #FF7900 !important;
           }
           thead {
             display: table-header-group !important;
@@ -597,9 +696,23 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             align-items: center !important;
           }
           .header-logo {
-            height: 65px !important;
+            height: 100px !important;
             width: auto !important;
-            max-height: 65px !important;
+            max-height: 100px !important;
+          }
+          #printableDocument .h-20.w-20 {
+            height: 56px !important;
+            width: 56px !important;
+          }
+          #printableDocument .w-24.h-24 {
+            width: 54px !important;
+            height: 54px !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          img[alt*="Stamp"], img[alt*="Seal"] {
+            max-height: 54px !important;
+            width: auto !important;
           }
         </style>
       `;
@@ -621,18 +734,29 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
 </html>`);
       frameDoc.close();
 
-      // 6. Wait for all images inside iframe to be ready
+      // 6. Wait for all stylesheets, fonts, and images inside iframe to be ready
+      const frameLinks = Array.from(frameDoc.querySelectorAll("link[rel='stylesheet']"));
       const frameImages = Array.from(frameDoc.querySelectorAll("img"));
-      await Promise.all(
-        frameImages.map((img) => {
+      await Promise.all([
+        ...frameLinks.map((lnk) => {
+          const linkEl = lnk as HTMLLinkElement;
+          if (linkEl.sheet) return Promise.resolve(true);
+          return new Promise((resolve) => {
+            linkEl.onload = () => resolve(true);
+            linkEl.onerror = () => resolve(true);
+            setTimeout(() => resolve(true), 2500);
+          });
+        }),
+        ...frameImages.map((img) => {
           if (img.complete && img.naturalHeight !== 0) return Promise.resolve(true);
           return new Promise((resolve) => {
             img.onload = () => resolve(true);
             img.onerror = () => resolve(true);
             setTimeout(() => resolve(true), 2500);
           });
-        })
-      );
+        }),
+        frameDoc.fonts?.ready ? frameDoc.fonts.ready.catch(() => true) : Promise.resolve(true),
+      ]);
 
       // 7. Trigger native browser Print dialog
       setTimeout(() => {
@@ -662,10 +786,6 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         customerGstin: customerGstin,
         enquiryType: enquiryType,
         enquiryDate: enquiryDate,
-        salesCoordinatorName: salesCoordinatorName,
-        salesCoordinatorPhone: salesCoordinatorPhone,
-        quotationOwnerName: quotationOwnerName,
-        quotationOwnerPhone: quotationOwnerPhone,
       };
       await exportQuotationToPdf(pdfQuote, companyProfile, customer, showDiscount, {
         contactPerson,
@@ -700,10 +820,6 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         customerGstin: customerGstin,
         enquiryType: enquiryType,
         enquiryDate: enquiryDate,
-        salesCoordinatorName: salesCoordinatorName,
-        salesCoordinatorPhone: salesCoordinatorPhone,
-        quotationOwnerName: quotationOwnerName,
-        quotationOwnerPhone: quotationOwnerPhone,
       };
       await exportQuotationToCustomerExcel(
         excelQuote,
@@ -827,8 +943,13 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         {/* Customer-Facing Quotation Sheet Body (matches Reference Screenshot) */}
         <div
           id="printableDocument"
-          className="p-6 sm:p-8 overflow-y-auto space-y-4 flex-1 text-xs text-slate-800 bg-white relative print:p-0 print:overflow-visible print:max-h-none"
-          style={{ minHeight: "100%" }}
+          className="px-4 sm:px-5 py-4 m-0 border-2 border-[#FF7900] rounded-none overflow-y-auto [&::-webkit-scrollbar]:hidden flex flex-col space-y-3.5 flex-1 text-[13px] text-slate-800 bg-white relative print:m-0 print:px-4 print:py-4 print:overflow-visible print:max-h-none"
+          style={{
+            minHeight: "100%",
+            scrollbarWidth: "none",
+            msOverflowStyle: "none",
+            fontFamily: "'Times New Roman', Times, serif",
+          }}
         >
           {/* Customer file notice banner (if uploaded format) */}
           {isUploadedCustomerFormat && (
@@ -859,125 +980,112 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             </div>
           )}
 
-          {/* 1. Corporate Letterhead Header matching Reference Image */}
-          <div className="pb-2">
-            <div className="header-flex flex flex-col sm:flex-row items-center gap-3 sm:gap-5">
-              {/* Left Section: New ISQUARE SAFETY® logo */}
-              <div className="shrink-0 flex items-center justify-center sm:justify-start">
+          {/* 1. Corporate Letterhead Header Centered with Logo Close to Company Name (No Vertical Line) */}
+          <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 pb-3 border-b border-[#FF7900]">
+            <div className="header-flex flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+              {/* Left Section: Official ISQUARE SAFETY® logo */}
+              <div className="shrink-0 flex items-center justify-center">
                 <img
                   src={companyLogo}
                   alt="ISQUARE SAFETY® Logo"
-                  className="header-logo h-16 sm:h-20 w-auto object-contain max-h-20 shrink-0"
-                  style={{ height: "70px", width: "auto" }}
+                  className="header-logo h-24 w-auto object-contain max-h-28 shrink-0"
+                  style={{ height: "96px", width: "auto" }}
                 />
               </div>
 
-              {/* Centered Section: Company Name & details */}
-              <div className="flex-1 text-center space-y-0.5">
-                <h2 className="text-base sm:text-lg md:text-[20px] font-bold tracking-tight text-[#002B55]">
+              {/* Company Name & details centered */}
+              <div className="text-center space-y-0.5">
+                <h2 className="text-xl sm:text-2xl md:text-[24px] font-bold tracking-tight text-slate-900">
                   {companyDisplayName}
                 </h2>
-                <p className="text-[11px] sm:text-xs font-semibold text-[#102A50] leading-tight">
+                <p className="text-xs sm:text-[13px] font-medium text-slate-600 leading-snug">
                   {companyDisplayAddress}
                 </p>
-                <p className="text-[10px] sm:text-[11px] text-[#102A50] font-medium leading-tight">
+                <p className="text-xs sm:text-[13px] text-slate-600 font-medium leading-snug">
                   <span>Contact: {companyDisplayPhone}</span>
                   <span className="mx-2 text-slate-300">|</span>
                   <span>Email: {companyDisplayEmail}</span>
                 </p>
-                <p className="text-[10px] sm:text-[11px] text-[#102A50] font-bold leading-tight">
+                <p className="text-xs sm:text-[13px] text-slate-700 font-semibold leading-snug">
                   <span>GSTIN: {companyDisplayGstin}</span>
-                  <span className="mx-2 text-slate-300">|</span>
-                  <span>PAN: {companyDisplayPan}</span>
                 </p>
               </div>
             </div>
-
-            {/* Two parallel orange horizontal lines below the header */}
-            <div className="w-full flex flex-col gap-[3px] pt-3 pb-1">
-              <div className="w-full h-[1.5px] bg-[#FF7900]"></div>
-              <div className="w-full h-[1.5px] bg-[#FF7900]"></div>
-            </div>
           </div>
 
-          {/* Quotation Reference & Date Strip */}
-          <div className="bg-[#F5F8FC] border border-[#D6E0EC] rounded-lg px-4 py-2 flex flex-wrap justify-between items-center text-xs shadow-2xs">
+          {/* Quotation Reference & Date Row */}
+          <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 py-2 border-b border-orange-300 flex flex-wrap justify-between items-center text-[13px]">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-[#002B55]">Ref:</span>
-              <span className="font-black text-[#FF7900] tracking-wide text-sm">{displayEnquiryDateRef}</span>
+              <span className="font-bold text-slate-900">Ref:</span>
+              <span className="font-bold text-slate-900 tracking-wide text-sm">{displayEnquiryDateRef}</span>
             </div>
-            <div className="flex items-center gap-1.5 text-[#102A50] font-medium">
-              <Calendar size={13} className="text-[#FF7900] shrink-0" />
-              <span className="text-[#64748B]">Date:</span>
-              <span className="font-bold text-[#002B55]">{formatProposalDate(quotation.quotationDate)}</span>
+            <div className="flex items-center gap-1.5 text-slate-900 font-bold">
+              <span className="font-bold text-slate-900">Date:</span>
+              <span className="font-bold text-slate-900">{formatProposalDate(quotation.quotationDate)}</span>
             </div>
           </div>
 
           {/* 2. Customer Information Block */}
-          <div className="bg-[#F5F8FC] border border-[#D6E0EC] rounded-xl p-4 text-xs text-[#102A50] space-y-1.5 shadow-2xs">
-            <div className="font-bold text-[#64748B]">To,</div>
-            <h4 className="font-black text-sm text-[#002B55] uppercase tracking-tight">
+          <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 py-2 border-b border-[#FF7900] text-[13px] text-slate-700 space-y-1">
+            <div className="font-semibold text-slate-500">To,</div>
+            <h4 className="font-bold text-[15px] text-slate-900 uppercase tracking-tight">
               {customerName}
             </h4>
             {customerAddress && (
-              <p className="text-[11px] text-[#64748B] leading-snug">
+              <p className="text-xs sm:text-[13px] text-slate-600 leading-snug">
                 {customerAddress}
               </p>
             )}
-            <div className="pt-1 space-y-1 text-[11px] text-[#102A50]">
+            <div className="pt-1 space-y-0.5 text-xs sm:text-[13px] text-slate-700">
+              {customerGstin && (
+                <div>
+                  <span className="font-semibold text-slate-800 inline-block w-20 whitespace-nowrap">GSTIN:</span>
+                  <span className="text-slate-700">{customerGstin}</span>
+                </div>
+              )}
               {contactPerson && (
                 <div>
-                  <span className="font-semibold text-[#002B55]">Kind Attn: </span>
-                  <span className="font-medium text-[#102A50]">{contactPerson}</span>
+                  <span className="font-semibold text-slate-800 inline-block w-20 whitespace-nowrap">Kind Attn:</span>
+                  <span className="font-medium text-slate-700">{contactPerson}</span>
                 </div>
               )}
               {contactPhone && (
                 <div>
-                  <span className="font-semibold text-[#002B55]">Mob. No.: </span>
-                  <span className="text-[#102A50]">{contactPhone}</span>
+                  <span className="font-semibold text-slate-800 inline-block w-20 whitespace-nowrap">Mob. No.:</span>
+                  <span className="text-slate-700">{contactPhone}</span>
                 </div>
               )}
               {contactEmail && (
                 <div>
-                  <span className="font-semibold text-[#002B55]">Email id: </span>
-                  <span className="text-[#102A50]">{contactEmail}</span>
-                </div>
-              )}
-              {customerGstin && (
-                <div>
-                  <span className="font-semibold text-[#002B55]">GSTIN: </span>
-                  <span className="text-[#102A50] font-mono">{customerGstin}</span>
+                  <span className="font-semibold text-slate-800 inline-block w-20 whitespace-nowrap">Email id:</span>
+                  <span className="text-slate-700">{contactEmail}</span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 3. Subject Section: Highlighted Bar with Navy-Blue Label & Light Orange Background matching screenshot */}
-          <div className="my-2.5 space-y-1.5 text-xs text-[#102A50]">
-            {/* 1. Subject: Dark-blue SUB: label + light orange container with orange border */}
-            <div>
-              <div className="inline-flex items-center rounded-lg overflow-hidden border border-orange-200 bg-orange-50/80 shadow-2xs">
-                <span className="bg-[#002B55] text-white font-extrabold px-3 py-1 text-xs tracking-wider uppercase select-none shrink-0">
-                  SUB:
-                </span>
-                <input
-                  type="text"
-                  value={editableSubject}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setEditableSubject(val);
-                    onUpdateFields?.({ subject: val });
-                  }}
-                  placeholder="Offer for PPP"
-                  style={{ width: `${Math.max((editableSubject || "").length + 1, 14)}ch` }}
-                  className="bg-transparent px-3.5 py-1 font-bold text-[#002B55] text-xs sm:text-[13px] tracking-wide outline-none border-none max-w-full"
-                  title="Subject"
-                />
-              </div>
+          {/* 3. Subject, Greeting, Ref & Introduction (Clean text format without pill/box) */}
+          <div className="my-2 space-y-1 text-[13px] text-slate-800">
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-bold text-slate-900 text-[13px] sm:text-sm shrink-0">
+                SUB:
+              </span>
+              <input
+                type="text"
+                value={editableSubject}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditableSubject(val);
+                  onUpdateFields?.({ subject: val });
+                }}
+                placeholder="Offer for PPP"
+                className="flex-1 bg-transparent font-bold text-slate-900 text-[13px] sm:text-sm outline-none border-none p-0"
+                title="Subject"
+              />
             </div>
 
             {/* 2. Greeting: Bold text */}
-            <div className="pt-0.5">
+            <div>
               <input
                 type="text"
                 value={editableGreeting}
@@ -987,22 +1095,20 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                   onUpdateFields?.({ greeting: val });
                 }}
                 placeholder="Dear Sir/Madam,"
-                className="w-full bg-transparent font-bold text-[#002B55] text-xs sm:text-[13px] outline-none border-none p-0"
+                className="w-full bg-transparent font-bold text-slate-900 text-[13px] sm:text-sm outline-none border-none p-0"
                 title="Greeting"
               />
             </div>
 
             {/* Linked Enquiry Information */}
             {(enquiryType || enquiryDate) && (
-              <div className="pt-0.5 pb-1">
-                <div className="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-50/70 border border-blue-200/80 text-[11px] font-bold text-[#002B55]">
-                  <span>Ref: {enquiryType || "New Product Requirement"} DT: {enquiryDate ? formatProposalDate(enquiryDate) : formatProposalDate(quotation.quotationDate)}</span>
-                </div>
-              </div>
+              <p className="text-[13px] font-bold text-slate-800 pt-0.5">
+                Ref: {enquiryType || "New Product Requirement"} DT: {enquiryDate ? formatProposalDate(enquiryDate) : formatProposalDate(quotation.quotationDate)}
+              </p>
             )}
 
-            {/* 3. Introduction: Normal paragraph text with left indentation and spacing */}
-            <div className="pl-4 sm:pl-5">
+            {/* 3. Introduction */}
+            <div>
               <textarea
                 rows={2}
                 value={editableIntroduction}
@@ -1012,32 +1118,32 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                   onUpdateFields?.({ introduction: val });
                 }}
                 placeholder="We take pleasure in submitting our competitive offer for your requirement."
-                className="w-full bg-transparent text-[#64748B] text-[11px] sm:text-xs leading-relaxed outline-none resize-none border-none p-0"
+                className="w-full bg-transparent text-slate-600 text-xs sm:text-[13px] leading-relaxed outline-none resize-none border-none p-0"
                 title="Introduction"
               />
             </div>
           </div>
 
-          {/* 4. Product Table with Orange Header & Enterprise Theme */}
-          <div className="border border-[#D6E0EC] rounded-lg overflow-hidden shadow-2xs">
+          {/* 4. Product Table Flush to Outer Boundary with Light Gray Header & Orange Borders */}
+          <div className="shrink-0 -mx-4 sm:-mx-5 border-y border-[#FF7900] overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#FF7900] text-white text-[10px] font-bold uppercase tracking-wider">
-                  <th className="p-2 w-8 text-center border-r border-orange-400/50">SR. NO.</th>
-                  <th className="p-2 text-left border-r border-orange-400/50">DESCRIPTION</th>
-                  <th className="p-2 w-20 text-center border-r border-orange-400/50">IMAGE</th>
-                  <th className="p-2 w-20 text-center border-r border-orange-400/50">HSN CODE</th>
-                  <th className="p-2 w-14 text-center border-r border-orange-400/50">GST (%)</th>
-                  <th className="p-2 w-12 text-center border-r border-orange-400/50">QTY</th>
-                  <th className="p-2 w-12 text-center border-r border-orange-400/50">UOM</th>
-                  <th className="p-2 w-20 text-center border-r border-orange-400/50">UNIT RATE (INR)</th>
+                <tr className="bg-slate-100 text-slate-900 text-[11px] font-bold uppercase tracking-wider border-b border-[#FF7900]">
+                  <th className="p-2 w-8 text-center border-r border-[#FF7900]">SR. NO.</th>
+                  <th className="px-2.5 py-2 text-left border-r border-[#FF7900] min-w-[280px]">DESCRIPTION</th>
+                  <th className="p-1.5 w-16 text-center border-r border-[#FF7900]">IMAGE</th>
+                  <th className="p-1.5 w-16 text-center border-r border-[#FF7900]">HSN/SAC CODE</th>
+                  <th className="p-1.5 w-12 text-center border-r border-[#FF7900]">TAX (%)</th>
+                  <th className="p-1.5 w-10 text-center border-r border-[#FF7900]">QTY</th>
+                  <th className="p-1.5 w-10 text-center border-r border-[#FF7900]">UOM</th>
+                  <th className="p-1.5 w-20 text-center border-r border-[#FF7900]">UNIT RATE (INR)</th>
                   {showDiscount && (
-                    <th className="p-2 w-16 text-center border-r border-orange-400/50">DISCOUNT (%)</th>
+                    <th className="p-1.5 w-14 text-center border-r border-[#FF7900]">DISCOUNT (%)</th>
                   )}
                   <th className="p-2 w-24 text-right pr-3">TOTAL AMOUNT (INR)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 bg-white text-xs">
+              <tbody className="divide-y divide-[#FF7900] bg-white text-[13px]">
                 {(quotation.items || []).length === 0 ? (
                   <tr>
                     <td
@@ -1074,23 +1180,23 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
 
                     return (
                       <React.Fragment key={idx}>
-                        <tr className="hover:bg-slate-50/50 transition border-b border-slate-300">
+                        <tr className="hover:bg-slate-50/50 transition border-b border-[#FF7900]">
                           {/* 1. # */}
-                          <td className="p-2.5 align-middle text-center font-semibold text-slate-700 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center font-semibold text-slate-700 border-r border-[#FF7900]">
                             {idx + 1}
                           </td>
 
                           {/* 2. Product Name & Specification */}
-                          <td className="p-2.5 align-middle border-r border-slate-300">
-                            <div className="font-extrabold text-[#00234a] text-xs sm:text-[13px] leading-snug">
+                          <td className="px-2.5 py-2.5 align-top border-r border-[#FF7900]">
+                            <div className="font-bold text-slate-900 text-[15px] leading-snug">
                               {item.itemName}
                               {item.brand ? ` (${item.brand})` : ""}
                             </div>
                             {specBullets.length > 0 && (
-                              <ul className="mt-1 space-y-0.5 text-[10px] text-slate-600 leading-tight">
+                              <ul className="mt-1.5 space-y-1.5 text-[13px] text-slate-700 leading-relaxed">
                                 {specBullets.map((bullet, bIdx) => (
-                                  <li key={bIdx} className="flex items-start gap-1">
-                                    <span className="text-[#FF7900] font-black text-xs shrink-0 leading-none mt-0.5">
+                                  <li key={bIdx} className="flex items-start gap-1.5">
+                                    <span className="text-slate-500 font-bold text-[13px] shrink-0 leading-relaxed">
                                       •
                                     </span>
                                     <span>{bullet}</span>
@@ -1101,7 +1207,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                           </td>
 
                           {/* 3. Image */}
-                          <td className="p-2 align-middle text-center border-r border-slate-300">
+                          <td className="p-2 align-middle text-center border-r border-[#FF7900]">
                             <div className="h-20 w-20 flex items-center justify-center mx-auto overflow-hidden">
                               {itemImg ? (
                                 <img
@@ -1111,45 +1217,38 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                                   crossOrigin="anonymous"
                                   loading="eager"
                                 />
-                              ) : (
-                                <div className="w-16 h-16 rounded-lg bg-slate-50 border border-slate-200 flex flex-col items-center justify-center text-slate-400 p-1">
-                                  <Package size={20} className="text-slate-300" />
-                                  <span className="text-[9px] text-slate-400 mt-1">
-                                    No Image
-                                  </span>
-                                </div>
-                              )}
+                              ) : null}
                             </div>
                           </td>
 
                           {/* 4. HSN Code */}
-                          <td className="p-2.5 align-middle text-center text-[11px] text-slate-700 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center text-[11px] text-slate-700 border-r border-[#FF7900]">
                             {hsnCode}
                           </td>
 
                           {/* 5. GST (%) */}
-                          <td className="p-2.5 align-middle text-center font-semibold text-blue-600 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center font-semibold text-blue-600 border-r border-[#FF7900]">
                             {item.gstRate}%
                           </td>
 
                           {/* 6. Qty */}
-                          <td className="p-2.5 align-middle text-center font-semibold text-slate-800 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center font-semibold text-slate-800 border-r border-[#FF7900]">
                             {item.quantity}
                           </td>
 
                           {/* 7. UOM */}
-                          <td className="p-2.5 align-middle text-center font-medium text-slate-600 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center font-medium text-slate-600 border-r border-[#FF7900]">
                             {item.unitName || "Nos"}
                           </td>
 
                           {/* 8. Rate (INR) */}
-                          <td className="p-2.5 align-middle text-center font-medium text-slate-800 border-r border-slate-300">
+                          <td className="p-2.5 align-middle text-center font-medium text-slate-800 border-r border-[#FF7900]">
                             {formatINR(item.rate)}
                           </td>
 
                           {/* Discount (%) */}
                           {showDiscount && (
-                            <td className="p-2.5 align-middle text-center text-slate-700 border-r border-slate-300">
+                            <td className="p-2.5 align-middle text-center text-slate-700 border-r border-[#FF7900]">
                               {item.discountPercentage}%
                             </td>
                           )}
@@ -1243,16 +1342,16 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                   })
                 )}
 
-                {/* Sub Total row inside product table matching Excel-style client format */}
+                {/* Sub Total row inside product table */}
                 {(quotation.items || []).length > 0 && (
-                  <tr className="bg-[#F5F8FC] font-black border-t-2 border-[#D6E0EC]">
+                  <tr className="bg-slate-50 font-bold border-t border-[#FF7900]">
                     <td
                       colSpan={showDiscount ? 9 : 8}
-                      className="p-2.5 text-right font-extrabold text-[#002B55] border-r border-[#D6E0EC] uppercase tracking-wider text-xs"
+                      className="p-2.5 text-right font-bold text-slate-800 border-r border-[#FF7900] uppercase tracking-wider text-xs"
                     >
                       SUB TOTAL
                     </td>
-                    <td className="p-2.5 text-right pr-3 font-black text-sm text-[#FF7900]">
+                    <td className="p-2.5 text-right pr-3 font-bold text-sm text-slate-900">
                       {formatINR(calculatedSubTotal)}
                     </td>
                   </tr>
@@ -1262,39 +1361,35 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           </div>
 
           {/* Amount in Words immediately below SUB TOTAL */}
-          <div className="bg-[#F8FAFC] border border-[#D6E0EC] rounded-lg px-4 py-2.5 text-xs flex justify-end items-center gap-1.5 shadow-2xs mt-2 text-right">
-            <span className="font-bold text-[#002B55]">Amount in Words:</span>
-            <span className="font-bold text-[#102A50]">
+          <div className="shrink-0 -mx-4 sm:-mx-5 bg-white border-b border-[#FF7900] px-4 py-2 text-[13px] flex justify-end items-center text-right">
+            <span className="italic font-normal text-slate-700">
               {convertNumberToIndianWords(calculatedSubTotal)}
             </span>
           </div>
 
           {/* 4. Bottom Section: Commercial Terms */}
-          <div className="pt-2">
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-6 h-6 rounded-md bg-[#FF7900] text-white flex items-center justify-center shrink-0">
-                <FileText size={14} className="text-white" />
-              </div>
-              <span className="text-xs font-black tracking-wider uppercase text-[#002B55]">
+          <div className="shrink-0 pt-2">
+            <div className="mb-2">
+              <span className="text-[13px] font-bold tracking-wider uppercase text-slate-900">
                 GENERAL TERMS &amp; CONDITIONS
               </span>
             </div>
-            <div className="space-y-1.5 text-xs text-[#102A50]">
+            <div className="space-y-1.5 text-[13px] text-slate-700">
               {termsList.map((term, tIdx) => {
                 const colonIdx = term.indexOf(":");
                 const hasColon = colonIdx > 0;
                 const label = hasColon ? term.substring(0, colonIdx + 1) : "";
                 const val = hasColon ? term.substring(colonIdx + 1).trim() : term;
                 return (
-                  <div key={tIdx} className="flex items-center gap-2">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#FF7900] text-[#FF7900] font-bold text-[10px] flex items-center justify-center shrink-0">
-                      {tIdx + 1}
-                    </div>
-                    <div className="text-[11px] leading-snug">
+                  <div key={tIdx} className="flex items-baseline gap-1.5">
+                    <span className="font-bold text-slate-800 text-xs sm:text-[13px] shrink-0">
+                      {tIdx + 1}.
+                    </span>
+                    <div className="text-xs sm:text-[13px] leading-snug">
                       {hasColon ? (
                         <>
-                          <span className="font-bold text-[#002B55]">{label} </span>
-                          <span className="font-medium text-[#102A50]">{val}</span>
+                          <span className="font-bold text-slate-800">{label} </span>
+                          <span className="font-normal text-slate-700">{val}</span>
                         </>
                       ) : (
                         <span>{term}</span>
@@ -1306,8 +1401,8 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             </div>
           </div>
 
-          {/* 5. Closing Section matching Client Reference */}
-          <div className="pt-2 text-xs text-[#102A50] space-y-1">
+          {/* 5. Closing Section */}
+          <div className="pt-2 text-[13px] text-slate-700 space-y-1 flex-1 flex flex-col">
             <textarea
               rows={2}
               value={editableClosingMessage}
@@ -1317,15 +1412,15 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 onUpdateFields?.({ closingMessage: val });
               }}
               placeholder="Thanking you and anticipating your valued order which shall have our best and prompt attention at all times."
-              className="w-full bg-transparent text-[#102A50] font-bold text-[11px] sm:text-xs leading-relaxed outline-none resize-none border-none p-0"
+              className="w-full bg-transparent text-slate-700 font-medium text-xs sm:text-[13px] leading-relaxed outline-none resize-none border-none p-0"
               title="Closing Message"
             />
-            <div className="font-semibold pt-1">Yours faithfully,</div>
-            <div className="font-bold text-[#002B55]">
-              For {companyName.toUpperCase().includes("ISQUARE") ? "ISQUARE Safety Equipments PVT.LTD" : companyName}
+            <div className="font-semibold text-slate-800 pt-1">Yours faithfully,</div>
+            <div className="font-bold text-slate-900">
+              For {companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName}
             </div>
 
-            {/* Circular Blue Company Stamp replacing Authorized Signatory */}
+            {/* Circular Blue Company Stamp */}
             <div className="pt-2 pb-1">
               <div className="w-24 h-24 shrink-0 flex items-center justify-start">
                 <img
@@ -1336,20 +1431,20 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
               </div>
             </div>
 
-            {/* Center-Aligned Contact Note */}
-            <div className="text-center pt-3 pb-1 border-t border-[#D6E0EC] space-y-0.5">
-              <p className="text-[11px] text-[#64748B]">
-                Note: If you need any clarification or further assistance please feel free to contact
-              </p>
-              <p className="text-xs font-bold text-[#002B55]">
-                {salesCoordinatorText}
-              </p>
+            {/* Centered Contact Note & Page Counter Pinned at Bottom */}
+            <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-1 mt-auto border-t border-[#FF7900] relative flex flex-col items-center justify-center gap-1">
+              <div className="space-y-0.5 text-center">
+                <p className="text-[11px] text-slate-500">
+                  Note: If you need any clarification or further assistance please feel free to contact
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {salesCoordinatorText}
+                </p>
+              </div>
+              <div className="sm:absolute sm:right-5 sm:bottom-1 text-[10px] text-slate-500 font-medium">
+                Page 1 of 1
+              </div>
             </div>
-          </div>
-
-          {/* Page Counter (Clean and minimal) */}
-          <div className="flex justify-end items-center text-[10px] text-[#64748B] pt-1 px-1">
-            <span className="font-medium text-[#64748B]">Page 1 of 1</span>
           </div>
         </div>
 

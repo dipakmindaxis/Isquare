@@ -3,6 +3,7 @@ import { Save, RefreshCw, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { companyProfileService } from "../services/quotationService";
 import type { CompanyProfile as CompanyProfileType } from "../models/quotationModels";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 
 export const CompanyProfile: React.FC = () => {
   const [profile, setProfile] = useState<CompanyProfileType | null>(null);
@@ -352,15 +353,17 @@ export const CompanyProfile: React.FC = () => {
                 <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                   Account Type
                 </label>
-                <select
+                <SearchableSelect
                   value={accountType}
-                  onChange={(e) => setAccountType(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs cursor-pointer"
-                >
-                  <option value="Current Account">Current Account</option>
-                  <option value="Cash Credit Account">Cash Credit Account</option>
-                  <option value="Escrow Account">Escrow Account</option>
-                </select>
+                  onChange={(val) => setAccountType(val ? String(val) : "Current Account")}
+                  options={[
+                    { value: "Current Account", label: "Current Account" },
+                    { value: "Cash Credit Account", label: "Cash Credit Account" },
+                    { value: "Escrow Account", label: "Escrow Account" },
+                  ]}
+                  isClearable={false}
+                  className="text-sm text-gray-800"
+                />
               </div>
 
               <div>

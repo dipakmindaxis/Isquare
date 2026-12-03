@@ -5,12 +5,12 @@ import { FaEye, FaEdit, FaTrash } from "react-icons/fa";
 import {
   RefreshCw,
   Upload,
-  ChevronDown,
   AlertTriangle,
   CheckSquare,
   Clock,
   CheckCircle2,
 } from "lucide-react";
+import { SearchableSelect } from "../../../../../Components/Common/SearchableSelect";
 import type {
   TaskItem,
   TaskStatusItem,
@@ -24,6 +24,7 @@ import {
   getTaskSummaryStats,
   getTaskActivities,
   isTaskCompletedStatus,
+  isTaskInProgressStatus,
 } from "../Services/TaskService";
 import {
   getPrioritiesWithFallback,
@@ -186,8 +187,8 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
         const isDone = isTaskCompletedStatus(t.taskStatusName, t.taskStatusId, t.isCompleted);
 
         if (filter === "completed" || filter.includes("complat") || filter.includes("complet")) return isDone;
-        if (filter === "pending") return !isDone && !taskStatus.includes("progress");
-        if (filter === "in progress") return !isDone && taskStatus.includes("progress");
+        if (filter === "pending") return !isDone && !isTaskInProgressStatus(t.taskStatusName);
+        if (filter === "in progress" || isTaskInProgressStatus(filter)) return !isDone && isTaskInProgressStatus(t.taskStatusName);
         return taskStatus === filter || (isDone && (filter.includes("complat") || filter.includes("complet")));
       }
 
@@ -209,6 +210,7 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
       "Assigned By": formatEmployeeDisplayName(t.assignedByName),
       "Assigned To": formatEmployeeDisplayName(t.assignedToName),
       "Due Date": t.dueDate || "-",
+      "Completion Date": t.completionDate || "-",
       "Priority": t.priorityName || "Medium",
       "Status":
         isTaskCompletedStatus(t.taskStatusName, t.taskStatusId, t.isCompleted)
@@ -305,6 +307,17 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
       grow: 1,
     },
     {
+      name: "Completion Date",
+      selector: (row) => row.completionDate || "—",
+      cell: (row) => (
+        <span className="text-[12.5px] font-medium text-slate-600 whitespace-nowrap">
+          {row.completionDate ? row.completionDate.split("T")[0] : "—"}
+        </span>
+      ),
+      minWidth: "130px",
+      grow: 1,
+    },
+    {
       name: "Priority",
       selector: (row) => row.priorityName || "Medium",
       cell: (row) => (
@@ -334,7 +347,7 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
         let badgeStyle = "bg-amber-50 text-amber-700 border-amber-200";
         if (isTaskCompletedStatus(statusName, row.taskStatusId, row.isCompleted)) {
           badgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-200";
-        } else if (sLower.includes("progress")) {
+        } else if (isTaskInProgressStatus(statusName)) {
           badgeStyle = "bg-blue-50 text-blue-700 border-blue-200";
         } else if (sLower.includes("cancel") || sLower.includes("reject")) {
           badgeStyle = "bg-rose-50 text-rose-700 border-rose-200";
@@ -407,33 +420,30 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
                 <button
                   type="button"
                   onClick={() => setCurrentView("overview")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    currentView === "overview"
-                      ? "bg-white text-[#153E63] shadow-sm font-bold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "overview"
+                    ? "bg-white text-[#153E63] shadow-sm font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                    }`}
                 >
                   Overview
                 </button>
                 <button
                   type="button"
                   onClick={() => setCurrentView("tasks")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    currentView === "tasks"
-                      ? "bg-white text-[#153E63] shadow-sm font-bold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "tasks"
+                    ? "bg-white text-[#153E63] shadow-sm font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                    }`}
                 >
                   All Tasks
                 </button>
                 <button
                   type="button"
                   onClick={() => setCurrentView("activities")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    currentView === "activities"
-                      ? "bg-white text-[#153E63] shadow-sm font-bold"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "activities"
+                    ? "bg-white text-[#153E63] shadow-sm font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                    }`}
                 >
                   Activities
                 </button>
@@ -484,11 +494,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
           {/* TOTAL TASKS */}
           <div
             onClick={() => setStatusFilter("All")}
-            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${
-              statusFilter === "All"
-                ? "border-blue-500 ring-2 ring-blue-500/20"
-                : "border-gray-100 hover:border-gray-300"
-            }`}
+            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${statusFilter === "All"
+              ? "border-blue-500 ring-2 ring-blue-500/20"
+              : "border-gray-100 hover:border-gray-300"
+              }`}
           >
             <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
               <CheckSquare size={20} />
@@ -504,11 +513,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
           {/* PENDING */}
           <div
             onClick={() => setStatusFilter("Pending")}
-            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${
-              statusFilter === "Pending"
-                ? "border-amber-500 ring-2 ring-amber-500/20"
-                : "border-gray-100 hover:border-gray-300"
-            }`}
+            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${statusFilter === "Pending"
+              ? "border-amber-500 ring-2 ring-amber-500/20"
+              : "border-gray-100 hover:border-gray-300"
+              }`}
           >
             <div className="p-3 bg-amber-50 text-amber-600 rounded-xl shrink-0">
               <Clock size={20} />
@@ -524,11 +532,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
           {/* IN PROGRESS */}
           <div
             onClick={() => setStatusFilter("In Progress")}
-            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${
-              statusFilter === "In Progress"
-                ? "border-blue-500 ring-2 ring-blue-500/20"
-                : "border-gray-100 hover:border-gray-300"
-            }`}
+            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${statusFilter === "In Progress"
+              ? "border-blue-500 ring-2 ring-blue-500/20"
+              : "border-gray-100 hover:border-gray-300"
+              }`}
           >
             <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
               <RefreshCw size={20} />
@@ -544,11 +551,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
           {/* COMPLETED */}
           <div
             onClick={() => setStatusFilter("Completed")}
-            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${
-              statusFilter === "Completed"
-                ? "border-emerald-500 ring-2 ring-emerald-500/20"
-                : "border-gray-100 hover:border-gray-300"
-            }`}
+            className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 cursor-pointer transition ${statusFilter === "Completed"
+              ? "border-emerald-500 ring-2 ring-emerald-500/20"
+              : "border-gray-100 hover:border-gray-300"
+              }`}
           >
             <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
               <CheckCircle2 size={20} />
@@ -598,41 +604,43 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
               </div>
 
               <div className="flex flex-wrap w-full items-center justify-end gap-3 md:w-auto">
-                <div className="relative">
-                  <select
-                    className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#153E63]"
+                <div className="w-40">
+                  <SearchableSelect
                     value={selectedPriorityId}
-                    onChange={(e) => setSelectedPriorityId(e.target.value)}
-                  >
-                    <option value="All">All Priorities</option>
-                    {priorities.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={16}
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    onChange={(val) =>
+                      setSelectedPriorityId(val ? String(val) : "All")
+                    }
+                    options={[
+                      { value: "All", label: "All Priorities" },
+                      ...priorities.map((p) => ({
+                        value: String(p.id),
+                        label: p.name,
+                      })),
+                    ]}
+                    placeholder="All Priorities"
+                    isClearable={false}
+                    minHeight="40px"
+                    className="text-sm text-slate-700"
                   />
                 </div>
 
-                <div className="relative">
-                  <select
-                    className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#153E63]"
+                <div className="w-40">
+                  <SearchableSelect
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                  >
-                    <option value="All">All Statuses</option>
-                    {statuses.map((s) => (
-                      <option key={s.id} value={s.statusName}>
-                        {s.statusName}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={16}
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    onChange={(val) =>
+                      setStatusFilter(val ? String(val) : "All")
+                    }
+                    options={[
+                      { value: "All", label: "All Statuses" },
+                      ...statuses.map((s) => ({
+                        value: s.statusName,
+                        label: s.statusName,
+                      })),
+                    ]}
+                    placeholder="All Statuses"
+                    isClearable={false}
+                    minHeight="40px"
+                    className="text-sm text-slate-700"
                   />
                 </div>
 

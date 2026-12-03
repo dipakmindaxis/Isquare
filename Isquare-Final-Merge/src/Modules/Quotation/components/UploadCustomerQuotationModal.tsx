@@ -3,7 +3,6 @@ import {
   X,
   UploadCloud,
   FileSpreadsheet,
-  CheckCircle2,
   Loader2,
   Trash2,
 } from "lucide-react";
@@ -15,6 +14,7 @@ import { saveCustomerQuotationFile } from "../utils/customerQuotationStorage";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import type { Contact } from "../../RSM/Pages/Master/Contact/Types/ContactTypes";
 import type { Quotation } from "../models/quotationModels";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 
 interface UploadCustomerQuotationModalProps {
   isOpen: boolean;
@@ -294,37 +294,33 @@ export const UploadCustomerQuotationModal: React.FC<
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+      <div className="bg-white w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl shadow-2xl border border-gray-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
-        <div className="px-6 py-4 bg-[#00234a] text-white flex items-center justify-between">
+        <div className="px-6 py-4 bg-[#FF7900] text-white flex items-center justify-between shrink-0 border-b border-[#e06800]">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-white/10 rounded-lg">
-              <UploadCloud size={20} className="text-blue-300" />
+            <div className="p-1.5 bg-white/15 rounded-lg">
+              <UploadCloud size={20} className="text-white" />
             </div>
-            <div>
-              <h2 className="text-base font-bold tracking-tight">
-                Upload Quotation in Customer Format
-              </h2>
-              <p className="text-xs text-blue-200">
-                Upload existing Excel quotations (.xlsx, .xls) and link to CRM customer
-              </p>
-            </div>
+            <h2 className="text-base font-bold tracking-tight text-white">
+              Upload Quotation in Customer Format
+            </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg transition"
+            className="p-1.5 text-white/80 hover:text-white hover:bg-white/15 rounded-lg transition cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-6 space-y-5 overflow-y-auto">
           {/* File Upload Drop Zone */}
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+            <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
               Customer Quotation File (.xlsx, .xls) <span className="text-rose-500">*</span>
             </label>
 
@@ -334,10 +330,10 @@ export const UploadCustomerQuotationModal: React.FC<
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition ${
+                className={`border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition ${
                   isDragging
-                    ? "border-blue-500 bg-blue-50/60"
-                    : "border-gray-300 hover:border-[#00234a] hover:bg-slate-50/60"
+                    ? "border-[#FF7900] bg-orange-50/70"
+                    : "border-gray-300 hover:border-[#FF7900] hover:bg-orange-50/30"
                 }`}
               >
                 <input
@@ -351,20 +347,17 @@ export const UploadCustomerQuotationModal: React.FC<
                     }
                   }}
                 />
-                <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <FileSpreadsheet size={24} />
+                <div className="w-11 h-11 bg-orange-50 text-[#FF7900] rounded-full flex items-center justify-center mx-auto mb-2.5">
+                  <FileSpreadsheet size={22} />
                 </div>
                 <p className="text-xs font-semibold text-gray-800">
-                  Click to browse or drag and drop customer quotation
-                </p>
-                <p className="text-[11px] text-gray-500 mt-1">
-                  Supports Microsoft Excel spreadsheets (.xlsx, .xls)
+                  Click to browse or drag and drop (.xlsx, .xls)
                 </p>
               </div>
             ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between">
+              <div className="bg-orange-50/40 border border-orange-200 rounded-xl p-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-lg flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 bg-orange-100 text-[#FF7900] rounded-lg flex items-center justify-center shrink-0">
                     <FileSpreadsheet size={22} />
                   </div>
                   <div className="min-w-0">
@@ -372,7 +365,7 @@ export const UploadCustomerQuotationModal: React.FC<
                       {selectedFile.name}
                     </p>
                     <p className="text-[11px] text-gray-500">
-                      {formatFileSize(selectedFile.size)} · Original format preserved
+                      {formatFileSize(selectedFile.size)}
                     </p>
                   </div>
                 </div>
@@ -382,7 +375,7 @@ export const UploadCustomerQuotationModal: React.FC<
                     setSelectedFile(null);
                     setFileBase64("");
                   }}
-                  className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition"
+                  className="p-1.5 text-gray-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer"
                   title="Remove file"
                 >
                   <Trash2 size={16} />
@@ -394,58 +387,51 @@ export const UploadCustomerQuotationModal: React.FC<
           {/* Customer & Contact Association */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Target Company / Customer <span className="text-rose-500">*</span>
               </label>
-              <div className="relative">
-                <select
-                  value={selectedCustomerId}
-                  onChange={(e) =>
-                    setSelectedCustomerId(
-                      e.target.value ? Number(e.target.value) : ""
-                    )
-                  }
-                  required
-                  disabled={isLoadingCustomers}
-                  className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
-                >
-                  <option value="">
-                    {isLoadingCustomers
-                      ? "Loading customers..."
-                      : "-- Select Customer --"}
-                  </option>
-                  {customers.map((c) => (
-                    <option key={c.customerId} value={c.customerId}>
-                      {c.customerName || c.companyName} {c.customerCode ? `(${c.customerCode})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SearchableSelect
+                value={selectedCustomerId}
+                onChange={(val) =>
+                  setSelectedCustomerId(val ? Number(val) : "")
+                }
+                options={customers.map((c) => ({
+                  value: c.customerId,
+                  label: `${c.customerName || c.companyName}${c.customerCode ? ` (${c.customerCode})` : ""}`,
+                }))}
+                placeholder={
+                  isLoadingCustomers
+                    ? "Loading customers..."
+                    : "-- Select Customer --"
+                }
+                isDisabled={isLoadingCustomers}
+                isLoading={isLoadingCustomers}
+                isClearable={false}
+                className="text-sm text-gray-800"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Contact Person
               </label>
               <div className="relative">
                 {contacts.length > 0 ? (
-                  <select
+                  <SearchableSelect
                     value={selectedContactPerson}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(selected) => {
+                      const val = selected ? String(selected) : "";
                       setSelectedContactPerson(val);
                       const matched = contacts.find((ct) => ct.fullName === val);
                       setSelectedContactId(matched ? matched.contactId : null);
                     }}
-                    className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
-                  >
-                    <option value="">-- Select Contact Person --</option>
-                    {contacts.map((ct) => (
-                      <option key={ct.contactId} value={ct.fullName}>
-                        {ct.fullName} {ct.designation ? `· ${ct.designation}` : ""} {ct.mobileNo ? `(${ct.mobileNo})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                    options={contacts.map((ct) => ({
+                      value: ct.fullName,
+                      label: `${ct.fullName}${ct.designation ? ` · ${ct.designation}` : ""}${ct.mobileNo ? ` (${ct.mobileNo})` : ""}`,
+                    }))}
+                    placeholder="-- Select Contact Person --"
+                    className="text-sm text-gray-800"
+                  />
                 ) : (
                   <input
                     type="text"
@@ -458,7 +444,7 @@ export const UploadCustomerQuotationModal: React.FC<
                         ? "Enter contact person name"
                         : "Select customer first"
                     }
-                    className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+                    className="w-full text-sm rounded-lg border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
                   />
                 )}
               </div>
@@ -468,7 +454,7 @@ export const UploadCustomerQuotationModal: React.FC<
           {/* Quotation Number, Date & Status */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Quotation Ref # <span className="text-rose-500">*</span>
               </label>
               <input
@@ -477,48 +463,50 @@ export const UploadCustomerQuotationModal: React.FC<
                 onChange={(e) => setQuotationNumber(e.target.value)}
                 required
                 placeholder="e.g. QT-CUST-101"
-                className="w-full text-sm rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+                className="w-full text-sm rounded-lg border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Quotation Date
               </label>
               <input
                 type="date"
                 value={quotationDate}
                 onChange={(e) => setQuotationDate(e.target.value)}
-                className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+                className="w-full text-sm rounded-lg border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Quotation Status
               </label>
-              <select
+              <SearchableSelect
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
-              >
-                <option value="Draft">Draft</option>
-                <option value="Sent">Sent</option>
-                <option value="Approved">Approved</option>
-                <option value="Won">Won</option>
-                <option value="Lost">Lost</option>
-              </select>
+                onChange={(val) => setStatus(val ? String(val) : "Draft")}
+                options={[
+                  { value: "Draft", label: "Draft" },
+                  { value: "Sent", label: "Sent" },
+                  { value: "Approved", label: "Approved" },
+                  { value: "Won", label: "Won" },
+                  { value: "Lost", label: "Lost" },
+                ]}
+                isClearable={false}
+                className="text-sm text-gray-800"
+              />
             </div>
           </div>
 
           {/* Estimated Amount & Validity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Quotation Total Amount (₹)
               </label>
               <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 text-xs">
+                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 text-sm">
                   ₹
                 </span>
                 <input
@@ -527,66 +515,54 @@ export const UploadCustomerQuotationModal: React.FC<
                   step="0.01"
                   value={estimatedAmount}
                   onChange={(e) => setEstimatedAmount(e.target.value)}
-                  placeholder="0.00 (from customer sheet summary)"
-                  className="w-full text-sm rounded-xl border border-gray-300 py-2.5 pl-7 pr-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+                  placeholder="0.00"
+                  className="w-full text-sm rounded-lg border border-gray-300 py-2.5 pl-7 pr-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
                 />
               </div>
-              <p className="text-[10px] text-gray-400 mt-1">
-                Optional: sets the grand total displayed in Quotation List
-              </p>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+              <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
                 Valid Until
               </label>
               <input
                 type="date"
                 value={validUntil}
                 onChange={(e) => setValidUntil(e.target.value)}
-                className="w-full text-xs rounded-xl border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+                className="w-full text-sm rounded-lg border border-gray-300 py-2.5 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
               />
             </div>
           </div>
 
           {/* Notes / Remarks */}
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">
               Remarks / Scope Description
             </label>
             <textarea
               rows={2}
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="e.g. Quotation received in client's standard RFQ layout..."
-              className="w-full text-xs rounded-xl border border-gray-300 py-2 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#00234a]/15 focus:border-[#00234a] transition"
+              placeholder="Enter remarks..."
+              className="w-full text-sm rounded-lg border border-gray-300 py-2 px-3 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 focus:border-[#FF7900] transition"
             />
           </div>
-
-          {/* Information Callout */}
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-[11px] text-blue-900 flex items-start gap-2">
-            <CheckCircle2 size={16} className="text-blue-600 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Original File Format Preserved:</span> The customer's
-              Excel file will be kept in its exact original structure without altering any columns or
-              formulas. It can be downloaded or followed up from the Quotation List.
-            </div>
           </div>
 
           {/* Modal Actions */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
+          <div className="flex items-center justify-end gap-3 px-6 py-4 bg-gray-50 border-t border-gray-200 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 rounded-xl transition cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-lg transition cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-[#00234a] hover:bg-[#003366] rounded-xl shadow-md transition disabled:opacity-60 disabled:cursor-wait cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-[#FF7900] hover:bg-[#e06800] rounded-lg shadow-sm transition disabled:opacity-60 disabled:cursor-wait cursor-pointer"
             >
               {isSubmitting ? (
                 <>

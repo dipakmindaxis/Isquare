@@ -38,8 +38,11 @@ import {
   getDirectors,
   getEmployees,
 } from "../Customer/Services/CustomerMasterDataService";
+import type { Customer } from "../Customer/Types/CustomerTypes";
+import type { DirectorItem } from "../Customer/Types/CustomerTypes";
 import type { EnquiryDto, MasterItem } from "./Types/EnquiryTypes";
 import AddEnquiryModal from "./Components/AddEnquiryModal";
+import SearchableSelect from "../../../../Components/Common/SearchableSelect";
 
 // TODO: Import your View and Edit components once created
 import EditEnquiryModal from "./Components/EditEnquiryModal";
@@ -48,61 +51,26 @@ import ConfirmationModal from "../../../../Components/Common/ConfirmationModal";
 import { exportToExcel } from "../../../../Utils/exportToExcel";
 import { listingTableStyles } from "../../../../Components/Common/listingTableStyles";
 
-//
+interface RawQuotationLookupItem {
+  enquiryId?: number;
+  EnquiryId?: number;
+  quotationId?: number;
+  QuotationId?: number;
+  quotationNumber?: string;
+  QuotationNumber?: string;
+  revisionNumber?: number;
+  RevisionNumber?: number;
+  status?: string;
+  Status?: string;
+  isDeleted?: boolean;
+  IsDeleted?: boolean;
+}
 
-const customTableStyles: any = listingTableStyles;
-/*
-    style: {
-      minHeight: "52px",
-    },
-  },
-  headRow: {
-    style: {
-      backgroundColor: "#FF7900",
-      minHeight: "52px",
-      borderRadius: "0px",
-      borderTopStyle: "solid" as any,
-      borderTopWidth: "1px",
-      borderTopColor: "#e06800",
-    },
-  },
-  headCells: {
-    style: {
-      color: "#ffffff",
-      fontSize: "13px",
-      fontWeight: "700",
-      textTransform: "uppercase",
-      paddingLeft: "14px",
-      paddingRight: "14px",
-      letterSpacing: "0.5px",
-      borderRight: "1px solid #e06800",
-      borderRadius: "0px",
-    },
-  },
-  cells: {
-    style: {
-      fontSize: "13px",
-      color: "#374151",
-      paddingLeft: "14px",
-      paddingRight: "14px",
-      borderRight: "1px solid #e5e7eb",
-    },
-  },
-  rows: {
-    style: {
-      minHeight: "54px",
-      borderBottom: "1px solid #e5e7eb",
-      borderRadius: "0px",
-      "&:hover": {
-        backgroundColor: "#f0f7ff",
-        cursor: "pointer",
-        transition: "all 0.2s ease",
-      },
-    },
-  },
-};
+interface WrappedQuotationsResponse {
+  data?: RawQuotationLookupItem[];
+}
 
-*/
+const customTableStyles = listingTableStyles;
 const actionButtonStyles = {
   base: "p-2 rounded-lg transition-all duration-200 flex items-center justify-center shadow-sm hover:shadow",
   view: "bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white",
@@ -277,7 +245,9 @@ const EnquiryMaster: React.FC = () => {
         getBdeUsers().catch(() => []),
         getDirectors().catch(() => []),
         getEmployees().catch(() => []),
-        apiClient.get(API_ENDPOINTS.Quotations).catch(() => ({ data: [] })),
+        apiClient
+          .get<RawQuotationLookupItem[] | WrappedQuotationsResponse>(API_ENDPOINTS.Quotations)
+          .catch(() => ({ data: [] as RawQuotationLookupItem[] })),
       ]);
 
       const enquiryList = Array.isArray(data) ? data : [];
@@ -286,7 +256,7 @@ const EnquiryMaster: React.FC = () => {
       // Build Customer / Company Name lookup & dropdown options dynamically
       const map: Record<number, string> = {};
       const custMap = new Map<number, string>();
-      (custList || []).forEach((c: any) => {
+      (custList || []).forEach((c: Customer) => {
         const cid = Number(c.customerId || c.companyId || 0);
         const cName = (c.companyName || c.customerName || "").trim();
         if (cid > 0 && cName) {
@@ -337,13 +307,13 @@ const EnquiryMaster: React.FC = () => {
         }
       };
 
-      (directorsRes || []).forEach((d: any) =>
+      (directorsRes || []).forEach((d: DirectorItem) =>
         addDirector(
-          Number(d.directorId || d.id || 0) || undefined,
-          d.directorName || d.DirectorName || d.name || d.Name
+          Number(d.directorId || 0) || undefined,
+          d.directorName
         )
       );
-      (managersRes || []).forEach((m: any) => addDirector(m.id, m.name));
+      (managersRes || []).forEach((m: MasterItem) => addDirector(m.id, m.name));
       (employeesRes || []).forEach((emp) => {
         if ((emp.designation || "").toLowerCase().includes("director")) {
           addDirector(emp.id, emp.fullName);
@@ -393,7 +363,7 @@ const EnquiryMaster: React.FC = () => {
       (employeesRes || []).forEach((emp) => {
         addSalesUser(emp.id, emp.fullName, emp.reportingTo, emp.reportingToName);
       });
-      (bdesRes || []).forEach((b: any) => addSalesUser(b.id, b.name));
+      (bdesRes || []).forEach((b: MasterItem) => addSalesUser(b.id, b.name));
       enquiryList.forEach((e) => {
         addSalesUser(e.bdeUserId, e.bdeUserName, e.salesManagerId, e.salesManagerName);
       });
@@ -402,13 +372,14 @@ const EnquiryMaster: React.FC = () => {
       );
 
       // Build Enquiry -> Quotation Status lookup (deduplicated by latest revision per QuotationNumber)
-      const rawQuotations = Array.isArray(quotationsRes?.data)
-        ? quotationsRes.data
-        : Array.isArray((quotationsRes?.data as any)?.data)
-          ? (quotationsRes.data as any).data
+      const qData = quotationsRes?.data;
+      const rawQuotations: RawQuotationLookupItem[] = Array.isArray(qData)
+        ? qData
+        : Array.isArray(qData?.data)
+          ? qData.data
           : [];
-      const latestQuotationMap = new Map<string, any>();
-      rawQuotations.forEach((q: any) => {
+      const latestQuotationMap = new Map<string, RawQuotationLookupItem>();
+      rawQuotations.forEach((q) => {
         if (q.isDeleted || q.IsDeleted) return;
         const qNum = String(q.quotationNumber ?? q.QuotationNumber ?? "").trim().toUpperCase();
         const qId = Number(q.quotationId ?? q.QuotationId ?? 0);
@@ -1124,34 +1095,36 @@ const EnquiryMaster: React.FC = () => {
                         <Clock className="w-3.5 h-3.5 text-gray-400" />
                         <span>Time Period</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={periodPreset}
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        onChange={(selected) => {
+                          const val = selected ? String(selected) : "";
                           setPeriodPreset(val);
                           if (val !== "custom") setCustomMonths("");
                           if (val !== "custom_days") setCustomDays("");
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Time</option>
-                        <option value="daily">Daily (Today)</option>
-                        <option value="weekly">Weekly (Last 7 Days)</option>
-                        <option value="monthly">Monthly (This Month)</option>
-                        <option value="yearly">Yearly (This Year)</option>
-                        <option value="2d">Last 2 Days</option>
-                        <option value="7d">Last 7 Days</option>
-                        <option value="15d">Last 15 Days</option>
-                        <option value="30d">Last 30 Days</option>
-                        <option value="2">Last 2 Months</option>
-                        <option value="3">Last 3 Months</option>
-                        <option value="6">Last 6 Months</option>
-                        <option value="12">Last 12 Months</option>
-                        <option value="15">Last 15 Months</option>
-                        <option value="custom_days">Custom Days...</option>
-                        <option value="custom">Custom Months...</option>
-                      </select>
+                        options={[
+                          { value: "daily", label: "Daily (Today)" },
+                          { value: "weekly", label: "Weekly (Last 7 Days)" },
+                          { value: "monthly", label: "Monthly (This Month)" },
+                          { value: "yearly", label: "Yearly (This Year)" },
+                          { value: "2d", label: "Last 2 Days" },
+                          { value: "7d", label: "Last 7 Days" },
+                          { value: "15d", label: "Last 15 Days" },
+                          { value: "30d", label: "Last 30 Days" },
+                          { value: "2", label: "Last 2 Months" },
+                          { value: "3", label: "Last 3 Months" },
+                          { value: "6", label: "Last 6 Months" },
+                          { value: "12", label: "Last 12 Months" },
+                          { value: "15", label: "Last 15 Months" },
+                          { value: "custom_days", label: "Custom Days..." },
+                          { value: "custom", label: "Custom Months..." },
+                        ]}
+                        placeholder="All Time"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                       {periodPreset === "custom_days" && (
                         <input
                           type="number"
@@ -1216,10 +1189,10 @@ const EnquiryMaster: React.FC = () => {
                         <UserCheck className="w-3.5 h-3.5 text-gray-400" />
                         <span>Director</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={selectedDirector}
-                        onChange={(e) => {
-                          const newDir = e.target.value;
+                        onChange={(selected) => {
+                          const newDir = selected ? String(selected) : "";
                           setSelectedDirector(newDir);
                           if (newDir && selectedSalesUser) {
                             const dirObj = directorOptions.find((d) => d.key === newDir);
@@ -1233,15 +1206,14 @@ const EnquiryMaster: React.FC = () => {
                           }
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Directors</option>
-                        {directorOptions.map((d) => (
-                          <option key={d.key} value={d.key}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={directorOptions.map((d) => ({
+                          value: d.key,
+                          label: d.name,
+                        }))}
+                        placeholder="All Directors"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                     </div>
 
                     {/* Sales User (Filtered by Director) */}
@@ -1250,21 +1222,20 @@ const EnquiryMaster: React.FC = () => {
                         <UserCheck className="w-3.5 h-3.5 text-gray-400" />
                         <span>Sales User</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={selectedSalesUser}
-                        onChange={(e) => {
-                          setSelectedSalesUser(e.target.value);
+                        onChange={(selected) => {
+                          setSelectedSalesUser(selected ? String(selected) : "");
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Sales Users</option>
-                        {filteredSalesUserOptions.map((u) => (
-                          <option key={u.key} value={u.key}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={filteredSalesUserOptions.map((u) => ({
+                          value: u.key,
+                          label: u.name,
+                        }))}
+                        placeholder="All Sales Users"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                     </div>
 
                     {/* Customer / Company Name */}
@@ -1273,21 +1244,20 @@ const EnquiryMaster: React.FC = () => {
                         <Building2 className="w-3.5 h-3.5 text-gray-400" />
                         <span>Customer / Company</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={selectedCustomerId}
-                        onChange={(e) => {
-                          setSelectedCustomerId(e.target.value);
+                        onChange={(selected) => {
+                          setSelectedCustomerId(selected ? String(selected) : "");
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Companies</option>
-                        {customerOptions.map((c) => (
-                          <option key={c.id} value={String(c.id)}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={customerOptions.map((c) => ({
+                          value: String(c.id),
+                          label: c.name,
+                        }))}
+                        placeholder="All Companies"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                     </div>
 
                     {/* Enquiry Status */}
@@ -1296,21 +1266,20 @@ const EnquiryMaster: React.FC = () => {
                         <Tag className="w-3.5 h-3.5 text-gray-400" />
                         <span>Enquiry Status</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={selectedEnquiryStatus}
-                        onChange={(e) => {
-                          setSelectedEnquiryStatus(e.target.value);
+                        onChange={(selected) => {
+                          setSelectedEnquiryStatus(selected ? String(selected) : "");
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Statuses</option>
-                        {statusOptions.map((st) => (
-                          <option key={`${st.id}-${st.name}`} value={st.name}>
-                            {st.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={statusOptions.map((st) => ({
+                          value: st.name,
+                          label: st.name,
+                        }))}
+                        placeholder="All Statuses"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                     </div>
 
                     {/* Quotation Status */}
@@ -1319,22 +1288,26 @@ const EnquiryMaster: React.FC = () => {
                         <FileText className="w-3.5 h-3.5 text-gray-400" />
                         <span>Quotation Status</span>
                       </label>
-                      <select
+                      <SearchableSelect
                         value={selectedQuotationStatus}
-                        onChange={(e) => {
-                          setSelectedQuotationStatus(e.target.value);
+                        onChange={(selected) => {
+                          setSelectedQuotationStatus(selected ? String(selected) : "");
                           setResetPaginationToggle((p) => !p);
                         }}
-                        className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      >
-                        <option value="">All Quotation Statuses</option>
-                        <option value="NOT_QUOTED">Pending Quotation (Not Quoted)</option>
-                        {quotationStatusOptions.map((qs) => (
-                          <option key={qs} value={qs}>
-                            {qs}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          {
+                            value: "NOT_QUOTED",
+                            label: "Pending Quotation (Not Quoted)",
+                          },
+                          ...quotationStatusOptions.map((qs) => ({
+                            value: qs,
+                            label: qs,
+                          })),
+                        ]}
+                        placeholder="All Quotation Statuses"
+                        minHeight="38px"
+                        className="text-sm text-slate-700"
+                      />
                     </div>
                   </div>
                 )}

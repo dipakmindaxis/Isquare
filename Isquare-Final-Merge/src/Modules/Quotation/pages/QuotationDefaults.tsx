@@ -7,6 +7,7 @@ import {
 } from "../services/quotationService";
 import type { QuotationDefault } from "../models/quotationModels";
 import type { PaymentTerm } from "../../RSM/Pages/Recruitment/PaymentTerm/Services/PaymentTermService";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 
 export const QuotationDefaults: React.FC = () => {
   const [defaults, setDefaults] = useState<QuotationDefault | null>(null);
@@ -186,18 +187,18 @@ export const QuotationDefaults: React.FC = () => {
                 <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                   Default Payment Term
                 </label>
-                <select
+                <SearchableSelect
                   value={paymentTermId || ""}
-                  onChange={(e) => setPaymentTermId(e.target.value ? parseInt(e.target.value, 10) : null)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs cursor-pointer"
-                >
-                  <option value="">Select Payment Term...</option>
-                  {paymentTerms.map((pt) => (
-                    <option key={pt.paymentTermId} value={pt.paymentTermId}>
-                      {pt.paymentTermName} ({pt.paymentTermCode})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) =>
+                    setPaymentTermId(val ? parseInt(String(val), 10) : null)
+                  }
+                  options={paymentTerms.map((pt) => ({
+                    value: pt.paymentTermId,
+                    label: `${pt.paymentTermName} (${pt.paymentTermCode})`,
+                  }))}
+                  placeholder="Select Payment Term..."
+                  className="text-sm text-gray-800"
+                />
               </div>
 
               <div>

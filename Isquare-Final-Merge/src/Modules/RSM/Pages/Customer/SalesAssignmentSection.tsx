@@ -57,6 +57,7 @@ export interface DynamicEmployee {
   role?: string;
   reportingTo?: number;
   reportingToName?: string;
+  isActive?: boolean;
 }
 
 export interface DynamicDirector {
@@ -71,6 +72,7 @@ export interface DynamicBdeUser {
   code: string;
   directorId?: number;
   directorName?: string;
+  isActive?: boolean;
 }
 
 export const ASSIGNMENT_ROLES: RoleType[] = [
@@ -230,7 +232,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
 
   const [selectedBdeId, setSelectedBdeId] = useState<number | "">(() => {
     if (values.bdeUserId) return Number(values.bdeUserId);
-    if (values.employeeId && values.role === "BDE User") return Number(values.employeeId);
+    if (values.employeeId && values.role === "Sales User") return Number(values.employeeId);
     return "";
   });
 
@@ -321,7 +323,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       employeeId: sp ? sp.id : bde ? bde.id : dir ? dir.id : "",
       employeeName: sp ? sp.name : bde ? bde.name : dir ? dir.name : "",
       employeeCode: sp ? sp.code || "" : bde ? bde.code || "" : dir ? dir.code || "" : "",
-      role: sp ? "Sales Person" : bde ? "BDE User" : dir ? "Director" : "",
+      role: sp ? "Sales Person" : bde ? "Sales User" : dir ? "Director" : "",
       reportingToId: sp && bde ? bde.id : bde && dir ? dir.id : "",
       reportingToName: sp && bde ? bde.name : bde && dir ? dir.name : "",
 
@@ -472,6 +474,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
             role: e.role || e.designation || e.levelName || "",
             reportingTo: Number(e.reportingTo || 0) || undefined,
             reportingToName: e.reportingToName || undefined,
+            isActive: (e as any).isActive !== false,
           }));
           setEmployees(loadedEmps);
         }
@@ -518,9 +521,13 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
               if (matchedEmp) {
                 rawName = matchedEmp.name;
               } else {
-                rawName = id ? `BDE User #${id}` : "BDE User";
+                rawName = id ? `Sales User #${id}` : "Sales User";
               }
             }
+
+            const matchedEmp = loadedEmps.find(
+              (e) => e.id === id || (code && e.code === code)
+            );
 
             return {
               id,
@@ -528,6 +535,9 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
               code,
               directorId,
               directorName,
+              isActive:
+                (b as any).isActive !== false &&
+                matchedEmp?.isActive !== false,
             };
           });
         }
@@ -608,12 +618,14 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
         });
         setAllSalesCoordinators(loadedScs);
 
-        // Derive active database hierarchy assignments directly from loaded records
+        // Derive database hierarchy assignments directly from loaded records
         const dbAssignments: AssignmentRecord[] = [];
         loadedScs.forEach((sc) => {
           if (sc.bdeUserId) {
             const bde = loadedBdes.find((b) => b.id === sc.bdeUserId);
             const dir = bde?.directorId ? loadedDirs.find((d) => d.id === bde.directorId) : null;
+            const scEmp = loadedEmps.find((e) => e.id === sc.salesCoordinatorId);
+            const isScActive = sc.isActive !== false && scEmp?.isActive !== false;
             dbAssignments.push({
               id: `sc-${sc.salesCoordinatorId}`,
               employeeId: sc.salesCoordinatorId,
@@ -621,8 +633,8 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
               employeeCode: sc.salesCoordinatorCode || "",
               role: "Sales Person",
               reportingToId: sc.bdeUserId,
-              reportingToName: bde?.name || `BDE #${sc.bdeUserId}`,
-              reportingToRole: "BDE User",
+              reportingToName: bde?.name || `Sales User #${sc.bdeUserId}`,
+              reportingToRole: "Sales User",
               directorId: dir?.id || bde?.directorId || null,
               directorName: dir?.name || null,
               directorCode: dir?.code || null,
@@ -631,19 +643,21 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
               salesCoordinatorId: sc.salesCoordinatorId,
               salesCoordinatorName: sc.salesCoordinatorName,
               assignedDate: new Date().toISOString().split("T")[0],
-              status: "Active",
+              status: isScActive ? "Active" : "Inactive",
             });
           }
         });
         loadedBdes.forEach((bde) => {
           if (bde.directorId) {
             const dir = loadedDirs.find((d) => d.id === bde.directorId);
+            const bdeEmp = loadedEmps.find((e) => e.id === bde.id);
+            const isBdeActive = bde.isActive !== false && bdeEmp?.isActive !== false;
             dbAssignments.push({
               id: `bde-${bde.id}`,
               employeeId: bde.id,
               employeeName: bde.name,
               employeeCode: bde.code || "",
-              role: "BDE User",
+              role: "Sales User",
               reportingToId: bde.directorId,
               reportingToName: dir?.name || `Director #${bde.directorId}`,
               reportingToRole: "Director",
@@ -655,13 +669,13 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
               salesCoordinatorId: null,
               salesCoordinatorName: null,
               assignedDate: new Date().toISOString().split("T")[0],
-              status: "Active",
+              status: isBdeActive ? "Active" : "Inactive",
             });
           }
         });
         setAssignments(dbAssignments);
         const initialDirId = Number(values.directorId || (values.role === "Director" ? values.employeeId : 0) || 0);
-        const initialBdeId = Number(values.bdeUserId || (values.role === "BDE User" ? values.employeeId : 0) || 0);
+        const initialBdeId = Number(values.bdeUserId || (values.role === "Sales User" ? values.employeeId : 0) || 0);
         if (initialDirId) {
           loadBdesForDirector(initialDirId, loadedBdes, loadedEmps);
         }
@@ -749,10 +763,13 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       filteredBdes.find((b) => b.id === selectedBdeId) ||
       bdeUsers.find((b) => b.id === selectedBdeId) ||
       employees.find((e) => e.id === selectedBdeId) ||
+      (selectedDirectorObj && Number(selectedDirectorObj.id) === Number(selectedBdeId)
+        ? selectedDirectorObj
+        : null) ||
       (values.bdeUserId && Number(values.bdeUserId) === selectedBdeId ? { id: selectedBdeId, name: values.bdeUserName || "", code: (values as any).bdeUserCode || (values as any).bdeCode || "" } : null) ||
       null
     );
-  }, [selectedBdeId, filteredBdes, bdeUsers, employees, values.bdeUserId, values.bdeUserName]);
+  }, [selectedBdeId, filteredBdes, bdeUsers, employees, selectedDirectorObj, values.bdeUserId, values.bdeUserName]);
 
   // Customer Owner dropdown options: Contains ONLY the selected Director and BDE User
   const customerOwnerOptions = useMemo(() => {
@@ -804,6 +821,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
     const sp = spId
       ? allSalesCoordinators.find((s) => s.salesCoordinatorId === spId) ||
       filteredSalesPersons.find((s) => s.salesCoordinatorId === spId) ||
+      salesPersonDisplayOptions.find((s) => s.salesCoordinatorId === spId) ||
       null
       : null;
 
@@ -902,10 +920,10 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
         (chosenPerson as any).code ||
         dir?.code ||
         "",
-      role: sp ? "Sales Person" : bde ? "BDE User" : "Director",
+      role: sp ? "Sales Person" : bde ? "Sales User" : "Director",
       reportingToId: sp && bde ? bde.id : bde && dir ? dir.id : null,
       reportingToName: sp && bde ? bde.name : bde && dir ? dir.name : null,
-      reportingToRole: sp ? "BDE User" : bde ? "Director" : null,
+      reportingToRole: sp ? "Sales User" : bde ? "Director" : null,
       directorId: selectedDirectorId ? Number(selectedDirectorId) : null,
       directorName: dir ? dir.name : null,
       directorCode: dir ? dir.code || null : null,
@@ -914,7 +932,20 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       salesCoordinatorId: selectedSalesPersonId ? Number(selectedSalesPersonId) : null,
       salesCoordinatorName: sp ? (sp as any).salesCoordinatorName || (sp as any).name : null,
       assignedDate: new Date().toISOString().split("T")[0],
-      status: "Active",
+      status:
+        (sp as any)?.isActive === false ||
+        (bde as any)?.isActive === false ||
+        employees.find(
+          (e) =>
+            e.id ===
+            Number(
+              (chosenPerson as any).salesCoordinatorId ||
+                (chosenPerson as any).id ||
+                selectedDirectorId
+            )
+        )?.isActive === false
+          ? "Inactive"
+          : "Active",
     };
 
     setAssignments((prev) => {
@@ -976,7 +1007,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
     const asg = assignments.find((a) => a.id === assignmentId);
     if (asg) {
       try {
-        if (asg.id.startsWith("bde-") || asg.role === "BDE User") {
+        if (asg.id.startsWith("bde-") || asg.role === "Sales User") {
           await apiClient.put(`${API_ENDPOINTS.BdeUsers}/${asg.employeeId}`, {
             directorEmployeeId: null,
             value: asg.employeeName,
@@ -1008,7 +1039,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
   // Standalone mode: Edit Assignment in Form
   const handleSelectAssignment = (asg: AssignmentRecord) => {
     const dirId = asg.directorId || (asg.role === "Director" ? asg.employeeId : "");
-    const bdeId = asg.bdeUserId || (asg.role === "BDE User" ? asg.employeeId : "");
+    const bdeId = asg.bdeUserId || (asg.role === "Sales User" ? asg.employeeId : "");
     const spId = asg.salesCoordinatorId || (asg.role === "Sales Person" ? asg.employeeId : "");
 
     setSelectedDirectorId(dirId);
@@ -1044,27 +1075,49 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
   };
 
   // Options for BDE dropdown:
-  // Strictly filter by selected Director in customer form mode
+  // Strictly filter by selected Director in customer form mode, and also include the selected Director
   const bdeDisplayOptions = useMemo(() => {
+    const withSelectedDirector = (list: typeof bdeUsers) => {
+      if (!selectedDirectorObj) return list;
+      const alreadyExists = list.some(
+        (b) => Number(b.id) === Number(selectedDirectorObj.id)
+      );
+      if (alreadyExists) return list;
+      return [
+        {
+          id: selectedDirectorObj.id,
+          name: selectedDirectorObj.name,
+          code: selectedDirectorObj.code,
+          directorId: selectedDirectorObj.id,
+          directorName: selectedDirectorObj.name,
+        },
+        ...list,
+      ];
+    };
+
     if (standalone) {
       if (selectedDirectorId) {
-        if (filteredBdes.length > 0) return filteredBdes;
+        if (filteredBdes.length > 0) return withSelectedDirector(filteredBdes);
         const matched = bdeUsers.filter((b) => b.directorId === Number(selectedDirectorId));
-        if (matched.length > 0) return matched;
+        if (matched.length > 0) return withSelectedDirector(matched);
+        return withSelectedDirector([]);
       }
       return bdeUsers.length > 0 ? bdeUsers : filteredBdes;
     }
 
-    // In Customer Form: strict cascade (only show BDEs belonging to selected Director)
+    // In Customer Form: strict cascade (only show BDEs belonging to selected Director + the selected Director)
     if (!selectedDirectorId) return [];
-    if (filteredBdes.length > 0) return filteredBdes;
-    return bdeUsers.filter((b) => b.directorId === Number(selectedDirectorId));
-  }, [standalone, selectedDirectorId, filteredBdes, bdeUsers]);
+    const baseList =
+      filteredBdes.length > 0
+        ? filteredBdes
+        : bdeUsers.filter((b) => b.directorId === Number(selectedDirectorId));
+    return withSelectedDirector(baseList);
+  }, [standalone, selectedDirectorId, selectedDirectorObj, filteredBdes, bdeUsers]);
 
   // Options for Sales Co-ordinator dropdown:
-  // Independent of Director and Sales User — always displays all active Sales Co-ordinators
+  // Independent of Sales User — displays all active Sales Co-ordinators + the selected Director (without duplicates)
   const salesPersonDisplayOptions = useMemo(() => {
-    return allSalesCoordinators
+    const baseList = allSalesCoordinators
       .filter((s) => s.isActive !== false)
       .map((s) => ({
         salesCoordinatorId: s.salesCoordinatorId,
@@ -1073,7 +1126,27 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
         bdeUserId: s.bdeUserId || 0,
         isActive: s.isActive !== false,
       }));
-  }, [allSalesCoordinators]);
+
+    if (selectedDirectorObj) {
+      const alreadyExists = baseList.some(
+        (s) => Number(s.salesCoordinatorId) === Number(selectedDirectorObj.id)
+      );
+      if (!alreadyExists) {
+        return [
+          {
+            salesCoordinatorId: selectedDirectorObj.id,
+            salesCoordinatorName: selectedDirectorObj.name,
+            salesCoordinatorCode: selectedDirectorObj.code || "",
+            bdeUserId: 0,
+            isActive: true,
+          },
+          ...baseList,
+        ];
+      }
+    }
+
+    return baseList;
+  }, [allSalesCoordinators, selectedDirectorObj]);
 
   const getSalesPersonOptionLabel = (sp: {
     salesCoordinatorId: number;
@@ -1136,6 +1209,9 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       ) ||
       filteredSalesPersons.find(
         (s) => s.salesCoordinatorId === Number(selectedSalesPersonId)
+      ) ||
+      salesPersonDisplayOptions.find(
+        (s) => s.salesCoordinatorId === Number(selectedSalesPersonId)
       );
     if (matched) {
       return {
@@ -1174,7 +1250,23 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       null
       : null;
 
-    syncCascadingToParent(dir, null, getPreservedSalesCoordinator(), null);
+    // If the previously selected Sales Coordinator was only the previous Director (not in master coordinator list), reset it
+    const existingMasterSc = selectedSalesPersonId
+      ? allSalesCoordinators.find(
+          (s) => s.salesCoordinatorId === Number(selectedSalesPersonId)
+        )
+      : null;
+    const nextPreservedSc =
+      dir && existingMasterSc
+        ? getPreservedSalesCoordinator()
+        : dir && selectedSalesPersonId && Number(selectedSalesPersonId) === Number(dir.id)
+          ? { id: dir.id, name: dir.name, code: dir.code }
+          : null;
+    if (!nextPreservedSc && selectedSalesPersonId) {
+      setSelectedSalesPersonId("");
+    }
+
+    syncCascadingToParent(dir, null, nextPreservedSc, null);
 
     if (dirId) {
       loadBdesForDirector(dirId, bdeUsers, employees);
@@ -1199,6 +1291,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
       ? filteredBdes.find((b) => b.id === bdeId) ||
       bdeUsers.find((b) => b.id === bdeId) ||
       employees.find((e) => e.id === bdeId) ||
+      (dir && Number(dir.id) === Number(bdeId) ? dir : null) ||
       null
       : null;
 
@@ -1228,6 +1321,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
     const sp = selectedSalesPersonId
       ? filteredSalesPersons.find((s) => s.salesCoordinatorId === selectedSalesPersonId) ||
       allSalesCoordinators.find((s) => s.salesCoordinatorId === selectedSalesPersonId) ||
+      salesPersonDisplayOptions.find((s) => s.salesCoordinatorId === selectedSalesPersonId) ||
       null
       : null;
 
@@ -1497,7 +1591,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
                     <AlertCircle size={12} /> {validationErrors.bdeUserId}
                   </p>
                 )}
-                {!standalone && selectedDirectorId && !isLoadingBdes && filteredBdes.length === 0 && (
+                {!standalone && selectedDirectorId && !isLoadingBdes && bdeSelectOptions.length === 0 && (
                   <p className="text-xs text-amber-600 mt-1 font-medium">
                     No Sales Users assigned under this Director.
                   </p>
@@ -1647,7 +1741,7 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
                     <tr className="bg-gray-100/75 border-b border-gray-200 text-gray-600 font-semibold uppercase tracking-wider text-[13px]">
                       <th className="py-3 px-4">Sr. No.</th>
                       <th className="py-3 px-4">Director Name</th>
-                      <th className="py-3 px-4">BDE User</th>
+                      <th className="py-3 px-4">Sales User</th>
                       <th className="py-3 px-4">Sales Person</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4 text-center">Actions</th>
@@ -1683,13 +1777,19 @@ const SalesAssignmentSection: React.FC<SalesAssignmentSectionProps> = ({
                             )}
                           </td>
                           <td className="py-3 px-4">
-                            <p className="font-semibold text-gray-800">{asg.bdeUserName || (asg.role === "BDE User" ? asg.employeeName : asg.reportingToRole === "BDE User" ? asg.reportingToName : "-") || "-"}</p>
+                            <p className="font-semibold text-gray-800">{asg.bdeUserName || (asg.role === "Sales User" ? asg.employeeName : asg.reportingToRole === "Sales User" ? asg.reportingToName : "-") || "-"}</p>
                           </td>
                           <td className="py-3 px-4">
                             <p className="font-semibold text-gray-800">{asg.salesCoordinatorName || (asg.role === "Sales Person" ? asg.employeeName : "-") || "-"}</p>
                           </td>
                           <td className="py-3 px-4">
-                            <span className="text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-[11px]">
+                            <span
+                              className={`font-semibold border px-2 py-0.5 rounded text-[11px] ${
+                                asg.status === "Inactive"
+                                  ? "text-red-700 bg-red-50 border-red-200"
+                                  : "text-emerald-700 bg-emerald-50 border-emerald-200"
+                              }`}
+                            >
                               {asg.status}
                             </span>
                           </td>

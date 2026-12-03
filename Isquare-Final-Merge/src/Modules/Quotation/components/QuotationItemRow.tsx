@@ -4,6 +4,7 @@ import { Trash2, Camera } from "lucide-react";
 import { toast } from "sonner";
 import type { QuotationItem, Product } from "../models/quotationModels";
 import QuotationAccessoryRow from "./QuotationAccessoryRow";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import {
   calculateItemTotals,
   calculateProfitPercentage,
@@ -887,7 +888,7 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
 
   const productOptions = useMemo<ProductOption[]>(() => {
     const options: ProductOption[] = [
-      { value: "__custom__", label: "+ Enter Custom Item", isCustom: true },
+      { value: "__custom__", label: "+ Enter New Product", isCustom: true },
     ];
 
     const activeList = availableProducts.filter((p: any) => !p.isDeleted && p.isActive !== false);
@@ -934,7 +935,7 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
         label:
           item.itemName && item.itemName.trim() !== ""
             ? `Custom: ${item.itemName}`
-            : "+ Enter Custom Item",
+            : "+ Enter New Product",
         isCustom: true,
       };
     }
@@ -1270,10 +1271,10 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
         {/* 6. UOM */}
         <td className="p-3 align-top text-center w-28 min-w-[90px] border-r border-gray-100">
           {isProductSelected ? (
-            <select
+            <SearchableSelect
               value={item.unitName || displayUom}
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(selected) => {
+                const val = selected ? String(selected) : displayUom;
                 const match = uomList.find(
                   (u) =>
                     u.name.toLowerCase() === val.toLowerCase() ||
@@ -1285,15 +1286,12 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
                   unitOfMeasurementId: match?.id ?? item.unitOfMeasurementId ?? 1,
                 });
               }}
-              disabled={disabled}
-              className="w-full text-xs font-semibold h-9 py-1.5 px-2 bg-white border border-gray-200 rounded-lg text-center text-gray-800 focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs cursor-pointer"
-            >
-              {uomList.map((u) => (
-                <option key={`${u.id}-${u.name}`} value={u.name}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
+              options={uomList.map((u) => ({ value: u.name, label: u.name }))}
+              isDisabled={disabled}
+              isClearable={false}
+              minHeight="36px"
+              className="text-xs font-semibold text-gray-800"
+            />
           ) : (
             <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}

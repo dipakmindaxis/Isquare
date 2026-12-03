@@ -3,16 +3,16 @@
  * Dynamic API-Driven reporting hierarchy
  * - System Admin: No Reporting To required (hidden/disabled)
  * - Director: No Reporting To required (hidden/disabled)
- * - BDE User: Reporting To strictly restricted to Director employees
- * - Sales Person: Reporting To strictly restricted to BDE User employees
+ * - Sales User: Reporting To strictly restricted to Director employees
+ * - Sales Person: Reporting To strictly restricted to Sales User employees
  */
 
-export type RoleType = "System Admin" | "Director" | "BDE User" | "Sales Person";
+export type RoleType = "System Admin" | "Director" | "Sales User" | "Sales Person";
 
 export const AVAILABLE_ROLES: RoleType[] = [
   "System Admin",
   "Director",
-  "BDE User",
+  "Sales User",
   "Sales Person",
 ];
 
@@ -96,7 +96,7 @@ export const getEligibleReportingEmployees = (
     return [];
   }
 
-  if (role === "BDE User") {
+  if (role === "Sales User") {
     // Only employees whose role is Director
     return employees.filter(
       (emp) => emp.role === "Director" && emp.id !== currentEmployeeId
@@ -104,9 +104,9 @@ export const getEligibleReportingEmployees = (
   }
 
   if (role === "Sales Person") {
-    // Only employees whose role is BDE User
+    // Only employees whose role is Sales User
     return employees.filter(
-      (emp) => emp.role === "BDE User" && emp.id !== currentEmployeeId
+      (emp) => emp.role === "Sales User" && emp.id !== currentEmployeeId
     );
   }
 
@@ -143,22 +143,22 @@ export const validateRoleAssignment = (
 
   if (!role) {
     errors.role = "Please select a role for the employee.";
-  } else if (role === "BDE User") {
+  } else if (role === "Sales User") {
     if (!reportingToId) {
-      errors.reportingToId = "Reporting To is required for BDE User (Must report to a Director).";
+      errors.reportingToId = "Reporting To is required for Sales User (Must report to a Director).";
     } else {
       const reportingEmp = employees.find((e) => e.id === Number(reportingToId));
       if (!reportingEmp || reportingEmp.role !== "Director") {
-        errors.reportingToId = "Invalid assignment: BDE User can ONLY report to an employee with Director role.";
+        errors.reportingToId = "Invalid assignment: Sales User can ONLY report to an employee with Director role.";
       }
     }
   } else if (role === "Sales Person") {
     if (!reportingToId) {
-      errors.reportingToId = "Reporting To is required for Sales Person (Must report to a BDE User).";
+      errors.reportingToId = "Reporting To is required for Sales Person (Must report to a Sales User).";
     } else {
       const reportingEmp = employees.find((e) => e.id === Number(reportingToId));
-      if (!reportingEmp || reportingEmp.role !== "BDE User") {
-        errors.reportingToId = "Invalid assignment: Sales Person can ONLY report to an employee with BDE User role.";
+      if (!reportingEmp || reportingEmp.role !== "Sales User") {
+        errors.reportingToId = "Invalid assignment: Sales Person can ONLY report to an employee with Sales User role.";
       }
     }
   }

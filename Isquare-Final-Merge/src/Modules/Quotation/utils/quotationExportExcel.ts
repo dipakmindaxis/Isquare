@@ -14,6 +14,16 @@ import {
   findProductFromMaster,
   getItemImageSource,
 } from "./quotationExportPdf";
+import {
+  fetchEmployeeHierarchy,
+  fetchEnquiryByIdSafe,
+  resolveSalesCoordinatorDisplay,
+} from "./salesCoordinatorHelper";
+import {
+  fetchQuotationDefaultSafe,
+  fetchCompanyProfileSafe,
+  resolveCompanyHeaderInfo,
+} from "./companyHeaderHelper";
 
 type CustomerDetails = Customer & {
   contactPerson?: string | null;
@@ -176,23 +186,29 @@ export async function exportQuotationToCustomerExcel(
   worksheet.mergeCells(`B2:${lastColLetter}2`);
   const headerCell = worksheet.getCell("B2");
 
+  const [quotationDefault, liveCompanyProfile] = await Promise.all([
+    fetchQuotationDefaultSafe(),
+    companyProfile ? Promise.resolve(companyProfile) : fetchCompanyProfileSafe(),
+  ]);
+  const headerInfo = resolveCompanyHeaderInfo(quotationDefault, liveCompanyProfile);
+
   headerCell.value = {
     richText: [
       {
         font: { name: "Arial", size: 13, bold: true, color: { argb: "FF002B55" } },
-        text: "Isquare Safety Equipments Private Limited\n",
+        text: `${headerInfo.companyName}\n`,
       },
       {
         font: { name: "Arial", size: 9, bold: true, color: { argb: "FF102A50" } },
-        text: "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India\n",
+        text: `${headerInfo.companyAddress}\n`,
       },
       {
         font: { name: "Arial", size: 8.5, color: { argb: "FF4A5568" } },
-        text: "Contact: +91 98201 44521  |  Email: sales@isquare.com\n",
+        text: `Contact: ${headerInfo.companyPhone}  |  Email: ${headerInfo.companyEmail}\n`,
       },
       {
         font: { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } },
-        text: "GSTIN: 27AAFC11067HIZM  |  PAN: SPDE2343Rjj",
+        text: `GSTIN: ${headerInfo.companyGstin}`,
       },
     ],
   };
@@ -203,7 +219,7 @@ export async function exportQuotationToCustomerExcel(
   };
   headerCell.border = {
     top: { style: "medium", color: { argb: "FF002B55" } },
-    bottom: { style: "medium", color: { argb: "FFFF7900" } }, // Vibrant orange bottom border
+    bottom: { style: "medium", color: { argb: "FFCBD5E1" } }, // Clean gray bottom border
     left: { style: "thin", color: { argb: "FFD6E0EC" } },
     right: { style: "thin", color: { argb: "FFD6E0EC" } },
   };
@@ -447,19 +463,19 @@ export async function exportQuotationToCustomerExcel(
     cell.fill = {
       type: "pattern",
       pattern: "solid",
-      fgColor: { argb: "FFFF7900" }, // Vibrant Orange
+      fgColor: { argb: "FFF1F5F9" }, // Clean Light Gray
     };
-    cell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FFFFFFFF" } };
+    cell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF0F172A" } };
     cell.alignment = {
       vertical: "middle",
       horizontal: h.key === "desc" ? "left" : (h.key === "rate" || h.key === "total") ? "right" : "center",
       wrapText: true,
     };
     cell.border = {
-      top: { style: "thin", color: { argb: "FFE06800" } },
-      bottom: { style: "thin", color: { argb: "FFE06800" } },
-      left: { style: "thin", color: { argb: "FFE06800" } },
-      right: { style: "thin", color: { argb: "FFE06800" } },
+      top: { style: "thin", color: { argb: "FFCBD5E1" } },
+      bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+      left: { style: "thin", color: { argb: "FFCBD5E1" } },
+      right: { style: "thin", color: { argb: "FFCBD5E1" } },
     };
   });
 
@@ -745,7 +761,7 @@ export async function exportQuotationToCustomerExcel(
   const subTotalAmountCell = worksheet.getCell(`${lastColLetter}${currentRowIdx}`);
   subTotalAmountCell.value = calculatedSubTotal;
   subTotalAmountCell.numFmt = '"₹"#,##0.00';
-  subTotalAmountCell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFF7900" } };
+  subTotalAmountCell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FF0F172A" } };
   subTotalAmountCell.alignment = { vertical: "middle", horizontal: "right" };
   subTotalAmountCell.fill = {
     type: "pattern",
@@ -766,8 +782,8 @@ export async function exportQuotationToCustomerExcel(
   worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);
   const wordsCell = worksheet.getCell(`B${currentRowIdx}`);
   const amountWords = convertNumberToIndianWords(calculatedSubTotal);
-  wordsCell.value = `Amount in Words: ${amountWords}`;
-  wordsCell.font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF002B55" } };
+  wordsCell.value = amountWords;
+  wordsCell.font = { name: "Arial", size: 8.5, bold: false, italic: true, color: { argb: "FF334155" } };
   wordsCell.alignment = { vertical: "middle", horizontal: "right", indent: 1 };
   wordsCell.fill = {
     type: "pattern",
@@ -859,37 +875,17 @@ export async function exportQuotationToCustomerExcel(
   currentRowIdx += 2;
 
   // 13. Centered Contact Note
-  const salesCoordinatorName =
-    quotation.salesCoordinatorName ||
-    (quotation as any)?.salesManagerName ||
-    (quotation as any)?.bdeUserName ||
-    "";
-  const salesCoordinatorPhone =
-    quotation.salesCoordinatorPhone ||
-    (quotation as any)?.salesManagerMobile ||
-    (quotation as any)?.bdeUserMobile ||
-    "";
-  const quotationOwnerName =
-    quotation.quotationOwnerName ||
-    (companyProfile as any)?.contactPerson ||
-    "Mr. Irfan Attar";
-  const quotationOwnerPhone =
-    quotation.quotationOwnerPhone ||
-    companyProfile?.phone ||
-    "+91 9028815632";
-
-  const salesCoordinatorText = (() => {
-    const scPart = salesCoordinatorName
-      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
-      : "";
-    const ownerPart = quotationOwnerName
-      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
-      : "";
-    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
-    if (scPart) return scPart;
-    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
-    return "Mr. Irfan Attar (+91 9028815632)";
-  })();
+  const [employees, linkedEnquiry] = await Promise.all([
+    fetchEmployeeHierarchy(),
+    fetchEnquiryByIdSafe(quotation.enquiryId),
+  ]);
+  const salesCoordinatorText = resolveSalesCoordinatorDisplay(
+    quotation,
+    customer,
+    employees,
+    companyProfile,
+    linkedEnquiry
+  );
 
   worksheet.getRow(currentRowIdx).height = 3.5;
   worksheet.mergeCells(`B${currentRowIdx}:${lastColLetter}${currentRowIdx}`);

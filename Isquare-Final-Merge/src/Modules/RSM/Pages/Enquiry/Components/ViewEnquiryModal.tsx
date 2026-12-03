@@ -187,12 +187,12 @@ const ViewEnquiryModal: React.FC<ViewEnquiryModalProps> = ({ isOpen, enquiryId, 
                     label="Priority"
                     value={
                       (enquiry.enquiryPriorityName && enquiry.enquiryPriorityName.trim() !== "" ? enquiry.enquiryPriorityName : "") ||
-                      (enquiry as any)?.priorityName ||
-                      (enquiry as any)?.priority ||
-                      priorities.find((p) => Number(p.id) === Number(enquiry.enquiryPriorityId || (enquiry as any)?.priorityId))?.name
+                      enquiry.priorityName ||
+                      enquiry.priority ||
+                      priorities.find((p) => Number(p.id) === Number(enquiry.enquiryPriorityId || enquiry.priorityId))?.name
                     }
                   />
-                  <DetailItem label="Assigned Director" value={(enquiry as any)?.directorName || enquiry.salesManagerName} />
+                  <DetailItem label="Assigned Director" value={enquiry.directorName || enquiry.salesManagerName} />
                   <DetailItem label="Assigned Sales Executive" value={enquiry.bdeUserName} />
                   <DetailItem label="Department" value={enquiry.departmentMasterName} />
                 </div>
