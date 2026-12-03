@@ -14,6 +14,7 @@ import {
   ActivityStatusBadge,
 } from "./ActivityTypeBadge";
 import { actionButtonStyles } from "../../../../../Components/Common/buttonStyles";
+import { SearchableSelect } from "../../../../../Components/Common/SearchableSelect";
 
 interface SalesActivityTableProps {
   activities: SalesActivity[];
@@ -302,16 +303,21 @@ export const SalesActivityTable: React.FC<SalesActivityTableProps> = ({
       <div className="flex flex-col sm:flex-row items-center justify-end gap-4 pt-4 border-t border-[#d9dde5] text-xs text-slate-600 bg-white">
         <div className="flex items-center gap-2">
           <span>Rows per page:</span>
-          <select
-            value={itemsPerPage}
-            onChange={(e) => onItemsPerPageChange(Number(e.target.value))}
-            className="border border-slate-200 rounded px-2 py-1 text-xs bg-white text-slate-700 focus:outline-none focus:border-[#153E63]"
-          >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-            <option value={100}>100</option>
-          </select>
+          <div className="w-24">
+            <SearchableSelect
+              value={itemsPerPage}
+              onChange={(val) => onItemsPerPageChange(Number(val || 10))}
+              options={[
+                { value: 10, label: "10" },
+                { value: 25, label: "25" },
+                { value: 50, label: "50" },
+                { value: 100, label: "100" },
+              ]}
+              isClearable={false}
+              minHeight="32px"
+              className="text-xs text-slate-700"
+            />
+          </div>
         </div>
 
         <span>

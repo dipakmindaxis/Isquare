@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   RotateCcw,
   Calendar,
@@ -50,6 +50,33 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
   const [tableName, setTableName] = useState(filters.tableName || "");
   const [dateError, setDateError] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const isFirstRender = useRef(true);
+
+  // Live search as user types (debounced, without requiring Enter)
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    const trimmed = search.trim() || undefined;
+    if (trimmed === (filters.search || undefined)) return;
+
+    const timer = setTimeout(() => {
+      if (!validateDates(fromDate, toDate)) return;
+      onApplyFilters({
+        search: trimmed,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        action: action && action !== "ALL" ? action : undefined,
+        userId: userId.trim() ? Number(userId.trim()) : undefined,
+        recordId: recordId.trim() ? Number(recordId.trim()) : undefined,
+        tableName: tableName.trim() || undefined,
+        page: 1,
+      });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const validateDates = (from: string, to: string): boolean => {
     if (from && to) {
@@ -145,7 +172,19 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch("")}
+                onClick={() => {
+                  setSearch("");
+                  onApplyFilters({
+                    search: undefined,
+                    fromDate: fromDate || undefined,
+                    toDate: toDate || undefined,
+                    action: action && action !== "ALL" ? action : undefined,
+                    userId: userId.trim() ? Number(userId.trim()) : undefined,
+                    recordId: recordId.trim() ? Number(recordId.trim()) : undefined,
+                    tableName: tableName.trim() || undefined,
+                    page: 1,
+                  });
+                }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition"
               >
                 <X className="w-3.5 h-3.5" />

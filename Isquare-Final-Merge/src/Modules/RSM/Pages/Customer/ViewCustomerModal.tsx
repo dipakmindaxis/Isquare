@@ -570,7 +570,7 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+                  <div className={`grid grid-cols-1 ${addresses.length > 1 ? "lg:grid-cols-2" : ""} gap-3 sm:gap-4`}>
                     {addresses.map((addr, idx) => (
                       <div
                         key={addr.addressId || idx}
@@ -579,7 +579,7 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
                           : "border-gray-200 bg-white"
                           }`}
                       >
-                        <div className="flex justify-between items-start mb-2 gap-2 flex-wrap">
+                        <div className="flex justify-between items-center mb-2 gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-xs text-[#FF7900] bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">
                               {addr.locationName || addr.addressType || "Address"}
@@ -613,7 +613,7 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
                               type="button"
                               onClick={() => handleValidateAddress(addr.addressId!)}
                               disabled={validatingAddrId === addr.addressId}
-                              className="text-[11px] font-medium text-[#154068] bg-[#154068]/10 hover:bg-[#154068]/20 px-2.5 py-1 rounded transition-colors flex items-center gap-1 disabled:opacity-50"
+                              className="shrink-0 text-[11px] font-medium text-[#154068] bg-[#154068]/10 hover:bg-[#154068]/20 px-2.5 py-1 rounded transition-colors flex items-center gap-1 disabled:opacity-50"
                             >
                               {validatingAddrId === addr.addressId ? (
                                 <Loader2 size={12} className="animate-spin" />
@@ -625,24 +625,12 @@ const ViewCustomerModal: React.FC<ViewCustomerModalProps> = ({
                           )}
                         </div>
 
-                        <p className="text-sm font-medium text-gray-800 leading-relaxed mb-3">
-                          {addr.address}
-                        </p>
-
-                        <div className="grid grid-cols-2 gap-2 text-xs border-t border-gray-100 pt-2 text-gray-600">
-                          <div>
-                            <span className="text-gray-400">City / State: </span>
-                            <span className="font-medium text-gray-700">
-                              {addr.cityName || addr.cityId || "-"}, {addr.stateName || addr.stateId || "-"}
-                            </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 mt-3">
+                          <div className="sm:col-span-3">
+                            <DetailItem label="Address" value={addr.address} />
                           </div>
                           <div>
-                            <span className="text-gray-400">Pincode: </span>
-                            <span className="font-medium text-gray-700">{addr.pincode || "-"}</span>
-                          </div>
-                          <div className="col-span-2">
-                            <span className="text-gray-400">Country: </span>
-                            <span className="font-medium text-gray-700">{addr.countryName || addr.countryId || "-"}</span>
+                            <DetailItem label="Pincode" value={addr.pincode} />
                           </div>
                         </div>
 

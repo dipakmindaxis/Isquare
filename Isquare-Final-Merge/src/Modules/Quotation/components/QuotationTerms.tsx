@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import type { PaymentTerm } from "../../RSM/Pages/Recruitment/PaymentTerm/Services/PaymentTermService";
-import { FileText, MessageSquareQuote } from "lucide-react";
+import { FileText, MessageSquareQuote, Plus, X } from "lucide-react";
 
 export interface GeneralTermItem {
   key: string;
@@ -17,8 +17,11 @@ export const FIXED_GENERAL_TERMS: GeneralTermItem[] = [
   { key: "taxes", label: "Taxes", defaultValue: "Extra at Actual" },
 ];
 
-export function parseGeneralTerms(rawText?: string | null): Record<string, string> {
-  const result: Record<string, string> = {
+export function parseAllGeneralTerms(rawText?: string | null): {
+  fixed: Record<string, string>;
+  custom: string[];
+} {
+  const fixed: Record<string, string> = {
     deliverySchedule: "1–2 Weeks",
     paymentTerms: "100% Against Proforma Invoice",
     freight: "Extra at Actual",
@@ -26,37 +29,53 @@ export function parseGeneralTerms(rawText?: string | null): Record<string, strin
     offerValidity: "30 Days",
     taxes: "Extra at Actual",
   };
+  const custom: string[] = [];
 
-  if (!rawText || !rawText.trim()) return result;
+  if (!rawText || !rawText.trim()) return { fixed, custom };
 
   const lines = rawText.split(/\r?\n/);
   for (const line of lines) {
     const clean = line.replace(/^\d+[\.\)]\s*/, "").trim();
+    if (!clean) continue;
     const colonIdx = clean.indexOf(":");
     if (colonIdx > 0) {
       const label = clean.substring(0, colonIdx).trim().toLowerCase();
       const value = clean.substring(colonIdx + 1).trim();
-      if (label.includes("delivery")) result.deliverySchedule = value;
-      else if (label.includes("payment")) result.paymentTerms = value;
-      else if (label.includes("freight")) result.freight = value;
-      else if (label.includes("insurance")) result.transitInsurance = value;
-      else if (label.includes("validity")) result.offerValidity = value;
-      else if (label.includes("tax")) result.taxes = value;
+      if (label.includes("delivery")) { fixed.deliverySchedule = value; continue; }
+      if (label.includes("payment")) { fixed.paymentTerms = value; continue; }
+      if (label.includes("freight")) { fixed.freight = value; continue; }
+      if (label.includes("insurance")) { fixed.transitInsurance = value; continue; }
+      if (label.includes("validity")) { fixed.offerValidity = value; continue; }
+      if (label.includes("tax")) { fixed.taxes = value; continue; }
     }
+    custom.push(clean);
   }
 
-  return result;
+  return { fixed, custom };
 }
 
-export function formatGeneralTerms(terms: Record<string, string>): string {
-  return [
-    `1. Delivery Schedule: ${terms.deliverySchedule || "1–2 Weeks"}`,
-    `2. Payment Terms: ${terms.paymentTerms || "100% Against Proforma Invoice"}`,
-    `3. Freight: ${terms.freight || "Extra at Actual"}`,
-    `4. Transit Insurance: ${terms.transitInsurance || "In Your Scope"}`,
-    `5. Offer Validity: ${terms.offerValidity || "30 Days"}`,
-    `6. Taxes: ${terms.taxes || "Extra at Actual"}`,
-  ].join("\n");
+export function parseGeneralTerms(rawText?: string | null): Record<string, string> {
+  return parseAllGeneralTerms(rawText).fixed;
+}
+
+export function formatGeneralTerms(
+  terms: Record<string, string>,
+  customTerms: string[] = []
+): string {
+  const fixedLines = [
+    `1. Delivery Schedule: ${terms.deliverySchedule ?? "1–2 Weeks"}`,
+    `2. Payment Terms: ${terms.paymentTerms ?? "100% Against Proforma Invoice"}`,
+    `3. Freight: ${terms.freight ?? "Extra at Actual"}`,
+    `4. Transit Insurance: ${terms.transitInsurance ?? "In Your Scope"}`,
+    `5. Offer Validity: ${terms.offerValidity ?? "30 Days"}`,
+    `6. Taxes: ${terms.taxes ?? "Extra at Actual"}`,
+  ];
+  const extraLines = customTerms
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t, idx) => `${fixedLines.length + idx + 1}. ${t}`);
+
+  return [...fixedLines, ...extraLines].join("\n");
 }
 
 interface QuotationTermsProps {
@@ -96,23 +115,55 @@ export const QuotationTerms: React.FC<QuotationTermsProps> = ({
   onChange,
   disabled = false,
 }) => {
-  const [termsState, setTermsState] = useState<Record<string, string>>(() =>
-    parseGeneralTerms(termsAndConditions)
-  );
+  const initialParsed = parseAllGeneralTerms(termsAndConditions);
+  const [termsState, setTermsState] = useState<Record<string, string>>(initialParsed.fixed);
+  const [customTerms, setCustomTerms] = useState<string[]>(initialParsed.custom);
+  const lastEmittedRef = useRef<string | null>(null);
+  const customInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    setTermsState(parseGeneralTerms(termsAndConditions));
+    if (termsAndConditions === lastEmittedRef.current) return;
+    const parsed = parseAllGeneralTerms(termsAndConditions);
+    setTermsState(parsed.fixed);
+    setCustomTerms(parsed.custom);
   }, [termsAndConditions]);
+
+  const emitTerms = (nextFixed: Record<string, string>, nextCustom: string[], extraFields: Record<string, string> = {}) => {
+    const formatted = formatGeneralTerms(nextFixed, nextCustom);
+    lastEmittedRef.current = formatted;
+    onChange({
+      termsAndConditions: formatted,
+      ...extraFields,
+    });
+  };
 
   const handleTermValueChange = (key: string, value: string) => {
     const updated = { ...termsState, [key]: value };
     setTermsState(updated);
-    const formatted = formatGeneralTerms(updated);
-    onChange({
-      termsAndConditions: formatted,
+    emitTerms(updated, customTerms, {
       ...(key === "deliverySchedule" ? { deliveryPeriod: value } : {}),
       ...(key === "offerValidity" ? { validity: value } : {}),
     });
+  };
+
+  const handleAddCustomTerm = () => {
+    const nextCustom = [...customTerms, ""];
+    setCustomTerms(nextCustom);
+    setTimeout(() => {
+      customInputRefs.current[nextCustom.length - 1]?.focus();
+    }, 0);
+  };
+
+  const handleCustomTermChange = (index: number, value: string) => {
+    const nextCustom = customTerms.map((item, idx) => (idx === index ? value : item));
+    setCustomTerms(nextCustom);
+    emitTerms(termsState, nextCustom);
+  };
+
+  const handleRemoveCustomTerm = (index: number) => {
+    const nextCustom = customTerms.filter((_, idx) => idx !== index);
+    setCustomTerms(nextCustom);
+    emitTerms(termsState, nextCustom);
   };
 
   return (
@@ -177,42 +228,89 @@ export const QuotationTerms: React.FC<QuotationTermsProps> = ({
         </div>
       </div>
 
-      {/* General Terms & Conditions Section */}
-      <div className="pt-4 border-t border-gray-100 space-y-4">
-        <div className="flex items-center gap-2">
-          <FileText size={16} className="text-[#FF7900]" />
-          <h4 className="text-sm font-bold text-gray-900 tracking-tight uppercase">
-            GENERAL TERMS &amp; CONDITIONS
-          </h4>
+      {/* Commercial Terms & Conditions Section */}
+      <div className="pt-4 border-t border-gray-100 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FileText size={16} className="text-[#FF7900]" />
+            <h4 className="text-sm font-bold text-gray-900 tracking-tight">
+              Commercial Terms &amp; Conditions
+            </h4>
+          </div>
+          {!disabled && (
+            <button
+              type="button"
+              onClick={handleAddCustomTerm}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-[#FF7900] bg-orange-50 hover:bg-orange-100 border border-orange-200 transition cursor-pointer"
+            >
+              <Plus size={13} />
+              <span>Add Term</span>
+            </button>
+          )}
         </div>
 
-        {/* 6 Fixed Bold Labels with Editable Values in Clean Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {FIXED_GENERAL_TERMS.map((item, idx) => (
-            <div
-              key={item.key}
-              className="bg-slate-50/70 border border-slate-200/90 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs hover:border-[#FF7900]/30 transition"
-            >
-              <div className="flex items-center gap-2 shrink-0 sm:min-w-[170px]">
-                <span className="w-5 h-5 rounded-full bg-orange-100 text-[#FF7900] text-[11px] font-bold flex items-center justify-center shrink-0">
-                  {idx + 1}
+        {/* Single Large Textarea-Style Box with Fixed Bold Labels (1-6) & Multiple Custom Terms (7, 8, 9...) */}
+        <div
+          className={`w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm text-gray-800 shadow-xs transition min-h-[168px] ${
+            disabled
+              ? "bg-gray-50 cursor-not-allowed opacity-80"
+              : "focus-within:border-[#FF7900] focus-within:ring-2 focus-within:ring-[#FF7900]/20"
+          }`}
+        >
+          <div className="space-y-1">
+            {FIXED_GENERAL_TERMS.map((item, idx) => (
+              <div key={item.key} className="flex items-baseline leading-6">
+                <span className="font-bold text-gray-900 shrink-0 select-none">
+                  {idx + 1}. {item.label}:
                 </span>
-                <span className="text-xs font-bold text-gray-900 tracking-wide select-none">
-                  {item.label}:
-                </span>
-              </div>
-              <div className="flex-1 w-full sm:w-auto">
                 <input
                   type="text"
                   value={termsState[item.key] ?? item.defaultValue}
                   onChange={(e) => handleTermValueChange(item.key, e.target.value)}
                   disabled={disabled}
                   placeholder={item.defaultValue}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-2xs"
+                  aria-label={item.label}
+                  className="ml-1.5 flex-1 min-w-0 bg-transparent border-0 p-0 text-sm text-gray-800 focus:outline-none focus:ring-0 disabled:cursor-not-allowed"
                 />
               </div>
-            </div>
-          ))}
+            ))}
+
+            {customTerms.map((termValue, cIdx) => (
+              <div key={`custom-${cIdx}`} className="flex items-baseline leading-6 group">
+                <span className="font-bold text-gray-900 shrink-0 select-none">
+                  {FIXED_GENERAL_TERMS.length + cIdx + 1}.
+                </span>
+                <input
+                  ref={(el) => {
+                    customInputRefs.current[cIdx] = el;
+                  }}
+                  type="text"
+                  value={termValue}
+                  onChange={(e) => handleCustomTermChange(cIdx, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !disabled) {
+                      e.preventDefault();
+                      handleAddCustomTerm();
+                    }
+                  }}
+                  disabled={disabled}
+                  placeholder="Enter additional term (e.g. Warranty: 1 Year Standard)"
+                  aria-label={`Term ${FIXED_GENERAL_TERMS.length + cIdx + 1}`}
+                  className="ml-1.5 flex-1 min-w-0 bg-transparent border-0 p-0 text-sm text-gray-800 focus:outline-none focus:ring-0 disabled:cursor-not-allowed"
+                />
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCustomTerm(cIdx)}
+                    title="Remove term"
+                    className="ml-2 text-gray-400 hover:text-red-500 transition p-0.5 rounded cursor-pointer shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

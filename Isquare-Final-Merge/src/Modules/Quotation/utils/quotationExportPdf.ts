@@ -6,8 +6,19 @@ import { calculateItemTotals, hasQuotationDiscount, convertNumberToIndianWords }
 import { resolveImageUrl, getProductImageCache, productService } from "../services/quotationService";
 import { ISQUARE_LOGO_BASE64 } from "./isquareLogoBase64";
 import { ISQUARE_SEAL_BASE64 } from "./isquareSealBase64";
+import {
+  fetchEmployeeHierarchy,
+  fetchEnquiryByIdSafe,
+  resolveSalesCoordinatorDisplay,
+} from "./salesCoordinatorHelper";
+import {
+  fetchQuotationDefaultSafe,
+  fetchCompanyProfileSafe,
+  resolveCompanyHeaderInfo,
+} from "./companyHeaderHelper";
 
-const PAGE_MARGIN = 12;
+const PAGE_MARGIN = 8;
+const OUTER_BORDER_MARGIN = 4;
 const FOOTER_SPACE = 12;
 
 export interface ExportPdfOptions {
@@ -85,17 +96,20 @@ function createRupeeMark(): string | null {
 
 function drawCurrencyMark(
   doc: jsPDF,
-  mark: string | null,
+  _mark: string | null,
   x: number,
   baselineY: number,
-  color: [number, number, number] = [51, 65, 85]
+  color: [number, number, number] = [30, 41, 59]
 ) {
-  if (mark) {
-    doc.addImage(mark, "PNG", x, baselineY - 2.7, 2.4, 2.7);
-    return;
-  }
-  doc.setTextColor(...color);
-  doc.text("INR", x, baselineY);
+  // Crisp vector Indian Rupee (₹) symbol
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.24);
+  doc.line(x, baselineY - 2.35, x + 1.65, baselineY - 2.35);
+  doc.line(x, baselineY - 1.6, x + 1.65, baselineY - 1.6);
+  doc.line(x + 0.85, baselineY - 2.35, x + 1.15, baselineY - 1.95);
+  doc.line(x + 1.15, baselineY - 1.95, x + 1.15, baselineY - 1.35);
+  doc.line(x + 1.15, baselineY - 1.35, x + 0.15, baselineY - 1.0);
+  doc.line(x + 0.15, baselineY - 1.0, x + 1.35, baselineY + 0.05);
 }
 
 export function findProductFromMaster(item: any, products: Product[]): Product | null {
@@ -379,72 +393,81 @@ async function generateProgrammaticPdf(
     author: "iSQUARE Safety Equipments Pvt. Ltd.",
   });
 
-  // 2. Company Details Resolution
-  const companyName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
+  // 2. Company Details Resolution (Quotation Defaults -> Company Profile -> fallback)
+  const [quotationDefault, liveCompanyProfile] = await Promise.all([
+    fetchQuotationDefaultSafe(),
+    companyProfile ? Promise.resolve(companyProfile) : fetchCompanyProfileSafe(),
+  ]);
+  const headerInfo = resolveCompanyHeaderInfo(quotationDefault, liveCompanyProfile);
+  const companyName = headerInfo.companyName;
 
-  // 3. Corporate Header with Official Logo (Left), Vertical Divider and Centered Details
+  // 3. Centered Corporate Header with Larger Logo Close to Centered Company Details (No Vertical Line)
+  const logoW = 30;
+  const logoH = 22.5;
+  const detailsBlockW = 115;
+  const gapBetweenLogoAndText = 5;
+  const totalHeaderW = logoW + gapBetweenLogoAndText + detailsBlockW;
+  const headerStartX = (pageWidth - totalHeaderW) / 2;
+
   try {
-    doc.addImage(ISQUARE_LOGO_BASE64, "JPEG", PAGE_MARGIN, 7, 21, 16);
+    doc.addImage(ISQUARE_LOGO_BASE64, "JPEG", headerStartX, 5.5, logoW, logoH);
   } catch (err) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
-    doc.setTextColor(0, 35, 74);
-    doc.text("ISQUARE SAFETY", PAGE_MARGIN, 15);
+    doc.setTextColor(15, 23, 42);
+    doc.text("ISQUARE SAFETY", headerStartX, 15);
   }
 
-  // Center company details in the space to the right of the left-aligned logo.
-  const centerCenterX = (PAGE_MARGIN + 24 + rightX) / 2;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(0, 43, 85); // #002B55
-  doc.text("Isquare Safety Equipments Private Limited", centerCenterX, 10.5, { align: "center" });
+  const headerDetailsCenterX = headerStartX + logoW + gapBetweenLogoAndText + detailsBlockW / 2;
+  doc.setFont("times", "bold");
+  doc.setFontSize(17.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(headerInfo.companyName, headerDetailsCenterX, 11.5, { align: "center" });
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.5);
-  doc.setTextColor(16, 42, 80); // #102A50
+  doc.setFont("times", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
   doc.text(
-    "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India",
-    centerCenterX,
-    14.5,
-    { align: "center" }
+    headerInfo.companyAddress,
+    headerDetailsCenterX,
+    16.5,
+    { align: "center", maxWidth: 122 }
   );
+  doc.text(`Contact: ${headerInfo.companyPhone}   |   Email: ${headerInfo.companyEmail}`, headerDetailsCenterX, 20.8, { align: "center" });
+  doc.setFont("times", "bold");
+  doc.setTextColor(15, 23, 42);
+  doc.text(`GSTIN: ${headerInfo.companyGstin}`, headerDetailsCenterX, 25.1, { align: "center" });
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.5);
-  doc.text("Contact: +91 98201 44521   |   Email: sales@isquare.com", centerCenterX, 18, { align: "center" });
+  // Slightly softer orange borders & lines for PDF
+  const BORDER_ORANGE: [number, number, number] = [251, 146, 60];
+  const SOFT_ORANGE: [number, number, number] = [253, 186, 116];
 
-  doc.setFont("helvetica", "bold");
-  doc.text("GSTIN: 27AAFC11067HIZM   |   PAN: SPDE2343Rjj", centerCenterX, 21.5, { align: "center" });
+  // Orange horizontal divider below Header touching outer border edges
+  const outerLeftX = OUTER_BORDER_MARGIN;
+  const outerRightX = pageWidth - OUTER_BORDER_MARGIN;
+  doc.setDrawColor(...BORDER_ORANGE);
+  doc.setLineWidth(0.26);
+  doc.line(outerLeftX, 29.5, outerRightX, 29.5);
 
-  // Two parallel orange horizontal divider lines below the Header
-  doc.setDrawColor(255, 121, 0); // #FF7900
-  doc.setLineWidth(0.3);
-  doc.line(PAGE_MARGIN, 25.5, rightX, 25.5);
-  doc.line(PAGE_MARGIN, 27, rightX, 27);
+  // 4. Quotation Reference & Date Row (Bold Ref: & Date: labels)
+  doc.setFont("times", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text("Ref:", PAGE_MARGIN, 35);
+  doc.text(displayEnquiryDateRef, PAGE_MARGIN + 10, 35);
 
-  // 4. Quotation Reference & Date Strip
-  doc.setFillColor(245, 248, 252); // #F5F8FC
-  doc.setDrawColor(214, 224, 236); // #D6E0EC
-  doc.setLineWidth(0.25);
-  doc.roundedRect(PAGE_MARGIN, 29, contentWidth, 7, 1.5, 1.5, "FD");
+  doc.setFont("times", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text("Date:", rightX - 28, 35);
+  doc.text(quotationDate, rightX, 35, { align: "right" });
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(0, 43, 85); // #002B55
-  doc.text("Ref:", PAGE_MARGIN + 3, 33.7);
-  doc.setTextColor(255, 121, 0); // #FF7900
-  doc.text(displayEnquiryDateRef, PAGE_MARGIN + 12, 33.7);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text("Date:", rightX - 24, 33.7);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(0, 43, 85);
-  doc.text(quotationDate, rightX - 3, 33.7, { align: "right" });
+  doc.setDrawColor(...SOFT_ORANGE);
+  doc.setLineWidth(0.28);
+  doc.line(outerLeftX, 38.5, outerRightX, 38.5);
 
   // 5. Customer Information Block
-  const infoTop = 38.5;
+  const infoTop = 41;
 
   // Resolve Customer Name
   const customerName =
@@ -511,78 +534,78 @@ async function generateProgrammaticPdf(
   if (contactPhone) cardHeight += 3.5;
   if (contactEmail) cardHeight += 3.5;
 
-  doc.setFillColor(245, 248, 252); // #F5F8FC
-  doc.setDrawColor(214, 224, 236); // #D6E0EC
-  doc.setLineWidth(0.25);
-  doc.roundedRect(PAGE_MARGIN, infoTop, contentWidth, cardHeight, 2, 2, "FD");
+  doc.setFont("times", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text("To,", PAGE_MARGIN, infoTop + 2.5);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text("To,", PAGE_MARGIN + 3.5, infoTop + 4.5);
+  doc.setFont("times", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(customerName.toUpperCase(), PAGE_MARGIN, infoTop + 7.5);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.setTextColor(0, 43, 85);
-  doc.text(customerName.toUpperCase(), PAGE_MARGIN + 3.5, infoTop + 8.5);
-
-  let curY = infoTop + 8.5;
+  let curY = infoTop + 7.5;
   if (addressLines.length > 0) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
+    doc.setFont("times", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
     addressLines.forEach((line: string) => {
-      curY += 3.5;
-      doc.text(line, PAGE_MARGIN + 3.5, curY);
+      curY += 4.2;
+      doc.text(line, PAGE_MARGIN, curY);
     });
   }
 
   if (customerGstin) {
-    curY += 3.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(0, 43, 85);
-    doc.text("GSTIN:", PAGE_MARGIN + 3.5, curY);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(16, 42, 80);
-    doc.text(customerGstin, PAGE_MARGIN + 19, curY);
+    curY += 4.6;
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("GSTIN:", PAGE_MARGIN, curY);
+    doc.setFont("times", "normal");
+    doc.setTextColor(15, 23, 42);
+    doc.text(customerGstin, PAGE_MARGIN + 20, curY);
   }
 
   if (contactPerson) {
-    curY += 3.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(0, 43, 85);
-    doc.text("Kind Attn:", PAGE_MARGIN + 3.5, curY);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(16, 42, 80);
-    doc.text(contactPerson, PAGE_MARGIN + 19, curY);
+    curY += 4.2;
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Kind Attn:", PAGE_MARGIN, curY);
+    doc.setFont("times", "normal");
+    doc.setTextColor(15, 23, 42);
+    doc.text(contactPerson, PAGE_MARGIN + 20, curY);
   }
 
   if (contactPhone) {
-    curY += 3.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(0, 43, 85);
-    doc.text("Mob. No.:", PAGE_MARGIN + 3.5, curY);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(16, 42, 80);
-    doc.text(contactPhone, PAGE_MARGIN + 19, curY);
+    curY += 4.2;
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Mob. No.:", PAGE_MARGIN, curY);
+    doc.setFont("times", "normal");
+    doc.setTextColor(15, 23, 42);
+    doc.text(contactPhone, PAGE_MARGIN + 20, curY);
   }
 
   if (contactEmail) {
-    curY += 3.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.setTextColor(0, 43, 85);
-    doc.text("Email id:", PAGE_MARGIN + 3.5, curY);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(16, 42, 80);
-    doc.text(contactEmail, PAGE_MARGIN + 19, curY);
+    curY += 4.2;
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Email id:", PAGE_MARGIN, curY);
+    doc.setFont("times", "normal");
+    doc.setTextColor(15, 23, 42);
+    doc.text(contactEmail, PAGE_MARGIN + 20, curY);
   }
 
-  // 6. Subject, Greeting & Introduction (Clean text format without dark-blue/orange styling)
-  const subY = infoTop + cardHeight + 4;
+  const dividerAfterCustY = curY + 4;
+  doc.setDrawColor(...BORDER_ORANGE);
+  doc.setLineWidth(0.3);
+  doc.line(outerLeftX, dividerAfterCustY, outerRightX, dividerAfterCustY);
+
+  // 6. Subject, Greeting & Introduction (Clean text format)
+  const subY = dividerAfterCustY + 6;
   const subjectText = (quotation.subject || "").trim() || "Offer for PPP";
   const greetingText = (quotation.greeting || "").trim() || "Dear Sir/Madam,";
   const introText =
@@ -593,31 +616,31 @@ async function generateProgrammaticPdf(
   const enquiryInfoText = `Ref: ${enquiryType} DT: ${enquiryDate ? formatProposalDate(enquiryDate) : quotationDate}`;
 
   // SUB: Offer for PPP
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(0, 43, 85);
+  doc.setFont("times", "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
   doc.text(`SUB: ${subjectText}`, PAGE_MARGIN, subY);
 
   // Greeting
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.setTextColor(0, 43, 85);
-  doc.text(greetingText, PAGE_MARGIN, subY + 4.5);
+  doc.setFont("times", "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(greetingText, PAGE_MARGIN, subY + 5);
 
   // Linked Enquiry Info
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7);
-  doc.setTextColor(0, 43, 85);
-  doc.text(enquiryInfoText, PAGE_MARGIN, subY + 8.5);
+  doc.setFont("times", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(enquiryInfoText, PAGE_MARGIN, subY + 9.8);
 
   // Introduction
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text(introText, PAGE_MARGIN, subY + 12.5);
+  doc.setFont("times", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text(introText, PAGE_MARGIN, subY + 14.4);
 
   // 7. Product Table with Orange Header (#FF7900) & Professional Theme
-  const tableStartY = subY + 16.5;
+  const tableStartY = subY + 18;
   const headers = [
     "SR. NO.",
     "DESCRIPTION",
@@ -743,9 +766,9 @@ async function generateProgrammaticPdf(
         styles: {
           halign: "right",
           fontStyle: "bold",
-          textColor: [0, 43, 85],
-          fillColor: [245, 248, 252],
-          fontSize: 7.5,
+          textColor: [15, 23, 42],
+          fillColor: [248, 250, 252],
+          fontSize: 9,
         },
       },
       {
@@ -753,41 +776,42 @@ async function generateProgrammaticPdf(
         styles: {
           halign: "right",
           fontStyle: "bold",
-          textColor: [255, 121, 0],
-          fillColor: [245, 248, 252],
-          fontSize: 8,
+          textColor: [15, 23, 42],
+          fillColor: [248, 250, 252],
+          fontSize: 9.5,
         },
       },
     ]);
 
-    // Amount in Words immediately below SUB TOTAL (aligned right)
+    // Amount in Words immediately below SUB TOTAL (aligned right, italic & not bold)
     rows.push([
       {
-        content: `Amount in Words: ${convertNumberToIndianWords(calculatedSubTotal)}`,
+        content: convertNumberToIndianWords(calculatedSubTotal),
         colSpan: headers.length,
         styles: {
           halign: "right",
-          fontStyle: "bold",
-          textColor: [0, 43, 85],
-          fillColor: [248, 250, 252],
-          fontSize: 7.5,
+          fontStyle: "italic",
+          textColor: [15, 23, 42],
+          fillColor: [255, 255, 255],
+          fontSize: 9.5,
         },
       },
     ]);
   }
 
-  // Column widths definition
+  // Column widths definition flush to outer border (wider Description column; QTY/UOM never wrap)
+  const tableWidth = outerRightX - outerLeftX;
   const fixedWidths = showDiscount
-    ? [10, 18, 16, 12, 10, 12, 20, 14, 24]
-    : [10, 18, 16, 12, 10, 12, 22, 26];
-  const productColumnWidth = contentWidth - fixedWidths.reduce((sum, width) => sum + width, 0);
+    ? [11, 17, 18, 12, 10, 11, 20, 15, 23]
+    : [11, 18, 19, 13, 11, 12, 22, 25];
+  const productColumnWidth = tableWidth - fixedWidths.reduce((sum, width) => sum + width, 0);
   const columnWidths = [fixedWidths[0], productColumnWidth, ...fixedWidths.slice(1)];
   const rateColumnIndex = 7;
   const totalColumnIndex = headers.length - 1;
 
   autoTable(doc, {
     startY: tableStartY,
-    margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: FOOTER_SPACE + 8 },
+    margin: { left: outerLeftX, right: outerLeftX, bottom: FOOTER_SPACE + 6 },
     head: [headers],
     body: rows.length
       ? rows
@@ -795,30 +819,38 @@ async function generateProgrammaticPdf(
     theme: "grid",
     showHead: "everyPage",
     headStyles: {
-      fillColor: [255, 121, 0], // Solid Vibrant Orange #FF7900
-      textColor: [255, 255, 255],
-      fontSize: 7.5,
+      fillColor: [241, 245, 249], // Clean Light Gray #F1F5F9
+      textColor: [15, 23, 42],
+      font: "times",
+      fontSize: 8.25,
       fontStyle: "bold",
-      cellPadding: 2.5,
-      lineColor: [224, 104, 0],
-      lineWidth: 0.15,
+      cellPadding: 2.4,
+      lineColor: BORDER_ORANGE,
+      lineWidth: 0.24,
       halign: "center",
       valign: "middle",
     },
     styles: {
-      font: "helvetica",
-      fontSize: 7,
-      cellPadding: 2,
+      font: "times",
+      fontSize: 9.5,
+      cellPadding: 2.5,
       overflow: "linebreak",
       valign: "middle",
-      textColor: [16, 42, 80],
-      lineColor: [214, 224, 236],
-      lineWidth: 0.15,
+      textColor: [15, 23, 42],
+      lineColor: BORDER_ORANGE,
+      lineWidth: 0.24,
     },
     alternateRowStyles: { fillColor: [255, 255, 255] },
     columnStyles: {
       0: { cellWidth: columnWidths[0], halign: "center" },
-      1: { cellWidth: columnWidths[1], valign: "top", fontStyle: "bold", textColor: [0, 43, 85] },
+      1: {
+        cellWidth: columnWidths[1],
+        valign: "top",
+        fontStyle: "normal",
+        fontSize: 9.5,
+        cellPadding: { top: 2.6, right: 4.5, bottom: 8, left: 5.2 },
+        textColor: [15, 23, 42],
+      },
       2: { cellWidth: columnWidths[2], halign: "center" },
       3: { cellWidth: columnWidths[3], halign: "center" },
       4: { cellWidth: columnWidths[4], halign: "center", fontStyle: "bold", textColor: [37, 99, 235] }, // GST (%) in blue
@@ -834,7 +866,97 @@ async function generateProgrammaticPdf(
           8: { cellWidth: columnWidths[8], halign: "right" as const, fontStyle: "bold" as const }, // Total (INR)
         }),
     },
+    didParseCell: (data) => {
+      if (
+        data.section === "body" &&
+        data.column.index === 1 &&
+        typeof data.cell.raw === "string"
+      ) {
+        const rawLines = data.cell.raw.split(/\r?\n/);
+        const segments: Array<{ kind: "title" | "bullet" | "cont"; text: string }> = [];
+        let bulletCount = 0;
+
+        rawLines.forEach((rawLine) => {
+          const trimmed = rawLine.trim();
+          if (!trimmed) return;
+          if (trimmed.startsWith("•")) {
+            bulletCount += 1;
+            const bulletText = trimmed.replace(/^•\s*/, "");
+            doc.setFont("times", "normal");
+            doc.setFontSize(9.5);
+            const wrapped = doc.splitTextToSize(bulletText, Math.max(10, columnWidths[1] - 8.5));
+            wrapped.forEach((wLine: string, wIdx: number) => {
+              segments.push({ kind: wIdx === 0 ? "bullet" : "cont", text: wLine });
+            });
+          } else {
+            doc.setFont("times", "bold");
+            doc.setFontSize(11);
+            const wrapped = doc.splitTextToSize(trimmed, Math.max(10, columnWidths[1] - 5.5));
+            wrapped.forEach((wLine: string) => {
+              segments.push({ kind: "title", text: wLine });
+            });
+          }
+        });
+
+        if (segments.length > 0) {
+          (data.cell as any).__descSegments = segments;
+          const requiredHeight = 4.8 + segments.length * 4.0 + bulletCount * 1.3 + 3.5;
+          data.cell.styles.minCellHeight = Math.max(
+            data.cell.styles.minCellHeight || 0,
+            requiredHeight
+          );
+        }
+      }
+    },
+    willDrawCell: (data) => {
+      if (
+        data.section === "body" &&
+        data.column.index === 1 &&
+        Array.isArray((data.cell as any).__descSegments)
+      ) {
+        data.cell.text = [];
+      }
+    },
     didDrawCell: (data) => {
+      // Custom draw for Description cell: pre-wrapped Times New Roman bold title + hanging-indented bullets
+      if (
+        data.section === "body" &&
+        data.column.index === 1 &&
+        Array.isArray((data.cell as any).__descSegments)
+      ) {
+        const segments: Array<{ kind: "title" | "bullet" | "cont"; text: string }> = (
+          data.cell as any
+        ).__descSegments;
+        const padX = data.cell.x + 2;
+        let lineY = data.cell.y + 4.8;
+        const lineStep = 4.0;
+
+        segments.forEach((seg) => {
+          if (seg.kind === "bullet") {
+            lineY += 1.3;
+            doc.setFont("times", "bold");
+            doc.setFontSize(9.5);
+            doc.setTextColor(15, 23, 42);
+            doc.text("•", padX, lineY);
+            doc.setFont("times", "normal");
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(seg.text, padX + 2.8, lineY);
+          } else if (seg.kind === "cont") {
+            doc.setFont("times", "normal");
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(seg.text, padX + 2.8, lineY);
+          } else {
+            doc.setFont("times", "bold");
+            doc.setFontSize(11);
+            doc.setTextColor(15, 23, 42);
+            doc.text(seg.text, padX, lineY);
+          }
+          lineY += lineStep;
+        });
+        return;
+      }
       // Draw image in cell
       if (data.section === "body" && data.column.index === 2) {
         const imageData = embeddedImages[data.row.index];
@@ -899,51 +1021,46 @@ async function generateProgrammaticPdf(
     y = PAGE_MARGIN + 5;
   }
 
-  // General Terms Header
-  doc.setFillColor(255, 121, 0); // #FF7900
-  doc.roundedRect(PAGE_MARGIN, y, 4.5, 4.5, 0.8, 0.8, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(0, 43, 85);
-  doc.text("GENERAL TERMS & CONDITIONS", PAGE_MARGIN + 6.5, y + 3.5);
+  // General Terms Header (Plain text, no icon box or circles)
+  doc.setFont("times", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text("GENERAL TERMS & CONDITIONS", PAGE_MARGIN, y + 3.8);
 
-  let termY = y + 8;
+  let termY = y + 9;
   termsList.forEach((term, idx) => {
-    doc.setDrawColor(255, 121, 0);
-    doc.setLineWidth(0.3);
-    doc.circle(PAGE_MARGIN + 2, termY - 0.9, 1.7, "S");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6);
-    doc.setTextColor(255, 121, 0);
-    doc.text(String(idx + 1), PAGE_MARGIN + 1.2, termY - 0.2);
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${idx + 1}.`, PAGE_MARGIN, termY);
 
     const colonIdx = term.indexOf(":");
     if (colonIdx > 0) {
       const labelPart = term.substring(0, colonIdx + 1);
       const valPart = term.substring(colonIdx + 1);
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.setTextColor(0, 35, 74);
-      doc.text(labelPart, PAGE_MARGIN + 5.5, termY);
+      doc.setFont("times", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(labelPart, PAGE_MARGIN + 5.2, termY);
 
       const labelWidth = doc.getTextWidth(labelPart);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.setTextColor(16, 42, 80);
-      doc.text(valPart, PAGE_MARGIN + 5.5 + labelWidth + 1, termY);
+      doc.setFont("times", "normal");
+      doc.setFontSize(9.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(valPart, PAGE_MARGIN + 5.2 + labelWidth + 1, termY);
     } else {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.setTextColor(16, 42, 80);
-      doc.text(term, PAGE_MARGIN + 5.5, termY);
+      doc.setFont("times", "normal");
+      doc.setFontSize(9.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(term, PAGE_MARGIN + 5.2, termY);
     }
-    termY += 4.5;
+    termY += 4.6;
   });
 
-  // 9. Closing Section & Official Stamp
-  let closingY = termY + 5;
-  if (closingY + 40 > pageHeight - 15) {
+  // 9. Closing Section & Official Stamp (keep Closing + Stamp + Contact Note together)
+  let closingY = termY + 3.5;
+  if (closingY + 46 > pageHeight - 10) {
     doc.addPage();
     closingY = PAGE_MARGIN + 5;
   }
@@ -952,89 +1069,72 @@ async function generateProgrammaticPdf(
     quotation.closingMessage ||
     "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times.";
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.setTextColor(16, 42, 80);
+  doc.setFont("times", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
 
   const closingLines = doc.splitTextToSize(closingMsg, contentWidth);
   closingLines.forEach((cline: string) => {
     doc.text(cline, PAGE_MARGIN, closingY);
-    closingY += 3.5;
+    closingY += 4.0;
   });
 
   closingY += 1;
-  doc.setFont("helvetica", "bold");
+  doc.setFont("times", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
   doc.text("Yours faithfully,", PAGE_MARGIN, closingY);
-  doc.setTextColor(0, 43, 85);
-  doc.text(`For ${companyName.toUpperCase().includes("ISQUARE") ? "ISQUARE Safety Equipments PVT.LTD" : companyName}`, PAGE_MARGIN, closingY + 4.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`For ${companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName}`, PAGE_MARGIN, closingY + 4.5);
 
   // Circular Blue Company Stamp
   try {
-    doc.addImage(ISQUARE_SEAL_BASE64, "PNG", PAGE_MARGIN, closingY + 6.5, 22, 22);
+    doc.addImage(ISQUARE_SEAL_BASE64, "PNG", PAGE_MARGIN, closingY + 5.5, 19, 19);
   } catch (err) {
     console.warn("Could not embed stamp in signatory area:", err);
   }
 
-  // 10. Center-Aligned Contact Note
-  const salesCoordinatorName =
-    quotation.salesCoordinatorName ||
-    (quotation as any)?.salesManagerName ||
-    (quotation as any)?.bdeUserName ||
-    "";
-  const salesCoordinatorPhone =
-    quotation.salesCoordinatorPhone ||
-    (quotation as any)?.salesManagerMobile ||
-    (quotation as any)?.bdeUserMobile ||
-    "";
-  const quotationOwnerName =
-    quotation.quotationOwnerName ||
-    (companyProfile as any)?.contactPerson ||
-    "Mr. Irfan Attar";
-  const quotationOwnerPhone =
-    quotation.quotationOwnerPhone ||
-    companyProfile?.phone ||
-    "+91 9028815632";
+  // 10. Centered Contact Note & Divider Placed Directly Below Company Stamp
+  const [employees, linkedEnquiry] = await Promise.all([
+    fetchEmployeeHierarchy(),
+    fetchEnquiryByIdSafe(quotation.enquiryId),
+  ]);
+  const salesCoordinatorText = resolveSalesCoordinatorDisplay(
+    quotation,
+    customer,
+    employees,
+    companyProfile,
+    linkedEnquiry
+  );
 
-  const salesCoordinatorText = (() => {
-    const scPart = salesCoordinatorName
-      ? `Sales Coordinator: ${salesCoordinatorName}${salesCoordinatorPhone ? ` (${salesCoordinatorPhone})` : ""}`
-      : "";
-    const ownerPart = quotationOwnerName
-      ? `${quotationOwnerName}${quotationOwnerPhone ? ` (${quotationOwnerPhone})` : ""}`
-      : "";
-    if (scPart && ownerPart) return `${scPart} | ${ownerPart}`;
-    if (scPart) return scPart;
-    if (ownerPart) return `Sales Coordinator: ${ownerPart}`;
-    return "Mr. Irfan Attar (+91 9028815632)";
-  })();
-
-  const noteY = closingY + 31;
-  doc.setDrawColor(214, 224, 236);
+  const footerDividerY = closingY + 27.5;
+  const noteY = footerDividerY + 4.2;
+  doc.setDrawColor(...BORDER_ORANGE);
   doc.setLineWidth(0.3);
-  doc.line(PAGE_MARGIN + 25, noteY - 3, rightX - 25, noteY - 3);
+  doc.line(outerLeftX, footerDividerY, outerRightX, footerDividerY);
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
+  doc.setFont("times", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(51, 65, 85);
   doc.text(
     "Note: If you need any clarification or further assistance please feel free to contact",
     pageWidth / 2,
     noteY,
     { align: "center" }
   );
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(0, 43, 85);
-  doc.text(salesCoordinatorText, pageWidth / 2, noteY + 4.5, { align: "center" });
+  doc.text(salesCoordinatorText, pageWidth / 2, noteY + 4.2, { align: "center" });
 
-  // 11. Clean Dynamic Page Numbering ("Page X of Y")
+  // 11. Softened Orange Page Outer Border & Dynamic Page Numbering ("Page X of Y")
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page += 1) {
     doc.setPage(page);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Page ${page} of ${totalPages}`, rightX, pageHeight - 5, {
+    doc.setDrawColor(...BORDER_ORANGE);
+    doc.setLineWidth(0.4);
+    doc.rect(outerLeftX, OUTER_BORDER_MARGIN, outerRightX - outerLeftX, pageHeight - OUTER_BORDER_MARGIN * 2);
+    doc.setFont("times", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Page ${page} of ${totalPages}`, rightX, pageHeight - 6.5, {
       align: "right",
     });
   }

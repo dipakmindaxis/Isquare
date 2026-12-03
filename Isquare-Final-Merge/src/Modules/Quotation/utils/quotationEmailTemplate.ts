@@ -9,11 +9,26 @@ import {
   quotationChargeService,
   companyProfileService,
   productService,
+  generateEnquiryDateQuotationNumber,
 } from "../services/quotationService";
-import { calculateItemTotals, hasQuotationDiscount } from "./quotationCalculations";
+import {
+  calculateItemTotals,
+  hasQuotationDiscount,
+  convertNumberToIndianWords,
+} from "./quotationCalculations";
 import { loadImageAsDataUrl } from "./quotationExportPdf";
 import { ISQUARE_SEAL_BASE64 } from "./isquareSealBase64";
+import { ISQUARE_LOGO_BASE64 } from "./isquareLogoBase64";
 import { findProductFromMaster, getItemImageSource } from "../components/QuotationPreviewModal";
+import {
+  fetchEmployeeHierarchy,
+  fetchEnquiryByIdSafe,
+  resolveSalesCoordinatorDisplay,
+} from "./salesCoordinatorHelper";
+import {
+  fetchQuotationDefaultSafe,
+  resolveCompanyHeaderInfo,
+} from "./companyHeaderHelper";
 
 const escapeHtml = (value?: string | number | null): string => {
   if (value === null || value === undefined) return "";
@@ -98,11 +113,12 @@ export async function buildQuotationEmailHtml(
     }
   }
 
-  // 2. Load CompanyProfile, Customer, Master Products in parallel when not passed
-  const [companyProfile, customer, masterProducts] = await Promise.all([
+  // 2. Load CompanyProfile, QuotationDefault, Customer, Master Products in parallel
+  const [companyProfile, quotationDefault, customer, masterProducts] = await Promise.all([
     options.companyProfile !== undefined
       ? Promise.resolve(options.companyProfile)
       : companyProfileService.getDefaultProfile().catch(() => null),
+    fetchQuotationDefaultSafe(),
     options.customer !== undefined
       ? Promise.resolve(options.customer)
       : quotation.customerId
@@ -188,17 +204,48 @@ export async function buildQuotationEmailHtml(
     quotation.quotationNumber ||
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
 
-  const rawCompanyName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
-  const companyName =
-    rawCompanyName.trim().toLowerCase() === "isquare"
-      ? "iSQUARE Safety Equipments Pvt. Ltd."
-      : rawCompanyName;
-  const companyAddress =
-    "GOYAL RESIDENCY B, SR NO. 434/4A, OFFICE, B1/13, Kasarwadi, Maharashtra 411034";
-  const companyPhone = companyProfile?.phone || "+91 9028815632";
-  const companyEmail = companyProfile?.email || "sales@isquaresafety.com";
-  const companyGstin = companyProfile?.gstin || "27AARCP3435C1ZD";
-  const companyPan = companyProfile?.pan || "AARCP3435C";
+  const displayEnquiryDateRef = (() => {
+    const rawDate = quotation.enquiryDate || quotation.quotationDate;
+    if (!rawDate) return quotationNumber;
+    if (typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+      return rawDate.slice(0, 10);
+    }
+    const parsed = new Date(rawDate);
+    if (!isNaN(parsed.getTime())) {
+      const yyyy = parsed.getFullYear();
+      const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+      const dd = String(parsed.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return generateEnquiryDateQuotationNumber(quotation.enquiryDate) || quotationNumber;
+  })();
+
+  const resolvedHeader = resolveCompanyHeaderInfo(quotationDefault, companyProfile);
+  const companyName = resolvedHeader.companyName;
+  const companyAddress = resolvedHeader.companyAddress;
+  const companyPhone = resolvedHeader.companyPhone;
+  const companyEmail = resolvedHeader.companyEmail;
+  const companyGstin = resolvedHeader.companyGstin;
+
+  const customerGstin =
+    quotation.customerGstin ||
+    customer?.gstin ||
+    (customer as any)?.taxNumber ||
+    (customer as any)?.gstNumber ||
+    (customer as any)?.gstNo ||
+    "";
+
+  const subjectText = (quotation.subject || "").trim() || "Offer for PPP";
+  const greetingText = (quotation.greeting || "").trim() || "Dear Sir/Madam,";
+  const introText =
+    (quotation.introduction || "").trim() ||
+    "We take pleasure in submitting our competitive offer for your requirement.";
+  const enquiryType = quotation.enquiryType || "New Product Requirement";
+  const enquiryDate = quotation.enquiryDate || "";
+  const enquiryRefLine = `Ref: ${enquiryType} DT: ${enquiryDate ? formatProposalDate(enquiryDate) : formatProposalDate(quotation.quotationDate)}`;
+  const closingMsg =
+    (quotation.closingMessage || "").trim() ||
+    "Thanking you and anticipating your valued order which shall have our best and prompt attention at all times.";
 
   const customerName =
     customer?.companyName ||
@@ -261,10 +308,12 @@ export async function buildQuotationEmailHtml(
           .map((l) => l.replace(/^\d+[\.\)]\s*/, "").replace(/Mumbai/gi, "Pune").trim())
           .filter(Boolean)
       : [
-          "Taxes extra as applicable.",
-          "Prices firm for validity period.",
-          "Goods once sold will not be taken back.",
-          "Subject to Pune Jurisdiction.",
+          "Delivery Schedule: 1–2 Weeks",
+          "Payment Terms: 100% Against Proforma Invoice",
+          "Freight: Extra at Actual",
+          "Transit Insurance: In Your Scope",
+          "Offer Validity: 30 Days",
+          "Taxes: Extra at Actual",
         ];
 
   const calculatedSubTotal = (() => {
@@ -324,33 +373,33 @@ export async function buildQuotationEmailHtml(
       const bulletsHtml = specBullets
         .map(
           (b) =>
-            `<div style="font-size:10px;color:#475569;margin-top:2px;line-height:1.35;word-break:break-word;"><span style="color:#FF7900;font-weight:700;">&#8226;</span>&nbsp;${escapeHtml(b)}</div>`
+            `<div style="font-size:12px;color:#334155;margin-top:3px;line-height:1.45;word-break:break-word;"><span style="color:#64748b;font-weight:700;">&#8226;</span>&nbsp;${escapeHtml(b)}</div>`
         )
         .join("");
 
       const imageHtml = resolvedDataUrl
-        ? `<img src="${escapeHtml(resolvedDataUrl)}" alt="${escapeHtml(item.itemName)}" style="max-height:64px;max-width:64px;display:block;margin:0 auto;object-fit:contain;" />`
-        : `<div style="width:52px;height:52px;margin:0 auto;border:1px solid #e2e8f0;background-color:#f8fafc;border-radius:6px;line-height:52px;font-size:9px;color:#94a3b8;text-align:center;">No Image</div>`;
+        ? `<img src="${escapeHtml(resolvedDataUrl)}" alt="${escapeHtml(item.itemName)}" style="max-height:68px;max-width:68px;display:block;margin:0 auto;object-fit:contain;" />`
+        : "";
 
       itemRowsHtml += `
         <tr style="background-color:#ffffff;">
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;font-weight:600;color:#334155;vertical-align:middle;">${idx + 1}</td>
-          <td style="padding:10px 8px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;vertical-align:middle;word-break:break-word;">
-            <div style="font-size:12px;font-weight:800;color:#00234a;line-height:1.3;">${escapeHtml(item.itemName)}${item.brand ? ` (${escapeHtml(item.brand)})` : ""}</div>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;font-weight:600;color:#334155;vertical-align:middle;">${idx + 1}</td>
+          <td style="padding:10px 10px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;vertical-align:top;word-break:break-word;">
+            <div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.3;">${escapeHtml(item.itemName)}${item.brand ? ` (${escapeHtml(item.brand)})` : ""}</div>
             ${bulletsHtml}
           </td>
-          <td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;vertical-align:middle;">${imageHtml}</td>
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#334155;vertical-align:middle;">${escapeHtml(hsnCode)}</td>
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;font-weight:600;color:#2563eb;vertical-align:middle;">${item.gstRate}%</td>
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;font-weight:600;color:#1e293b;vertical-align:middle;">${item.quantity}</td>
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#475569;vertical-align:middle;">${escapeHtml(item.unitName || "Nos")}</td>
-          <td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#1e293b;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(item.rate)}</td>
+          <td style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;vertical-align:middle;">${imageHtml}</td>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${escapeHtml(hsnCode)}</td>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;font-weight:700;color:#2563eb;vertical-align:middle;">${item.gstRate}%</td>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;font-weight:600;color:#0f172a;vertical-align:middle;">${item.quantity}</td>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${escapeHtml(item.unitName || "Nos")}</td>
+          <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#1e293b;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(item.rate)}</td>
           ${
             showDiscount
-              ? `<td style="padding:10px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#334155;vertical-align:middle;">${item.discountPercentage}%</td>`
+              ? `<td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${item.discountPercentage}%</td>`
               : ""
           }
-          <td style="padding:10px 10px;border-bottom:1px solid #cbd5e1;text-align:right;font-size:12px;font-weight:700;color:#0f172a;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(calc.lineTotal)}</td>
+          <td style="padding:10px 10px;border-bottom:1px solid #FF7900;text-align:right;font-size:12px;font-weight:700;color:#0f172a;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(calc.lineTotal)}</td>
         </tr>`;
 
       for (const acc of item.accessories || []) {
@@ -400,33 +449,35 @@ export async function buildQuotationEmailHtml(
   const subTotalRowHtml =
     items.length > 0
       ? `
-      <tr style="background-color:#F5F8FC;border-top:2px solid #D6E0EC;">
-        <td colspan="${colCount - 1}" style="padding:9px 10px;text-align:right;font-size:12px;font-weight:800;color:#002B55;border-right:1px solid #D6E0EC;text-transform:uppercase;letter-spacing:0.04em;">SUB TOTAL</td>
-        <td style="padding:9px 10px;text-align:right;font-size:13px;font-weight:800;color:#FF7900;white-space:nowrap;">${formatCurrencyINR(calculatedSubTotal)}</td>
+      <tr style="background-color:#f8fafc;">
+        <td colspan="${colCount - 1}" style="padding:9px 10px;text-align:right;font-size:12px;font-weight:700;color:#1e293b;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-transform:uppercase;letter-spacing:0.04em;">SUB TOTAL</td>
+        <td style="padding:9px 10px;text-align:right;font-size:13px;font-weight:700;color:#0f172a;border-bottom:1px solid #FF7900;white-space:nowrap;">${formatCurrencyINR(calculatedSubTotal)}</td>
       </tr>`
       : "";
 
+  const amountInWordsHtml =
+    items.length > 0
+      ? `<div style="padding:8px 16px;background-color:#ffffff;border-bottom:1px solid #FF7900;text-align:right;font-size:12.5px;font-style:italic;color:#334155;">${escapeHtml(convertNumberToIndianWords(calculatedSubTotal))}</div>`
+      : "";
+
   const termsRowsHtml = termsList
-    .map(
-      (term, tIdx) => `
+    .map((term, tIdx) => {
+      const colonIdx = term.indexOf(":");
+      const termContent =
+        colonIdx > 0
+          ? `<span style="font-weight:700;color:#1e293b;">${escapeHtml(term.substring(0, colonIdx + 1))}</span> ${escapeHtml(term.substring(colonIdx + 1).trim())}`
+          : escapeHtml(term);
+      return `
       <tr>
-        <td width="26" style="padding:3px 8px 3px 0;vertical-align:middle;">
-          <div style="width:18px;height:18px;line-height:18px;border-radius:50%;border:2px solid #FF7900;color:#FF7900;font-size:10px;font-weight:700;text-align:center;">${tIdx + 1}</div>
+        <td style="padding:2px 0;font-size:12.5px;color:#334155;vertical-align:baseline;line-height:1.45;word-break:break-word;">
+          <span style="font-weight:700;color:#1e293b;">${tIdx + 1}.</span>&nbsp;${termContent}
         </td>
-        <td style="padding:3px 0;font-size:11px;color:#102A50;vertical-align:middle;line-height:1.4;word-break:break-word;">${escapeHtml(term)}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
 
-  const logoHtml = logoDataUrl
-    ? `<img src="${escapeHtml(logoDataUrl)}" alt="${escapeHtml(companyName)}" style="max-height:54px;max-width:210px;display:block;" />`
-    : `<div>
-         <div style="font-size:24px;font-weight:900;color:#00234a;letter-spacing:-0.02em;line-height:1;">
-           <span style="color:#FF5500;">i</span>SQUARE<sup style="font-size:11px;color:#FF5500;">&reg;</sup>
-         </div>
-         <div style="font-size:9px;font-weight:800;letter-spacing:0.06em;color:#00234a;text-transform:uppercase;margin-top:2px;">SAFETY EQUIPMENTS PVT. LTD.</div>
-         <div style="font-size:10px;color:#FF5500;font-style:italic;font-family:Georgia,serif;margin-top:1px;">The complete safety solution</div>
-       </div>`;
+  const resolvedLogoSrc = logoDataUrl || ISQUARE_LOGO_BASE64;
+  const logoHtml = `<img src="${escapeHtml(resolvedLogoSrc)}" alt="${escapeHtml(companyName)}" style="height:82px;width:auto;max-width:120px;display:block;object-fit:contain;" />`;
 
   const customNoteHtml =
     options.customMessage &&
@@ -435,97 +486,110 @@ export async function buildQuotationEmailHtml(
       ? `<div style="margin:0 0 14px;padding:10px 14px;background-color:#ffffff;border:1px solid #D6E0EC;border-radius:8px;color:#102A50;font-size:12px;line-height:1.5;">${escapeHtml(options.customMessage.trim()).replace(/\n/g, "<br/>")}</div>`
       : "";
 
+  const [employees, linkedEnquiry] = await Promise.all([
+    fetchEmployeeHierarchy(),
+    fetchEnquiryByIdSafe(quotation.enquiryId),
+  ]);
+  const salesCoordinatorText = resolveSalesCoordinatorDisplay(
+    quotation,
+    customer,
+    employees,
+    companyProfile,
+    linkedEnquiry
+  );
+
   return `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
-<body style="margin:0;padding:0;background-color:#eef2f7;font-family:Arial,Helvetica,sans-serif;color:#102A50;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#eef2f7;padding:20px 10px;">
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:'Times New Roman',Times,serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:20px 10px;">
     <tr>
       <td align="center">
         <table role="presentation" width="840" cellpadding="0" cellspacing="0" style="max-width:840px;width:100%;">
           <tr>
             <td>
               ${customNoteHtml}
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background-color:#ffffff;border:1px solid #D6E0EC;border-radius:10px;padding:22px 24px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background-color:#ffffff;border:2px solid #FF7900;border-collapse:collapse;">
                 <tr>
-                  <td>
+                  <td style="padding:0;">
                     <!-- 1. Corporate Letterhead Header -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:2px solid #FF7900;padding-bottom:12px;margin-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #FF7900;">
                       <tr>
-                        <td style="vertical-align:middle;">${logoHtml}</td>
-                        <td style="vertical-align:middle;text-align:right;font-size:10px;color:#64748B;line-height:1.45;">
-                          <div style="font-size:11px;font-weight:700;color:#102A50;">${escapeHtml(companyAddress)}</div>
-                          <div style="margin-top:2px;">
-                            <span style="font-weight:600;color:#102A50;">Contact:</span> ${escapeHtml(companyPhone)} &nbsp;|&nbsp;
-                            <span style="font-weight:600;color:#102A50;">Email:</span> ${escapeHtml(companyEmail)}
-                          </div>
-                          <div style="font-family:'Courier New',monospace;margin-top:2px;">
-                            <span style="font-weight:600;color:#102A50;">GSTIN:</span> ${escapeHtml(companyGstin)} &nbsp;|&nbsp;
-                            <span style="font-weight:600;color:#102A50;">PAN:</span> ${escapeHtml(companyPan)}
-                          </div>
+                        <td align="center" style="padding:14px 18px;">
+                          <table role="presentation" cellpadding="0" cellspacing="0">
+                            <tr>
+                              <td style="vertical-align:middle;padding-right:14px;">${logoHtml}</td>
+                              <td style="vertical-align:middle;text-align:center;">
+                                <div style="font-size:22px;font-weight:700;color:#0f172a;line-height:1.2;">${escapeHtml(companyName)}</div>
+                                <div style="font-size:12.5px;color:#475569;margin-top:3px;line-height:1.35;">${escapeHtml(companyAddress)}</div>
+                                <div style="font-size:12.5px;color:#475569;margin-top:2px;line-height:1.35;">
+                                  Contact: ${escapeHtml(companyPhone)} &nbsp;|&nbsp; Email: ${escapeHtml(companyEmail)}
+                                </div>
+                                <div style="font-size:12.5px;font-weight:700;color:#334155;margin-top:2px;line-height:1.35;">
+                                  GSTIN: ${escapeHtml(companyGstin)}
+                                </div>
+                              </td>
+                            </tr>
+                          </table>
                         </td>
                       </tr>
                     </table>
 
-                    <!-- 2. Ref & Date Strip -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F5F8FC;border:1px solid #D6E0EC;border-radius:8px;margin-bottom:12px;">
+                    <!-- 2. Ref & Date Row -->
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #fdba74;">
                       <tr>
-                        <td style="padding:8px 14px;font-size:12px;">
-                          <span style="font-weight:700;color:#002B55;">Ref.:</span>&nbsp;
-                          <span style="font-weight:800;color:#FF7900;font-size:13px;">${escapeHtml(quotationNumber)}</span>
+                        <td style="padding:8px 16px;font-size:13px;font-weight:700;color:#0f172a;">
+                          Ref:&nbsp;${escapeHtml(displayEnquiryDateRef)}
                         </td>
-                        <td style="padding:8px 14px;text-align:right;font-size:12px;">
-                          <span style="color:#64748B;">Date:</span>&nbsp;
-                          <span style="font-weight:700;color:#002B55;">${escapeHtml(formatProposalDate(quotation.quotationDate))}</span>
+                        <td style="padding:8px 16px;text-align:right;font-size:13px;font-weight:700;color:#0f172a;">
+                          Date:&nbsp;${escapeHtml(formatProposalDate(quotation.quotationDate))}
                         </td>
                       </tr>
                     </table>
 
                     <!-- 3. To Customer Block -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F5F8FC;border:1px solid #D6E0EC;border-radius:10px;margin-bottom:14px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-bottom:1px solid #FF7900;">
                       <tr>
-                        <td style="padding:14px 16px;font-size:11px;color:#102A50;line-height:1.5;word-break:break-word;">
-                          <div style="font-weight:700;color:#64748B;font-size:11px;">To,</div>
-                          <div style="font-size:13px;font-weight:800;color:#002B55;text-transform:uppercase;margin-top:2px;">${escapeHtml(customerName)}</div>
-                          ${customerAddress ? `<div style="color:#64748B;margin-top:2px;">${escapeHtml(customerAddress)}</div>` : ""}
-                          <div style="margin-top:4px;">
-                            ${contactPerson ? `<div><span style="font-weight:700;color:#002B55;">Kind Attn:</span>&nbsp;&nbsp;${escapeHtml(contactPerson)}</div>` : ""}
-                            ${contactPhone ? `<div><span style="font-weight:700;color:#002B55;">Mob. No.:</span>&nbsp;&nbsp;${escapeHtml(contactPhone)}</div>` : ""}
-                            ${contactEmail ? `<div><span style="font-weight:700;color:#002B55;">Email id:</span>&nbsp;&nbsp;${escapeHtml(contactEmail)}</div>` : ""}
-                          </div>
+                        <td style="padding:10px 16px;font-size:13px;color:#334155;line-height:1.45;word-break:break-word;">
+                          <div style="font-weight:600;color:#64748b;">To,</div>
+                          <div style="font-size:14.5px;font-weight:700;color:#0f172a;text-transform:uppercase;margin-top:2px;">${escapeHtml(customerName)}</div>
+                          ${customerAddress ? `<div style="color:#475569;margin-top:2px;">${escapeHtml(customerAddress)}</div>` : ""}
+                          <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:5px;font-size:12.5px;color:#334155;">
+                            ${customerGstin ? `<tr><td style="font-weight:700;color:#1e293b;width:82px;padding:1px 0;">GSTIN:</td><td>${escapeHtml(customerGstin)}</td></tr>` : ""}
+                            ${contactPerson ? `<tr><td style="font-weight:700;color:#1e293b;width:82px;padding:1px 0;">Kind Attn:</td><td>${escapeHtml(contactPerson)}</td></tr>` : ""}
+                            ${contactPhone ? `<tr><td style="font-weight:700;color:#1e293b;width:82px;padding:1px 0;">Mob. No.:</td><td>${escapeHtml(contactPhone)}</td></tr>` : ""}
+                            ${contactEmail ? `<tr><td style="font-weight:700;color:#1e293b;width:82px;padding:1px 0;">Email id:</td><td>${escapeHtml(contactEmail)}</td></tr>` : ""}
+                          </table>
                         </td>
                       </tr>
                     </table>
 
-                    <!-- 4. Subject Pill & Salutation -->
-                    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:10px;border:1px solid #fed7aa;border-radius:6px;overflow:hidden;border-collapse:separate;">
-                      <tr>
-                        <td style="background-color:#002B55;color:#ffffff;font-size:11px;font-weight:800;padding:5px 12px;letter-spacing:0.04em;">SUB:</td>
-                        <td style="background-color:#fff7ed;color:#002B55;font-size:12px;font-weight:700;padding:5px 16px;">Offer for PPP</td>
-                      </tr>
-                    </table>
+                    <!-- 4. Subject, Greeting, Ref & Introduction -->
+                    <div style="padding:12px 16px 10px;font-size:13px;color:#1e293b;line-height:1.45;">
+                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">SUB: ${escapeHtml(subjectText)}</div>
+                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;margin-top:3px;">${escapeHtml(greetingText)}</div>
+                      <div style="font-weight:700;color:#1e293b;margin-top:3px;">${escapeHtml(enquiryRefLine)}</div>
+                      <div style="color:#475569;margin-top:3px;">${escapeHtml(introText)}</div>
+                    </div>
 
-                    <div style="font-size:12px;font-weight:700;color:#002B55;margin-bottom:3px;">Dear Sir/Madam,</div>
-                    <div style="font-size:11px;color:#64748B;padding-left:14px;margin-bottom:14px;">We take pleasure in submitting our competitive offer for your requirement.</div>
-
-                    <!-- 5. Orange-Header Product Table -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #D6E0EC;border-collapse:collapse;margin-bottom:16px;">
+                    <!-- 5. Product Table Flush to Outer Border (Light Gray Header & Orange Borders) -->
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #FF7900;border-collapse:collapse;">
                       <thead>
-                        <tr style="background-color:#FF7900;color:#ffffff;">
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:34px;">SR.<br/>NO.</th>
-                          <th style="padding:8px 8px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:left;">DESCRIPTION</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:68px;">IMAGE</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:60px;">HSN CODE</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:44px;">GST<br/>(%)</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:36px;">QTY</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:40px;">UOM</th>
-                          <th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:78px;">UNIT RATE<br/>(INR)</th>
+                        <tr style="background-color:#f1f5f9;color:#0f172a;">
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:34px;">SR.<br/>NO.</th>
+                          <th style="padding:8px 10px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:left;">DESCRIPTION</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:68px;">IMAGE</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:68px;">HSN/SAC<br/>CODE</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:46px;">TAX<br/>(%)</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:38px;">QTY</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:42px;">UOM</th>
+                          <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:82px;">UNIT RATE<br/>(INR)</th>
                           ${
                             showDiscount
-                              ? `<th style="padding:8px 6px;border-right:1px solid #fb923c;font-size:9px;font-weight:700;text-transform:uppercase;text-align:center;width:58px;">DISCOUNT<br/>(%)</th>`
+                              ? `<th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:60px;">DISCOUNT<br/>(%)</th>`
                               : ""
                           }
-                          <th style="padding:8px 10px;font-size:9px;font-weight:700;text-transform:uppercase;text-align:right;width:96px;">TOTAL AMOUNT (INR)</th>
+                          <th style="padding:8px 10px;border-bottom:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:right;width:98px;">TOTAL AMOUNT<br/>(INR)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -533,60 +597,52 @@ export async function buildQuotationEmailHtml(
                         ${subTotalRowHtml}
                       </tbody>
                     </table>
+                    ${amountInWordsHtml}
 
-                    <!-- 6. Commercial Terms -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;">
-                      <tr>
-                        <td style="padding-bottom:6px;">
-                          <span style="display:inline-block;width:16px;height:16px;line-height:16px;background-color:#FF7900;color:#ffffff;border-radius:4px;text-align:center;font-size:10px;font-weight:700;vertical-align:middle;">&#9776;</span>
-                          <span style="font-size:11px;font-weight:800;color:#002B55;text-transform:uppercase;letter-spacing:0.05em;vertical-align:middle;margin-left:6px;">COMMERCIAL TERMS</span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>
-                          <table role="presentation" cellpadding="0" cellspacing="0">
-                            ${termsRowsHtml}
-                          </table>
-                        </td>
-                      </tr>
-                    </table>
+                    <!-- 6. General Terms & Conditions (Plain Numbering) -->
+                    <div style="padding:14px 16px 8px;">
+                      <div style="font-size:13px;font-weight:700;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">GENERAL TERMS &amp; CONDITIONS</div>
+                      <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                        ${termsRowsHtml}
+                      </table>
+                    </div>
 
                     <!-- 7. Closing & Stamp -->
-                    <div style="font-size:11px;color:#102A50;line-height:1.55;margin-bottom:12px;">
-                      <div style="font-weight:600;">Thanking you,</div>
-                      <div style="font-weight:600;">Yours faithfully,</div>
-                      <div style="font-weight:700;color:#002B55;">For ${escapeHtml(companyName)}</div>
-                      <div style="margin-top:10px;margin-bottom:8px;">
+                    <div style="padding:8px 16px 12px;font-size:13px;color:#334155;line-height:1.5;">
+                      <div>${escapeHtml(closingMsg)}</div>
+                      <div style="font-weight:600;color:#1e293b;margin-top:8px;">Yours faithfully,</div>
+                      <div style="font-weight:700;color:#0f172a;">For ${escapeHtml(companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName)}</div>
+                      <div style="margin-top:8px;">
                         <img src="${ISQUARE_SEAL_BASE64}" alt="iSQUARE Company Stamp" style="width:86px;height:86px;display:block;object-fit:contain;" />
                       </div>
                     </div>
 
                     <!-- 8. Contact Note & Page Counter -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #D6E0EC;padding-top:10px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #FF7900;">
                       <tr>
-                        <td align="center" style="font-size:10px;color:#64748B;">
-                          Note: If you need any clarification or further assistance please feel free to contact
-                          <div style="font-size:11px;font-weight:700;color:#002B55;margin-top:2px;">Mr. Irfan Attar</div>
+                        <td align="center" style="padding:10px 16px 6px;font-size:11.5px;color:#475569;">
+                          <div>Note: If you need any clarification or further assistance please feel free to contact</div>
+                          <div style="margin-top:2px;color:#334155;">${escapeHtml(salesCoordinatorText)}</div>
                         </td>
                       </tr>
                       <tr>
-                        <td align="right" style="font-size:10px;color:#64748B;padding-top:6px;">Page 1 of 1</td>
+                        <td align="right" style="padding:0 16px 8px;font-size:10.5px;color:#64748b;">Page 1 of 1</td>
                       </tr>
                     </table>
+                  </td>
+                </tr>
+              </table>
 
-                    <!-- 9. Accept / Reject Action Buttons -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;border-top:1px solid #D6E0EC;padding-top:18px;">
-                      <tr>
-                        <td align="center">
-                          <a href="{{ACCEPT_URL}}" style="display:inline-block;background-color:#059669;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:11px 26px;border-radius:8px;margin:4px 6px;">
-                            &#10003;&nbsp; Accept Quotation
-                          </a>
-                          <a href="{{REJECT_URL}}" style="display:inline-block;background-color:#e11d48;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:11px 26px;border-radius:8px;margin:4px 6px;">
-                            &#10005;&nbsp; Reject Quotation
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
+              <!-- 9. Accept / Reject Action Buttons -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;">
+                <tr>
+                  <td align="center">
+                    <a href="{{ACCEPT_URL}}" style="display:inline-block;background-color:#059669;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:14px;padding:11px 26px;border-radius:8px;margin:4px 6px;">
+                      &#10003;&nbsp; Accept Quotation
+                    </a>
+                    <a href="{{REJECT_URL}}" style="display:inline-block;background-color:#e11d48;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:14px;padding:11px 26px;border-radius:8px;margin:4px 6px;">
+                      &#10005;&nbsp; Reject Quotation
+                    </a>
                   </td>
                 </tr>
               </table>

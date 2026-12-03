@@ -1,7 +1,7 @@
 import axios from "axios";
 import apiClient from "../../../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../../../API/apiConfig";
-import type { EnquiryDto, EnquiryCreatePayload } from "../Types/EnquiryTypes";
+import type { EnquiryDto, EnquiryCreatePayload, EnquiryUpdatePayload } from "../Types/EnquiryTypes";
 
 export const getEnquiries = async (): Promise<EnquiryDto[]> => {
   try {
@@ -69,7 +69,7 @@ export const getEnquiryById = async (id: number): Promise<EnquiryDto> => {
   }
 };
 
-export const updateEnquiry = async (id: number, payload: any): Promise<void> => {
+export const updateEnquiry = async (id: number, payload: EnquiryUpdatePayload): Promise<void> => {
   try {
     await apiClient.put(`${API_ENDPOINTS.Enquiry}/${id}`, payload);
   } catch {

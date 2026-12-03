@@ -44,11 +44,10 @@ const CustomerAddressSection: React.FC<CustomerAddressSectionProps> = ({
   }, [addressTypes]);
 
   const handleAddAddress = () => {
-    const defaultType = dynamicAddressTypes[0] || "";
     const newAddr: CustomerAddress = {
       locationName: "",
       plantCode: "",
-      addressType: defaultType,
+      addressType: "",
       address: "",
       countryId: 1,
       stateId: 1,
@@ -299,7 +298,7 @@ const CustomerAddressSection: React.FC<CustomerAddressSectionProps> = ({
                       <p className="font-medium text-gray-900 py-1">{addr.addressType || "-"}</p>
                     ) : (
                       <SearchableSelect
-                        value={addr.addressType || (typeOptions[0]?.value ?? "")}
+                        value={addr.addressType || ""}
                         onChange={(val) =>
                           handleFieldChange(idx, "addressType", String(val || ""))
                         }

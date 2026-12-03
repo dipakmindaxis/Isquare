@@ -208,14 +208,6 @@ export const ViewSalesActivityModal: React.FC<ViewSalesActivityModalProps> = ({
               <DetailItem label="Activity Status" value={activity.status} />
               <DetailItem label="Activity Date" value={activity.activityDate} />
               <DetailItem label="Activity Time" value={activity.activityTime} />
-              <DetailItem
-                label="Duration"
-                value={
-                  activity.durationMinutes
-                    ? `${activity.durationMinutes} mins`
-                    : null
-                }
-              />
             </div>
           </div>
 

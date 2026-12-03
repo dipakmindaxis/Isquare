@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import type { Product, ProductImportRow, ProductImportResult } from "../models/quotationModels";
 import { productImportService, parseProductWorkbook } from "../services/productImportService";
 import { downloadProductExcelTemplate } from "../utils/productExcelTemplate";
@@ -656,20 +657,24 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
 
                 <div className="flex items-center gap-2">
                   {availableSheets.length > 1 && (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 rounded-lg shadow-2xs">
-                      <FileSpreadsheet size={14} className="text-emerald-600" />
+                    <div className="flex items-center gap-1.5 px-2 py-1 bg-white border border-gray-200 rounded-lg shadow-2xs">
+                      <FileSpreadsheet size={14} className="text-emerald-600 shrink-0" />
                       <span className="text-xs font-semibold text-gray-700">Sheet:</span>
-                      <select
-                        value={currentSheetName}
-                        onChange={(e) => handleSheetChange(e.target.value)}
-                        className="text-xs font-semibold text-[#FF7900] bg-transparent focus:outline-none cursor-pointer"
-                      >
-                        {availableSheets.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="min-w-[140px]">
+                        <SearchableSelect
+                          value={currentSheetName}
+                          onChange={(val) =>
+                            handleSheetChange(val ? String(val) : currentSheetName)
+                          }
+                          options={availableSheets.map((s) => ({
+                            value: s,
+                            label: s,
+                          }))}
+                          isClearable={false}
+                          minHeight="30px"
+                          className="text-xs font-semibold text-[#FF7900]"
+                        />
+                      </div>
                     </div>
                   )}
 

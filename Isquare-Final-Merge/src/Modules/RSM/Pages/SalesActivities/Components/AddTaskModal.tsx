@@ -65,12 +65,11 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
   const [assignedBy, setAssignedBy] = useState<string>("");
   const [assignedTo, setAssignedTo] = useState<string>("");
   const [companyId, setCompanyId] = useState<number | string>(initialCustomerId || "");
-  const [dueDate, setDueDate] = useState<string>(
-    new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
-  );
+  const [dueDate, setDueDate] = useState<string>("");
+  const [completionDate, setCompletionDate] = useState<string>("");
   const [reminderDateTime, setReminderDateTime] = useState<string>("");
-  const [priorityId, setPriorityId] = useState<number>(2);
-  const [taskStatusId, setTaskStatusId] = useState<number>(1);
+  const [priorityId, setPriorityId] = useState<number | "">("");
+  const [taskStatusId, setTaskStatusId] = useState<number | "">("");
   const [details, setDetails] = useState<string>("");
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [attachedDocName, setAttachedDocName] = useState<string>("");
@@ -79,10 +78,13 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
     if (isOpen) {
       setIsSubmitted(false);
       setTaskTitle("");
+      setAssignedBy("");
+      setAssignedTo("");
       setCompanyId(initialCustomerId || "");
-      setDueDate(
-        new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
-      );
+      setDueDate("");
+      setCompletionDate("");
+      setPriorityId("");
+      setTaskStatusId("");
       setReminderDateTime("");
       setDetails("");
       setAttachedFile(null);
@@ -116,9 +118,6 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
           setCustomers(custList);
           setPriorities(prioList);
           setStatuses(statusList);
-          if (prioList && prioList.length > 0) {
-            setPriorityId((prev) => (prioList.some((p) => Number(p.id) === prev) ? prev : Number(prioList[0].id)));
-          }
 
           // 1. Build Assignor List (Director & BDE User ONLY)
           const assignorMap = new Map<string, EmployeeAssignee>();
@@ -201,40 +200,6 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
           const assigneeArr = Array.from(assigneeMap.values());
           setAssignees(assigneeArr);
 
-          // Default Assigned By (Current user if Director/BDE, or first assignor)
-          if (assignorArr.length > 0) {
-            setAssignedBy(`${assignorArr[0].name} (${assignorArr[0].designation})`);
-          }
-
-          // Default Assigned To (First subordinate employee)
-          if (assigneeArr.length > 0) {
-            setAssignedTo(`${assigneeArr[0].name} (${assigneeArr[0].designation})`);
-          }
-
-          if (custList.length > 0) {
-            setCompanyId((prev) => prev || initialCustomerId || custList[0].customerId || (custList[0] as any).id || 1);
-          }
-
-          if (prioList.length > 0) {
-            const highOrMed =
-              prioList.find((p) => p.name.toLowerCase() === "high") || prioList[0];
-            setPriorityId(Number(highOrMed.id));
-          }
-
-          if (statusList.length > 0 && !taskToEdit) {
-            const pendingStatus =
-              statusList.find((s) =>
-                (s.statusName || "").toLowerCase().includes("pending")
-              ) ||
-              statusList.find(
-                (s) =>
-                  !(s.statusName || "").toLowerCase().includes("complet") &&
-                  !(s.statusName || "").toLowerCase().includes("complat")
-              ) ||
-              statusList[0];
-            setTaskStatusId(Number(pendingStatus.taskStatusId || pendingStatus.id || 1));
-          }
-
           // Pre-populate if editing an existing task
           if (taskToEdit) {
             setTaskTitle(taskToEdit.taskTitle || "");
@@ -264,7 +229,10 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               setTaskStatusId(Number(taskToEdit.taskStatusId));
             }
             if (taskToEdit.dueDate) {
-              setDueDate(taskToEdit.dueDate);
+              setDueDate(taskToEdit.dueDate.split("T")[0]);
+            }
+            if (taskToEdit.completionDate) {
+              setCompletionDate(taskToEdit.completionDate.split("T")[0]);
             }
             setDetails(taskToEdit.description || taskToEdit.remarks || "");
             if (taskToEdit.reminderDate) {
@@ -305,6 +273,11 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
 
     if (!dueDate) {
       toast.error("Please select a Due Date.");
+      return;
+    }
+
+    if (!priorityId) {
+      toast.error("Please select a Priority.");
       return;
     }
 
@@ -351,8 +324,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       const resolvedCompanyId = companyId
         ? Number(companyId)
         : customers.length > 0
-        ? Number(customers[0].customerId || (customers[0] as any).id || 1)
-        : 1;
+          ? Number(customers[0].customerId || (customers[0] as any).id || 1)
+          : 1;
 
       const matchedStatusObj = statuses.find(
         (s) => Number(s.taskStatusId || s.id) === Number(taskStatusId)
@@ -368,10 +341,11 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
         assignedBy: resolvedAssignedById,
         assignedByName: matchedAssignor ? matchedAssignor.name : assignedBy.replace(/\s*\(.*?\)\s*$/, "").trim() || assignedBy,
         priorityId: Number(priorityId),
-        taskStatusId: Number(taskStatusId),
+        taskStatusId: Number(taskStatusId || statuses[0]?.taskStatusId || statuses[0]?.id || 1),
         taskStatusName: resolvedStatusName,
         startDate: new Date().toISOString().split("T")[0],
         dueDate: dueDate,
+        completionDate: completionDate || undefined,
         remarks: details.trim() || undefined,
         createdBy: Number(user?.employeeId || 1),
         reminderDate: remDate,
@@ -447,11 +421,11 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
         </button>
       </div>
 
-      {/* Form Content - Clean & Aligned 2-Column Grid */}
+      {/* Form Content - Clean & Aligned 3-Column Grid */}
       <form onSubmit={handleSubmit} className="bg-white">
-        <div className="p-6 sm:p-8 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
-            {/* Task Title - Full Row */}
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-5 gap-y-4">
+            {/* Task Title (2 cols) */}
             <div className="md:col-span-2">
               <label className={labelStyle}>
                 Task Title <RequiredAst />
@@ -461,10 +435,23 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="Enter task title / subject"
-                className={`${baseInputStyle} ${
-                  isSubmitted && !taskTitle ? "border-red-500" : ""
-                }`}
+                className={`${baseInputStyle} ${isSubmitted && !taskTitle ? "border-red-500" : ""
+                  }`}
                 required
+              />
+            </div>
+
+            {/* Related Customer (1 col) */}
+            <div>
+              <label className={labelStyle}>Customer / Company Account</label>
+              <SearchableSelect
+                value={companyId}
+                onChange={(val) => setCompanyId(val)}
+                options={customers.map((c: any) => ({
+                  value: c.customerId || c.id,
+                  label: c.companyName || c.customerName,
+                }))}
+                placeholder="Select Customer (Optional)..."
               />
             </div>
 
@@ -502,20 +489,6 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               />
             </div>
 
-            {/* Related Customer */}
-            <div>
-              <label className={labelStyle}>Customer / Company Account</label>
-              <SearchableSelect
-                value={companyId}
-                onChange={(val) => setCompanyId(val)}
-                options={customers.map((c: any) => ({
-                  value: c.customerId || c.id,
-                  label: c.companyName || c.customerName,
-                }))}
-                placeholder="Select Customer (Optional)..."
-              />
-            </div>
-
             {/* Due Date */}
             <div>
               <label className={labelStyle}>
@@ -525,9 +498,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className={`${baseInputStyle} ${
-                  isSubmitted && !dueDate ? "border-red-500" : ""
-                }`}
+                className={`${baseInputStyle} ${isSubmitted && !dueDate ? "border-red-500" : ""
+                  }`}
                 required
               />
             </div>
@@ -539,12 +511,13 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               </label>
               <SearchableSelect
                 value={priorityId}
-                onChange={(val) => setPriorityId(Number(val))}
+                onChange={(val) => setPriorityId(val ? Number(val) : "")}
                 options={priorities.map((p) => ({
                   value: p.id,
                   label: p.name,
                 }))}
                 placeholder="Select Priority..."
+                hasError={Boolean(isSubmitted && !priorityId)}
                 isClearable={false}
               />
             </div>
@@ -554,30 +527,41 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               <label className={labelStyle}>Status</label>
               <SearchableSelect
                 value={taskStatusId}
-                onChange={(val) => setTaskStatusId(Number(val))}
+                onChange={(val) => setTaskStatusId(val ? Number(val) : "")}
                 options={statuses.map((s) => ({
                   value: Number(s.taskStatusId || s.id || 0),
                   label: s.statusName,
                 }))}
                 placeholder="Select Status..."
-                isClearable={false}
+                isClearable={true}
+              />
+            </div>
+
+            {/* Completion Date */}
+            <div>
+              <label className={labelStyle}>Completion Date</label>
+              <input
+                type="date"
+                value={completionDate}
+                onChange={(e) => setCompletionDate(e.target.value)}
+                className={baseInputStyle}
               />
             </div>
 
             {/* Task Details / Instructions */}
-            <div className="md:col-span-2">
+            <div className="md:col-span-3">
               <label className={labelStyle}>Task Details / Instructions</label>
               <textarea
-                rows={3}
+                rows={2}
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
                 placeholder="Enter task details, instructions or approval notes..."
-                className={`${baseInputStyle} resize-y min-h-[80px]`}
+                className={`${baseInputStyle} resize-y min-h-[70px]`}
               />
             </div>
 
             {/* Task Attachment (Optional) */}
-            <div className="md:col-span-2 p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="md:col-span-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
                 <Paperclip size={14} className="text-[#FF7900]" />
                 <span>Attach Document / File (Optional)</span>
