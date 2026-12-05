@@ -22,6 +22,7 @@ import type {
 } from "./Types/SalesActivityTypes";
 import {
   getSalesActivities,
+  getActivityById,
   getActivitySummaryStats,
   deleteSalesActivity,
   getCustomerOptions,
@@ -209,6 +210,44 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
       loadData();
     }
   }, [mainView, loadData]);
+
+  useEffect(() => {
+    const activityIdParam = searchParams.get("activityId");
+    if (!activityIdParam) return;
+
+    const targetId = Number(activityIdParam);
+    if (!Number.isInteger(targetId) || targetId <= 0) return;
+
+    setMainView("all");
+
+    let cancelled = false;
+    getActivityById(String(targetId))
+      .then((item) => {
+        if (cancelled) return;
+        if (item) {
+          setSelectedActivity(item);
+          setIsViewOpen(true);
+        } else {
+          toast.error("Sales activity not found or has been deleted.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Sales activity not found or you do not have access.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete("activityId");
+          setSearchParams(nextParams, { replace: true });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
 
   // Reset page when filter changes
   useEffect(() => {

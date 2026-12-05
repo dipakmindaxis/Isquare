@@ -344,8 +344,15 @@ const ENQUIRY_NUMERIC_FIELDS: ReadonlyArray<keyof EnquiryFormState> = [
   "salesTerritoryId",
   "activityTypeId",
   "lostReasonId",
+  "directorId",
   "salesManagerId",
   "bdeUserId",
+];
+
+const ENQUIRY_DATE_FIELDS: ReadonlyArray<keyof EnquiryFormState> = [
+  "enquiryDate",
+  "expectedClosingDate",
+  "nextFollowUpDate",
 ];
 
 export function sanitizeEnquiryPayload(formData: EnquiryFormState): Record<string, unknown> {
@@ -359,6 +366,7 @@ export function sanitizeEnquiryPayload(formData: EnquiryFormState): Record<strin
       val === "" ||
       val === null ||
       val === undefined ||
+      Number.isNaN(Number(val)) ||
       (field === "contactId" && Number(val) === 0)
     ) {
       payload[field] = null;
@@ -366,12 +374,32 @@ export function sanitizeEnquiryPayload(formData: EnquiryFormState): Record<strin
       payload[field] = Number(val);
     }
   });
+  ENQUIRY_DATE_FIELDS.forEach((field) => {
+    const val = payload[field];
+    if (typeof val === "string" && val.trim() === "") {
+      payload[field] = null;
+    }
+  });
   return payload;
 }
 
 export function extractEnquiryApiError(error: unknown, fallbackMessage: string): string {
-  if (axios.isAxiosError<{ message?: string; Message?: string }>(error)) {
-    return error.response?.data?.message || error.response?.data?.Message || fallbackMessage;
+  if (
+    axios.isAxiosError<{
+      message?: string;
+      Message?: string;
+      title?: string;
+      errors?: Record<string, string[]>;
+    }>(error)
+  ) {
+    const data = error.response?.data;
+    if (data?.message) return data.message;
+    if (data?.Message) return data.Message;
+    if (data?.errors) {
+      const firstError = Object.values(data.errors).flat()[0];
+      if (firstError) return firstError;
+    }
+    if (data?.title) return data.title;
   }
   return fallbackMessage;
 }

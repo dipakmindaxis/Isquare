@@ -1,21 +1,45 @@
 using Microsoft.Extensions.Logging;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.Core.Repository;
+using CompanyPlatform.CRM.Services.Notification;
 using QuotationModel =
     CompanyPlatform.Core.Models.CRM.Quotation;
+using EnquiryModel = CompanyPlatform.Core.Models.CRM.Enquiry;
+using CompanyModel = CompanyPlatform.Core.Models.CRM.Company;
+using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
+using BDEUserModel = CompanyPlatform.Core.Models.CRM.BDEUser;
+using NotificationModel = CompanyPlatform.Core.Models.CRM.Notification.Notifications;
 
 namespace CompanyPlatform.CRM.Services.Quotation
 {
     public class QuotationService : IQuotationService
     {
         private readonly IRepositories<QuotationModel> _repository;
+        private readonly IRepositories<EnquiryModel> _enquiryRepository;
+        private readonly IRepositories<CompanyModel> _companyRepository;
+        private readonly IRepositories<EmployeeModel> _employeeRepository;
+        private readonly IRepositories<BDEUserModel> _bdeUserRepository;
+        private readonly IRepositories<NotificationModel> _notificationRepository;
+        private readonly INotificationHelper _notificationHelper;
         private readonly ILogger<QuotationService> _logger;
 
         public QuotationService(
             IRepositories<QuotationModel> repository,
+            IRepositories<EnquiryModel> enquiryRepository,
+            IRepositories<CompanyModel> companyRepository,
+            IRepositories<EmployeeModel> employeeRepository,
+            IRepositories<BDEUserModel> bdeUserRepository,
+            IRepositories<NotificationModel> notificationRepository,
+            INotificationHelper notificationHelper,
             ILogger<QuotationService> logger)
         {
             _repository = repository;
+            _enquiryRepository = enquiryRepository;
+            _companyRepository = companyRepository;
+            _employeeRepository = employeeRepository;
+            _bdeUserRepository = bdeUserRepository;
+            _notificationRepository = notificationRepository;
+            _notificationHelper = notificationHelper;
             _logger = logger;
         }
 
@@ -163,7 +187,125 @@ namespace CompanyPlatform.CRM.Services.Quotation
 
             await _repository.Create(quotation);
 
+            if (quotation.EnquiryId.HasValue && quotation.EnquiryId.Value > 0)
+            {
+                await NotifyEnquiryConvertedAsync(quotation.EnquiryId.Value);
+            }
+
+            await NotifyQuotationCreatedAsync(quotation);
+
             return MapToDto(quotation);
+        }
+
+        private async Task NotifyQuotationCreatedAsync(QuotationModel quotation)
+        {
+            try
+            {
+                int? bdeUserId = null;
+                string? bdeUserName = null;
+
+                if (quotation.EnquiryId.HasValue && quotation.EnquiryId.Value > 0)
+                {
+                    var enquiry = await _enquiryRepository.GetByIdAsync(quotation.EnquiryId.Value);
+                    if (enquiry != null && !enquiry.IsDeleted)
+                    {
+                        bdeUserId = enquiry.BDEUserId;
+                        bdeUserName = enquiry.BDEUserName;
+                    }
+                }
+
+                var company = quotation.CustomerId > 0
+                    ? await _companyRepository.GetByIdAsync(quotation.CustomerId)
+                    : null;
+
+                if (!bdeUserId.HasValue && company != null && !company.IsDeleted)
+                {
+                    bdeUserId = company.BDEUserId;
+                }
+
+                var salesExecEmpId = await ResolveSalesExecutiveEmployeeIdAsync(bdeUserId, bdeUserName);
+                if (!salesExecEmpId.HasValue || salesExecEmpId.Value <= 0)
+                    return;
+
+                var companyName = company?.CompanyName ?? company?.CustomerName ?? $"Customer #{quotation.CustomerId}";
+                await _notificationHelper.SendNotificationToEmployeeAsync(
+                    salesExecEmpId.Value,
+                    $"New quotation {quotation.QuotationNumber} for {companyName} has been created.",
+                    "Quotation",
+                    quotation.QuotationId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send New Quotation Created notification for Quotation {QuotationId}.", quotation.QuotationId);
+            }
+        }
+
+        private async Task NotifyEnquiryConvertedAsync(int enquiryId)
+        {
+            try
+            {
+                var enquiry = await _enquiryRepository.GetByIdAsync(enquiryId);
+                if (enquiry == null || enquiry.IsDeleted)
+                    return;
+
+                var salesExecEmpId = await ResolveSalesExecutiveEmployeeIdAsync(enquiry.BDEUserId, enquiry.BDEUserName);
+                if (!salesExecEmpId.HasValue || salesExecEmpId.Value <= 0)
+                    return;
+
+                var existingNotifications = await _notificationRepository.GetAll();
+                bool alreadyNotified = existingNotifications.Any(n =>
+                    n.EmployeeId == salesExecEmpId.Value &&
+                    n.EntityType == "Enquiry" &&
+                    n.EntityId == enquiry.EnquiryId &&
+                    n.Message.Contains("converted into a quotation", StringComparison.OrdinalIgnoreCase));
+
+                if (alreadyNotified)
+                    return;
+
+                await _notificationHelper.SendNotificationToEmployeeAsync(
+                    salesExecEmpId.Value,
+                    $"Enquiry {enquiry.EnquiryNumber} has been converted into a quotation.",
+                    "Enquiry",
+                    enquiry.EnquiryId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send Enquiry converted notification for Enquiry {EnquiryId}.", enquiryId);
+            }
+        }
+
+        private async Task<int?> ResolveSalesExecutiveEmployeeIdAsync(int? bdeUserId, string? bdeUserName)
+        {
+            var employees = (await _employeeRepository.GetAll()).Where(e => !e.IsDeleted).ToList();
+
+            if (bdeUserId.HasValue && bdeUserId.Value > 0)
+            {
+                var bdeUsers = (await _bdeUserRepository.GetAll()).Where(b => !b.IsDeleted).ToList();
+                var bde = bdeUsers.FirstOrDefault(b => b.ID == bdeUserId.Value);
+                if (bde != null && (string.IsNullOrWhiteSpace(bdeUserName) || bde.Value.Trim().Equals(bdeUserName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    var matchedByCode = !string.IsNullOrWhiteSpace(bde.Code)
+                        ? employees.FirstOrDefault(e => e.EmployeeCode.Trim().Equals(bde.Code.Trim(), StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (matchedByCode != null) return matchedByCode.ID;
+
+                    var matchedByName = employees.FirstOrDefault(e =>
+                        $"{e.FirstName} {e.LastName}".Trim().Equals(bde.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (matchedByName != null) return matchedByName.ID;
+                }
+
+                var empById = employees.FirstOrDefault(e => e.ID == bdeUserId.Value);
+                if (empById != null) return empById.ID;
+            }
+
+            if (!string.IsNullOrWhiteSpace(bdeUserName))
+            {
+                var empByName = employees.FirstOrDefault(e =>
+                    $"{e.FirstName} {e.LastName}".Trim().Equals(bdeUserName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (empByName != null) return empByName.ID;
+            }
+
+            return null;
         }
 
         // UPDATE

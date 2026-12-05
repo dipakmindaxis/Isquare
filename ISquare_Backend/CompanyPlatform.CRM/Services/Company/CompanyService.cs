@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using CompanyPlatform.CRM.DTO.Company;
 using CompanyPlatform.CRM.DTO.Customer;
 using CompanyPlatform.CRM.Services.Customer;
+using CompanyPlatform.CRM.Services.Notification;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.Core.Models;
 using CompanyPlatform.Core.Models.CRM;
@@ -38,8 +39,9 @@ namespace CompanyPlatform.CRM.Services.Company
             IRepositories<CustomerSourceModel> sourceRepository,
             IRepositories<CustomerAreaModel> areaRepository,
             IRepositories<PaymentTermModel> paymentTermRepository,
+            INotificationHelper notificationHelper,
             ILogger<CustomerService> logger)
-            : base(repository, addressRepository, employeeRepository, bdeUserRepository, stateRepository, countryRepository, cityRepository, industryRepository, statusRepository, sourceRepository, areaRepository, paymentTermRepository, logger)
+            : base(repository, addressRepository, employeeRepository, bdeUserRepository, stateRepository, countryRepository, cityRepository, industryRepository, statusRepository, sourceRepository, areaRepository, paymentTermRepository, notificationHelper, logger)
         {
         }
     }

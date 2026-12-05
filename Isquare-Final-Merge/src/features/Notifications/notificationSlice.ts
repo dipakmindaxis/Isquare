@@ -5,15 +5,22 @@ import {
   type PayloadAction,
 } from "@reduxjs/toolkit";
 import {
+  clearAllNotifications,
+  deleteNotification,
   getNotifications as fetchNotificationsAPI,
+  markAllNotificationsAsRead,
   markNotificationAsRead,
 } from "../../Modules/HRMS/Services/notificationService";
 
 export interface Notification {
   id: number;
+  employeeId?: number;
   message: string;
   isRead: boolean;
   createdAt: string;
+  readAt?: string | null;
+  entityType?: string | null;
+  entityId?: number | null;
 }
 
 interface NotificationState {
@@ -42,12 +49,38 @@ export const markOneNotificationRead = createAsyncThunk(
   }
 );
 
+export const markAllNotificationsRead = createAsyncThunk(
+  "notifications/markAllRead",
+  async () => {
+    await markAllNotificationsAsRead();
+  }
+);
+
+export const deleteOneNotification = createAsyncThunk(
+  "notifications/deleteOne",
+  async (notificationId: number) => {
+    await deleteNotification(notificationId);
+    return notificationId;
+  }
+);
+
+export const clearAllNotificationsThunk = createAsyncThunk(
+  "notifications/clearAll",
+  async () => {
+    await clearAllNotifications();
+  }
+);
+
 const notificationSlice = createSlice({
   name: "notifications",
   initialState,
   reducers: {
     markAllAsRead(state) {
       state.notifications.forEach((n) => (n.isRead = true));
+      state.unreadCount = 0;
+    },
+    clearNotifications(state) {
+      state.notifications = [];
       state.unreadCount = 0;
     },
   },
@@ -70,12 +103,35 @@ const notificationSlice = createSlice({
 
           if (notification && !notification.isRead) {
             notification.isRead = true;
-            state.unreadCount--;
+            state.unreadCount = Math.max(0, state.unreadCount - 1);
           }
         }
-      );
+      )
+      .addCase(markAllNotificationsRead.fulfilled, (state) => {
+        state.notifications.forEach((n) => {
+          n.isRead = true;
+        });
+        state.unreadCount = 0;
+      })
+      .addCase(
+        deleteOneNotification.fulfilled,
+        (state, action: PayloadAction<number>) => {
+          const targetId = action.payload;
+          const existing = state.notifications.find((n) => n.id === targetId);
+          if (existing && !existing.isRead) {
+            state.unreadCount = Math.max(0, state.unreadCount - 1);
+          }
+          state.notifications = state.notifications.filter(
+            (n) => n.id !== targetId
+          );
+        }
+      )
+      .addCase(clearAllNotificationsThunk.fulfilled, (state) => {
+        state.notifications = [];
+        state.unreadCount = 0;
+      });
   },
 });
 
-export const { markAllAsRead } = notificationSlice.actions;
+export const { markAllAsRead, clearNotifications } = notificationSlice.actions;
 export default notificationSlice.reducer;

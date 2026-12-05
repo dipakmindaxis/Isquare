@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import DataTable, { type TableColumn } from "react-data-table-component";
 import {
   FaPlus,
@@ -27,7 +28,7 @@ import {
 import { toast } from "sonner";
 import apiClient from "../../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../../API/apiConfig";
-import { getEnquiries, deleteEnquiry } from "./Services/EnquiryService";
+import { getEnquiries, getEnquiryById, deleteEnquiry } from "./Services/EnquiryService";
 import {
   getEnquiryStatuses,
   getSalesManagers,
@@ -173,6 +174,7 @@ const isCompletedEnquiry = (e: EnquiryDto): boolean => {
 const isPendingEnquiry = (e: EnquiryDto): boolean => !isCompletedEnquiry(e);
 
 const EnquiryMaster: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [enquiries, setEnquiries] = useState<EnquiryDto[]>([]);
   const [companyNameMap, setCompanyNameMap] = useState<Record<number, string>>({});
   const [statusOptions, setStatusOptions] = useState<MasterItem[]>([]);
@@ -435,6 +437,42 @@ const EnquiryMaster: React.FC = () => {
   useEffect(() => {
     fetchEnquiries();
   }, []);
+
+  useEffect(() => {
+    const enquiryIdParam = searchParams.get("enquiryId");
+    if (!enquiryIdParam) return;
+
+    const targetId = Number(enquiryIdParam);
+    if (!Number.isInteger(targetId) || targetId <= 0) return;
+
+    let cancelled = false;
+    getEnquiryById(targetId)
+      .then((item) => {
+        if (cancelled) return;
+        if (item && item.enquiryId > 0) {
+          setSelectedEnquiryId(item.enquiryId);
+          setIsViewModalOpen(true);
+        } else {
+          toast.error("Enquiry not found or has been deleted.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Enquiry not found or you do not have access.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete("enquiryId");
+          setSearchParams(nextParams, { replace: true });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
 
   const validateDates = (from: string, to: string): boolean => {
     if (from && to) {

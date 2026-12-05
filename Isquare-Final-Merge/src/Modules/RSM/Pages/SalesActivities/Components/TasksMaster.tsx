@@ -19,6 +19,7 @@ import type {
 } from "../Types/TaskTypes";
 import {
   getAllTasks,
+  getTaskByIdFromApi,
   deleteTask,
   getAllTaskStatuses,
   getTaskSummaryStats,
@@ -26,6 +27,8 @@ import {
   isTaskCompletedStatus,
   isTaskInProgressStatus,
 } from "../Services/TaskService";
+import { useAuth } from "../../../../../hooks/useAuth";
+import { usePermissions } from "../../../../../hooks/usePermissions";
 import {
   getPrioritiesWithFallback,
   type PriorityOptionItem,
@@ -40,6 +43,8 @@ import { exportToExcel } from "../../../../../Utils/exportToExcel";
 export interface TasksMasterProps {
   initialAddOpen?: boolean;
   onAddClosed?: () => void;
+  initialTaskId?: number | null;
+  onInitialTaskHandled?: () => void;
 }
 
 const formatEmployeeDisplayName = (name?: string): string => {
@@ -57,7 +62,11 @@ const formatEmployeeDisplayName = (name?: string): string => {
 export const TasksMaster: React.FC<TasksMasterProps> = ({
   initialAddOpen = false,
   onAddClosed,
+  initialTaskId = null,
+  onInitialTaskHandled,
 }) => {
+  const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -129,6 +138,66 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
   useEffect(() => {
     loadTasks();
   }, [loadTasks]);
+
+  useEffect(() => {
+    if (!initialTaskId || initialTaskId <= 0) return;
+    let isCancelled = false;
+
+    const openTaskFromNotification = async () => {
+      try {
+        const task = await getTaskByIdFromApi(initialTaskId);
+        if (isCancelled) return;
+
+        if (!task || task.isDeleted) {
+          toast.error("This task is no longer available or has been deleted.");
+          onInitialTaskHandled?.();
+          return;
+        }
+
+        const roleNormalized = (user?.role || "").trim().toLowerCase();
+        const isPrivileged =
+          roleNormalized === "admin" ||
+          roleNormalized === "administrator" ||
+          roleNormalized === "superadmin" ||
+          roleNormalized.includes("system admin") ||
+          roleNormalized.includes("director");
+
+        const currentEmpId = Number(user?.employeeId || 0);
+        const isParticipant =
+          currentEmpId > 0 &&
+          (Number(task.assignedTo) === currentEmpId ||
+            Number(task.assignedBy) === currentEmpId ||
+            Number(task.createdBy) === currentEmpId);
+
+        const canViewModule =
+          hasPermission("Task Assignment", "CanView") ||
+          hasPermission("Tasks", "CanView") ||
+          hasPermission("Sales Activities", "CanView");
+
+        if (!isPrivileged && !isParticipant && !canViewModule) {
+          toast.error("You do not have permission to view this task.");
+          onInitialTaskHandled?.();
+          return;
+        }
+
+        setSelectedTask(task);
+        setIsViewOpen(true);
+      } catch {
+        if (!isCancelled) {
+          toast.error("Unable to load the selected task.");
+        }
+      } finally {
+        if (!isCancelled) {
+          onInitialTaskHandled?.();
+        }
+      }
+    };
+
+    openTaskFromNotification();
+    return () => {
+      isCancelled = true;
+    };
+  }, [initialTaskId, user?.employeeId, user?.role, hasPermission, onInitialTaskHandled]);
 
   const handleConfirmDelete = async () => {
     if (!taskToDelete) return;

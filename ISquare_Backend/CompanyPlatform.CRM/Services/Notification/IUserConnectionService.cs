@@ -1,20 +1,3 @@
-﻿//using System;
-//using System.Collections.Generic;
-//using System.Linq;
-//using System.Text;
-//using System.Threading.Tasks;
-
-//namespace CompanyPlatform.CRM.Services.Notification
-//{
-//    internal class IUserConnectionService
-//    {
-//        void AddUserConnection(int employeeId, string connectionId);
-//        void RemoveUserConnection(int employeeId);
-//        string GetUserConnection(int employeeId);
-
-//    }
-//}
-
 namespace CompanyPlatform.CRM.Services.Notification
 {
     public interface IUserConnectionService
@@ -24,9 +7,16 @@ namespace CompanyPlatform.CRM.Services.Notification
             string connectionId);
 
         void RemoveUserConnection(
+            int employeeId,
+            string connectionId);
+
+        void RemoveUserConnection(
             int employeeId);
 
         string? GetUserConnection(
+            int employeeId);
+
+        IReadOnlyCollection<string> GetUserConnections(
             int employeeId);
     }
 }

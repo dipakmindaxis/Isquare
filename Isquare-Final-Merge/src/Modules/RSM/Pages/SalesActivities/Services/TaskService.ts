@@ -426,6 +426,53 @@ export const getAllTasks = async (filters?: TaskFilterParams): Promise<TaskItem[
   return items;
 };
 
+export const getTaskByIdFromApi = async (id: number): Promise<TaskItem | null> => {
+  try {
+    const url = `${API_ENDPOINTS.Task || `${API_ENDPOINTS.BaseUrl}/Task`}/${id}`;
+    const response = await apiClient.get<Record<string, unknown>>(url);
+    if (response.data) {
+      const t = response.data;
+      return {
+        taskId: Number(t.taskId ?? t.id ?? id),
+        companyId: Number(t.companyId ?? 0),
+        taskTitle: String(t.taskTitle ?? t.title ?? ""),
+        description: typeof t.description === "string" ? t.description : "",
+        assignedTo: Number(t.assignedTo ?? 0),
+        assignedToName:
+          typeof t.assignedToName === "string"
+            ? t.assignedToName
+            : typeof t.assignedToEmployeeName === "string"
+              ? t.assignedToEmployeeName
+              : undefined,
+        assignedBy: Number(t.assignedBy ?? 0),
+        assignedByName:
+          typeof t.assignedByName === "string"
+            ? t.assignedByName
+            : typeof t.assignedByEmployeeName === "string"
+              ? t.assignedByEmployeeName
+              : typeof t.assignerName === "string"
+                ? t.assignerName
+                : undefined,
+        priorityId: Number(t.priorityId ?? 1),
+        taskStatusId: Number(t.taskStatusId ?? 1),
+        startDate: t.startDate ? String(t.startDate).split("T")[0] : "",
+        dueDate: t.dueDate ? String(t.dueDate).split("T")[0] : "",
+        completionDate: t.completionDate
+          ? String(t.completionDate).split("T")[0]
+          : undefined,
+        reminderId: t.reminderId ? Number(t.reminderId) : undefined,
+        remarks: typeof t.remarks === "string" ? t.remarks : "",
+        createdBy: Number(t.createdBy ?? 0),
+        isCompleted: Boolean(t.isCompleted || t.taskStatusId === 4),
+        isDeleted: Boolean(t.isDeleted),
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
 export const getTaskById = async (id: number): Promise<TaskItem | null> => {
   try {
     const url = `${API_ENDPOINTS.Task || `${API_ENDPOINTS.BaseUrl}/Task`}/${id}`;
@@ -471,26 +518,13 @@ export const createTask = async (payload: TaskCreatePayload): Promise<TaskItem> 
     if (validCompanyId <= 0) validCompanyId = 1;
   }
 
-  // 2. Ensure valid assignedTo and assignedBy
-  let validAssignedTo = Number(payload.assignedTo || 0);
-  let validAssignedBy = Number(payload.assignedBy || 0);
-  let validCreatedBy = Number(payload.createdBy || 0);
+  // 2. Ensure valid assignedTo and assignedBy (no fallback to Employee ID 1)
+  const validAssignedTo = Number(payload.assignedTo || 0);
+  const validAssignedBy = Number(payload.assignedBy || 0);
+  const validCreatedBy = Number(payload.createdBy || validAssignedBy || 0);
 
-  if (validAssignedTo <= 0 || validAssignedBy <= 0 || validCreatedBy <= 0) {
-    try {
-      const emps = await fetchAllEmployees();
-      const firstValidId =
-        emps && emps.length > 0
-          ? Number(emps[0].id || emps[0].ID || emps[0].employeeId || 1)
-          : 1;
-      if (validAssignedTo <= 0) validAssignedTo = firstValidId;
-      if (validAssignedBy <= 0) validAssignedBy = firstValidId;
-      if (validCreatedBy <= 0) validCreatedBy = firstValidId;
-    } catch {
-      if (validAssignedTo <= 0) validAssignedTo = 1;
-      if (validAssignedBy <= 0) validAssignedBy = 1;
-      if (validCreatedBy <= 0) validCreatedBy = 1;
-    }
+  if (validAssignedTo <= 0 || validAssignedBy <= 0) {
+    throw new Error("Valid Assigned To and Assigned By employees are required.");
   }
 
   // If reminder date or time is supplied, schedule backend reminder first
