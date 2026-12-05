@@ -8,6 +8,7 @@ using CompanyPlatform.CRM.DTO;
 using CompanyPlatform.CRM.DTO.Customer;
 using CompanyPlatform.CRM.DTO.Company;
 using CompanyPlatform.CRM.Services.Company;
+using CompanyPlatform.CRM.Services.Notification;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.Core.Models;
 using CompanyPlatform.Core.Models.CRM;
@@ -43,6 +44,7 @@ namespace CompanyPlatform.CRM.Services.Customer
         private readonly IRepositories<CustomerSourceModel> _sourceRepository;
         private readonly IRepositories<CustomerAreaModel> _areaRepository;
         private readonly IRepositories<PaymentTermModel> _paymentTermRepository;
+        private readonly INotificationHelper _notificationHelper;
         private readonly ILogger<CustomerService> _logger;
         private static readonly SemaphoreSlim _codeLock = new SemaphoreSlim(1, 1);
 
@@ -59,6 +61,7 @@ namespace CompanyPlatform.CRM.Services.Customer
             IRepositories<CustomerSourceModel> sourceRepository,
             IRepositories<CustomerAreaModel> areaRepository,
             IRepositories<PaymentTermModel> paymentTermRepository,
+            INotificationHelper notificationHelper,
             ILogger<CustomerService> logger)
         {
             _repository = repository;
@@ -73,6 +76,7 @@ namespace CompanyPlatform.CRM.Services.Customer
             _sourceRepository = sourceRepository;
             _areaRepository = areaRepository;
             _paymentTermRepository = paymentTermRepository;
+            _notificationHelper = notificationHelper;
             _logger = logger;
         }
 
@@ -470,6 +474,8 @@ namespace CompanyPlatform.CRM.Services.Customer
                 }
             }
 
+            await NotifyCustomerCreatedAsync(entity);
+
             return dto;
             }
             finally
@@ -485,6 +491,14 @@ namespace CompanyPlatform.CRM.Services.Customer
             var entity = await _repository.GetByIdAsync(id);
             if (entity == null || entity.IsDeleted)
                 return false;
+
+            // Capture previous assignment and status values before mutation
+            int? oldDirectorId = entity.DirectorId;
+            int? oldBdeUserId = entity.BDEUserId;
+            int? oldSalesCoordinatorId = entity.SalesCoordinatorId;
+            int? oldCustomerOwnerId = entity.CustomerOwnerId;
+            int? oldCompanyStatusId = entity.CompanyStatusId;
+            bool oldIsActive = entity.IsActive;
 
             // Check duplicate Mobile Number only if Mobile was changed to a different value
             var normalizedMobile = NormalizeMobile(dto.Mobile);
@@ -658,6 +672,16 @@ namespace CompanyPlatform.CRM.Services.Customer
             entity.UpdatedDate = DateTime.UtcNow;
 
             await _repository.Update(entity);
+
+            await NotifyCustomerUpdatedAsync(
+                entity,
+                employees,
+                oldDirectorId,
+                oldBdeUserId,
+                oldSalesCoordinatorId,
+                oldCustomerOwnerId,
+                oldCompanyStatusId,
+                oldIsActive);
 
             // Handle updated addresses if supplied
             if (dto.Addresses != null && dto.Addresses.Any())
@@ -1288,6 +1312,207 @@ namespace CompanyPlatform.CRM.Services.Customer
         Task<bool> ICompanyService.DeleteCompanyAsync(int id)
         {
             return DeleteCustomerAsync(id);
+        }
+
+        private async Task NotifyCustomerCreatedAsync(CompanyModel entity)
+        {
+            try
+            {
+                var recipients = new HashSet<int>();
+                if (entity.DirectorId.HasValue && entity.DirectorId.Value > 0)
+                    recipients.Add(entity.DirectorId.Value);
+                if (entity.BDEUserId.HasValue && entity.BDEUserId.Value > 0)
+                    recipients.Add(entity.BDEUserId.Value);
+                if (entity.SalesCoordinatorId.HasValue && entity.SalesCoordinatorId.Value > 0)
+                    recipients.Add(entity.SalesCoordinatorId.Value);
+
+                if (recipients.Count == 0)
+                    return;
+
+                var customerName = ResolveCustomerDisplayName(entity);
+                var message = $"A new customer, {customerName}, has been assigned to you.";
+
+                foreach (var recipientId in recipients)
+                {
+                    await SendCustomerNotificationSafeAsync(recipientId, message, entity.CompanyId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send creation notifications for Customer {CustomerId}.", entity.CompanyId);
+            }
+        }
+
+        private async Task NotifyCustomerUpdatedAsync(
+            CompanyModel entity,
+            List<EmployeeModel> employees,
+            int? oldDirectorId,
+            int? oldBdeUserId,
+            int? oldSalesCoordinatorId,
+            int? oldCustomerOwnerId,
+            int? oldCompanyStatusId,
+            bool oldIsActive)
+        {
+            try
+            {
+                var customerName = ResolveCustomerDisplayName(entity);
+
+                // 1. Director Changed -> Newly assigned Director
+                if (oldDirectorId != entity.DirectorId &&
+                    entity.DirectorId.HasValue &&
+                    entity.DirectorId.Value > 0)
+                {
+                    await SendCustomerNotificationSafeAsync(
+                        entity.DirectorId.Value,
+                        $"You have been assigned as the Director for {customerName}.",
+                        entity.CompanyId);
+                }
+
+                // 2. Sales User Changed -> New and previous Sales User
+                if (oldBdeUserId != entity.BDEUserId)
+                {
+                    if (entity.BDEUserId.HasValue && entity.BDEUserId.Value > 0)
+                    {
+                        await SendCustomerNotificationSafeAsync(
+                            entity.BDEUserId.Value,
+                            $"You have been assigned as the Sales User for {customerName}.",
+                            entity.CompanyId);
+                    }
+
+                    if (oldBdeUserId.HasValue && oldBdeUserId.Value > 0)
+                    {
+                        var newSalesUserName = ResolveEmployeeName(employees, entity.BDEUserId);
+                        var prevMsg = !string.IsNullOrWhiteSpace(newSalesUserName)
+                            ? $"Sales User for {customerName} has been reassigned to {newSalesUserName}."
+                            : $"You are no longer assigned as the Sales User for {customerName}.";
+
+                        await SendCustomerNotificationSafeAsync(oldBdeUserId.Value, prevMsg, entity.CompanyId);
+                    }
+                }
+
+                // 3. Sales Co-ordinator Changed -> New and previous Sales Co-ordinator
+                if (oldSalesCoordinatorId != entity.SalesCoordinatorId)
+                {
+                    if (entity.SalesCoordinatorId.HasValue && entity.SalesCoordinatorId.Value > 0)
+                    {
+                        await SendCustomerNotificationSafeAsync(
+                            entity.SalesCoordinatorId.Value,
+                            $"You have been assigned as the Sales Co-ordinator for {customerName}.",
+                            entity.CompanyId);
+                    }
+
+                    if (oldSalesCoordinatorId.HasValue && oldSalesCoordinatorId.Value > 0)
+                    {
+                        var newCoordName = !string.IsNullOrWhiteSpace(entity.SalesCoordinatorName)
+                            ? entity.SalesCoordinatorName.Trim()
+                            : ResolveEmployeeName(employees, entity.SalesCoordinatorId);
+
+                        var prevMsg = !string.IsNullOrWhiteSpace(newCoordName)
+                            ? $"Sales Co-ordinator for {customerName} has been reassigned to {newCoordName}."
+                            : $"You are no longer assigned as the Sales Co-ordinator for {customerName}.";
+
+                        await SendCustomerNotificationSafeAsync(oldSalesCoordinatorId.Value, prevMsg, entity.CompanyId);
+                    }
+                }
+
+                // 4. Customer Owner Changed -> New Customer Owner
+                if (oldCustomerOwnerId != entity.CustomerOwnerId &&
+                    entity.CustomerOwnerId.HasValue &&
+                    entity.CustomerOwnerId.Value > 0)
+                {
+                    await SendCustomerNotificationSafeAsync(
+                        entity.CustomerOwnerId.Value,
+                        $"You have been assigned as the Customer Owner for {customerName}.",
+                        entity.CompanyId);
+                }
+
+                // 5. Customer Status Changed -> Assigned Director and Sales User (deduplicated)
+                if (oldCompanyStatusId != entity.CompanyStatusId)
+                {
+                    var statusRecipients = new HashSet<int>();
+                    if (entity.DirectorId.HasValue && entity.DirectorId.Value > 0)
+                        statusRecipients.Add(entity.DirectorId.Value);
+                    if (entity.BDEUserId.HasValue && entity.BDEUserId.Value > 0)
+                        statusRecipients.Add(entity.BDEUserId.Value);
+
+                    if (statusRecipients.Count > 0)
+                    {
+                        var statuses = (await _statusRepository.GetAll()).ToDictionary(s => s.CustomerStatusId, s => s.StatusName);
+                        string oldStatusName = oldCompanyStatusId.HasValue && statuses.TryGetValue(oldCompanyStatusId.Value, out var oName)
+                            ? oName
+                            : "Unassigned";
+                        string newStatusName = entity.CompanyStatusId.HasValue && statuses.TryGetValue(entity.CompanyStatusId.Value, out var nName)
+                            ? nName
+                            : "Updated";
+
+                        var statusMsg = $"The status of {customerName} has been updated from {oldStatusName} to {newStatusName}.";
+                        foreach (var recipientId in statusRecipients)
+                        {
+                            await SendCustomerNotificationSafeAsync(recipientId, statusMsg, entity.CompanyId);
+                        }
+                    }
+                }
+
+                // 6. Customer Deactivated / Reactivated -> Assigned Sales Team (deduplicated)
+                if (oldIsActive != entity.IsActive)
+                {
+                    var teamRecipients = new HashSet<int>();
+                    if (entity.DirectorId.HasValue && entity.DirectorId.Value > 0)
+                        teamRecipients.Add(entity.DirectorId.Value);
+                    if (entity.BDEUserId.HasValue && entity.BDEUserId.Value > 0)
+                        teamRecipients.Add(entity.BDEUserId.Value);
+                    if (entity.SalesCoordinatorId.HasValue && entity.SalesCoordinatorId.Value > 0)
+                        teamRecipients.Add(entity.SalesCoordinatorId.Value);
+                    if (entity.CustomerOwnerId.HasValue && entity.CustomerOwnerId.Value > 0)
+                        teamRecipients.Add(entity.CustomerOwnerId.Value);
+
+                    if (teamRecipients.Count > 0)
+                    {
+                        var activeMsg = entity.IsActive
+                            ? $"{customerName} has been reactivated."
+                            : $"{customerName} has been deactivated.";
+
+                        foreach (var recipientId in teamRecipients)
+                        {
+                            await SendCustomerNotificationSafeAsync(recipientId, activeMsg, entity.CompanyId);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send update notifications for Customer {CustomerId}.", entity.CompanyId);
+            }
+        }
+
+        private static string ResolveCustomerDisplayName(CompanyModel entity)
+        {
+            if (!string.IsNullOrWhiteSpace(entity.CompanyName))
+                return entity.CompanyName.Trim();
+            if (!string.IsNullOrWhiteSpace(entity.CustomerName))
+                return entity.CustomerName.Trim();
+            return $"Customer #{entity.CompanyId}";
+        }
+
+        private static string ResolveEmployeeName(List<EmployeeModel> employees, int? employeeId)
+        {
+            if (!employeeId.HasValue || employeeId.Value <= 0)
+                return string.Empty;
+
+            var emp = employees.FirstOrDefault(e => e.ID == employeeId.Value && !e.IsDeleted);
+            return emp != null ? $"{emp.FirstName} {emp.LastName}".Trim() : string.Empty;
+        }
+
+        private async Task SendCustomerNotificationSafeAsync(int employeeId, string message, int customerId)
+        {
+            try
+            {
+                await _notificationHelper.SendNotificationToEmployeeAsync(employeeId, message, "Customer", customerId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Notification delivery failed for Employee {EmployeeId} on Customer {CustomerId}.", employeeId, customerId);
+            }
         }
 #pragma warning restore CS0618
     }

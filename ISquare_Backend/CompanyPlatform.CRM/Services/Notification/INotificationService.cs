@@ -1,33 +1,14 @@
-﻿//using CompanyPlatform.CRM.Models;
-//using System;
-//using System.Collections.Generic;
-//using System.Linq;
-//using System.Text;
-//using System.Threading.Tasks;
-
-//namespace CompanyPlatform.CRM.Services.Notification
-//{
-//    internal class INotificationService
-//    {
-//        Task CreateNotificationAsync(int employeeId, string message);
-//        Task<List<Notifications>> GetNotificationsForUserAsync(int employeeId);
-//        Task MarkAllAsReadAsync(int employeeId);
-//        Task<bool> MarkAsReadAsync(int notificationId, int employeeId);
-
-
-//    }
-//}
-
-
 using CompanyPlatform.Core.Models.CRM.Notification;
 
 namespace CompanyPlatform.CRM.Services.Notification
 {
     public interface INotificationService
     {
-        Task CreateNotificationAsync(
+        Task<Notifications> CreateNotificationAsync(
             int employeeId,
-            string message);
+            string message,
+            string? entityType = null,
+            int? entityId = null);
 
         Task<List<Notifications>> GetNotificationsForUserAsync(
             int employeeId);
@@ -37,6 +18,13 @@ namespace CompanyPlatform.CRM.Services.Notification
 
         Task<bool> MarkAsReadAsync(
             int notificationId,
+            int employeeId);
+
+        Task<bool> DeleteNotificationAsync(
+            int notificationId,
+            int employeeId);
+
+        Task ClearAllNotificationsAsync(
             int employeeId);
     }
 }

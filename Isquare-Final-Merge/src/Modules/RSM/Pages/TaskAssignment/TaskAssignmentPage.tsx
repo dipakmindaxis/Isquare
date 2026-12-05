@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CheckSquare, CheckCircle2, Paperclip, Flag, History } from "lucide-react";
 import { TasksMaster } from "../SalesActivities/Components/TasksMaster";
@@ -59,11 +59,32 @@ export const TaskAssignmentPage: React.FC = () => {
   const initialTab: TaskAssignmentTab =
     queryTab && validTabs.includes(queryTab) ? queryTab : "tasks";
 
+  const rawTaskId = searchParams.get("taskId");
+  const parsedTaskId = rawTaskId ? Number(rawTaskId) : NaN;
+  const initialTaskId =
+    !Number.isNaN(parsedTaskId) && parsedTaskId > 0 ? parsedTaskId : null;
+
   const [activeTab, setActiveTab] = useState<TaskAssignmentTab>(initialTab);
+
+  useEffect(() => {
+    if (queryTab && validTabs.includes(queryTab)) {
+      setActiveTab(queryTab);
+    } else if (initialTaskId) {
+      setActiveTab("tasks");
+    }
+  }, [queryTab, initialTaskId]);
 
   const handleSelectTab = (tabId: TaskAssignmentTab) => {
     setActiveTab(tabId);
     setSearchParams(tabId === "tasks" ? {} : { tab: tabId });
+  };
+
+  const handleInitialTaskHandled = () => {
+    if (searchParams.has("taskId")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("taskId");
+      setSearchParams(next, { replace: true });
+    }
   };
 
   return (
@@ -109,7 +130,12 @@ export const TaskAssignmentPage: React.FC = () => {
 
       {/* Active Tab View */}
       <div className="w-full">
-        {activeTab === "tasks" && <TasksMaster />}
+        {activeTab === "tasks" && (
+          <TasksMaster
+            initialTaskId={initialTaskId}
+            onInitialTaskHandled={handleInitialTaskHandled}
+          />
+        )}
         {activeTab === "status" && <TaskStatusMaster isTab={true} />}
         {activeTab === "attachments" && <TaskAttachmentMaster isTab={true} />}
         {activeTab === "priority" && <PriorityMaster isTab={true} />}

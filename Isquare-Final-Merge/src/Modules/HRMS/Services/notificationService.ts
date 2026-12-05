@@ -4,7 +4,7 @@ import type { Notification } from '../../../features/Notifications/notificationS
 
 export const getNotifications = async (): Promise<Notification[]> => {
     const response = await apiClient.get<Notification[]>(API_ENDPOINTS.Notifications);
-    return response.data;
+    return Array.isArray(response.data) ? response.data : [];
 };
 
 export const markAllNotificationsAsRead = async (): Promise<void> => {
@@ -14,4 +14,14 @@ export const markAllNotificationsAsRead = async (): Promise<void> => {
 export const markNotificationAsRead = async (notificationId: number): Promise<void> => {
     const url = `${API_ENDPOINTS.Notifications}/${notificationId}/read`;
     await apiClient.put(url);
+};
+
+export const deleteNotification = async (notificationId: number): Promise<void> => {
+    const url = `${API_ENDPOINTS.Notifications}/${notificationId}`;
+    await apiClient.delete(url);
+};
+
+export const clearAllNotifications = async (): Promise<void> => {
+    const url = `${API_ENDPOINTS.Notifications}/clear-all`;
+    await apiClient.delete(url);
 };

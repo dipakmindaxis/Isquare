@@ -258,9 +258,9 @@ builder.Services.AddScoped<IEmployeeTDSService, EmployeeTDSService>();
 builder.Services.AddScoped<IEmployeeStatutoryDetailsService, EmployeeStatutoryDetailsService>();
 builder.Services.AddScoped<IEmployeeDocumentService, EmployeeDocumentService>();
 builder.Services.AddScoped<IAccessControlService, AccessControlService>();
-//builder.Services.AddScoped<INotificationQueueService, NotificationQueueService>();
-//builder.Services.AddScoped<INotificationLogsService, NotificationLogsService>();
-//builder.Services.AddScoped<INotificationQueueService, NotificationQueueService>();
+builder.Services.AddScoped<INotificationQueueService, NotificationQueueService>();
+builder.Services.AddScoped<INotificationLogsService, NotificationLogsService>();
+builder.Services.AddScoped<INotificationQueueService, NotificationQueueService>();
 builder.Services.AddScoped<IActivityTypeService, ActivityTypeService>();
 builder.Services.AddScoped<IActivityLogService, ActivityLogService>();
 builder.Services.AddScoped<ISalesActivityService, SalesActivityService>();
@@ -278,8 +278,11 @@ builder.Services.AddScoped<ITaskAssignmentsService, TaskAssignmentsService>();
 builder.Services.AddScoped<ITaskAssignmentService, TaskAssignmentService>();
 
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddSingleton<IUserConnectionService, UserConnectionService>();
+builder.Services.AddScoped<INotificationHelper, NotificationHelper>();
 builder.Services.AddScoped<INotificationQueueService, NotificationQueueService>();
 builder.Services.AddScoped<INotificationLogsService, NotificationLogsService>();
+builder.Services.AddHostedService<UpcomingEventNotificationService>();
 
  
 builder.Services.AddScoped<ICustomerService, CustomerService>();
@@ -471,6 +474,7 @@ app.UseCors("AllowReactApp");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<NotificationHub>("/notificationHub");
 app.Run();
 
 

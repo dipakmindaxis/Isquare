@@ -28,6 +28,7 @@ import { exportToExcel } from "../../../../Utils/exportToExcel";
 import { listingTableStyles } from "../../../../Components/Common/listingTableStyles";
 import {
   getCustomers,
+  getCustomerById,
   deleteCustomer,
   updateCustomer,
 } from "./Services/CustomerService";
@@ -222,6 +223,46 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
       setActiveTab(urlTab);
     }
   }, [urlTab, validTabs, activeTab]);
+
+  // Open View Customer Modal when navigated from a notification (?customerId=123)
+  useEffect(() => {
+    const customerIdParam = searchParams.get("customerId");
+    if (!customerIdParam) return;
+
+    const targetId = Number(customerIdParam);
+    if (!Number.isInteger(targetId) || targetId <= 0) return;
+
+    setActiveTab("customers");
+
+    let cancelled = false;
+    getCustomerById(targetId)
+      .then((item) => {
+        if (cancelled) return;
+        const resolvedId = Number(item.customerId || item.companyId || 0);
+        if (resolvedId > 0) {
+          setSelectedCustomerId(resolvedId);
+          setIsViewModalOpen(true);
+        } else {
+          toast.error("Customer not found or has been deleted.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Customer not found or you do not have access.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete("customerId");
+          setSearchParams(nextParams, { replace: true });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
 
   const handleSelectTab = (tabId: CustomerMasterTab) => {
     setActiveTab(tabId);

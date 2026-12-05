@@ -283,25 +283,27 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
 
     setIsLoading(true);
 
-    // Resolve assignedTo ID from assignees list
-    let resolvedAssignedToId = 1;
+    // Resolve assignedTo ID from assignees list (no fallback to ID 1)
     const matchedAssignee = assignees.find((a) => {
       const full = `${a.name} (${a.designation})`.toLowerCase();
       return full === assignedTo.toLowerCase() || a.name.toLowerCase() === assignedTo.toLowerCase();
     });
-    if (matchedAssignee && matchedAssignee.id > 0) {
-      resolvedAssignedToId = matchedAssignee.id;
+    if (!matchedAssignee || matchedAssignee.id <= 0) {
+      toast.error("Please select a valid Assigned To employee.");
+      return;
     }
+    const resolvedAssignedToId = matchedAssignee.id;
 
-    // Resolve assignedBy ID from assignors list
-    let resolvedAssignedById = Number(user?.employeeId || 1);
+    // Resolve assignedBy ID from assignors list (no fallback to ID 1)
     const matchedAssignor = assignors.find((a) => {
       const full = `${a.name} (${a.designation})`.toLowerCase();
       return full === assignedBy.toLowerCase() || a.name.toLowerCase() === assignedBy.toLowerCase();
     });
-    if (matchedAssignor && matchedAssignor.id > 0) {
-      resolvedAssignedById = matchedAssignor.id;
+    if (!matchedAssignor || matchedAssignor.id <= 0) {
+      toast.error("Please select a valid Assigned By employee.");
+      return;
     }
+    const resolvedAssignedById = matchedAssignor.id;
 
     // Resolve customer name
     const matchedCust = customers.find(

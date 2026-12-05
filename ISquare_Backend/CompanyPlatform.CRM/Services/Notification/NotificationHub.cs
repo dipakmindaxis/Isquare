@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using System.Security.Claims;
 
@@ -25,12 +25,16 @@ namespace CompanyPlatform.CRM.Services.Notification
 
             if (int.TryParse(
                     employeeIdString,
-                    out var employeeId))
+                    out var employeeId) && employeeId > 0)
             {
                 _userConnectionService
                     .AddUserConnection(
                         employeeId,
                         Context.ConnectionId);
+
+                await Groups.AddToGroupAsync(
+                    Context.ConnectionId,
+                    $"employee_{employeeId}");
             }
 
             await base.OnConnectedAsync();
@@ -45,10 +49,16 @@ namespace CompanyPlatform.CRM.Services.Notification
 
             if (int.TryParse(
                     employeeIdString,
-                    out var employeeId))
+                    out var employeeId) && employeeId > 0)
             {
                 _userConnectionService
-                    .RemoveUserConnection(employeeId);
+                    .RemoveUserConnection(
+                        employeeId,
+                        Context.ConnectionId);
+
+                await Groups.RemoveFromGroupAsync(
+                    Context.ConnectionId,
+                    $"employee_{employeeId}");
             }
 
             await base.OnDisconnectedAsync(exception);
