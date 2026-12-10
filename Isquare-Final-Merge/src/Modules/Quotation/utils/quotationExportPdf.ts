@@ -393,6 +393,20 @@ async function generateProgrammaticPdf(
     author: "iSQUARE Safety Equipments Pvt. Ltd.",
   });
 
+  // 2. Company Details Resolution
+  const companyName = companyProfile?.companyName || "iSQUARE Safety Equipments Pvt. Ltd.";
+  const companyAddress = companyProfile?.address
+    ? [
+      companyProfile.address,
+      companyProfile.city,
+      companyProfile.state ? `${companyProfile.state} - ${companyProfile.pinCode || ""}` : companyProfile.pinCode,
+      companyProfile.country || "India",
+    ].filter(Boolean).join(", ")
+    : "Plot 14, Electronic Zone, MIDC, pune, Maharashtra - 400710, India";
+  const companyPhone = companyProfile?.phone || (companyProfile as any)?.mobileNo || "+91 98201 44521";
+  const companyEmail = companyProfile?.email || "sales@isquare.com";
+  const companyGstin = companyProfile?.gstin || "27AAAAA0000k";
+  const companyPan = companyProfile?.pan || "SPDE2343R";
   // 2. Company Details Resolution (Quotation Defaults -> Company Profile -> fallback)
   const [quotationDefault, liveCompanyProfile] = await Promise.all([
     fetchQuotationDefaultSafe(),
@@ -418,6 +432,17 @@ async function generateProgrammaticPdf(
     doc.text("ISQUARE SAFETY", headerStartX, 15);
   }
 
+  // Thin vertical navy divider between logo and company details
+  doc.setDrawColor(0, 43, 85); // #002B55
+  doc.setLineWidth(0.35);
+  doc.line(PAGE_MARGIN + 23.5, 7, PAGE_MARGIN + 23.5, 23.5);
+
+  // Center/Right Section: Company Name & Details
+  const centerCenterX = (PAGE_MARGIN + 24 + rightX) / 2;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(0, 43, 85); // #002B55
+  doc.text("Isquare Safety Equipments Private Limited", centerCenterX, 10.5, { align: "center" });
   const headerDetailsCenterX = headerStartX + logoW + gapBetweenLogoAndText + detailsBlockW / 2;
   doc.setFont("times", "bold");
   doc.setFontSize(17.5);
