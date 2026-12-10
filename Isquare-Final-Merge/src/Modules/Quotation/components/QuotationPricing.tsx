@@ -3,10 +3,10 @@ import {
   Plus,
   Trash2,
   IndianRupee,
-  Calculator,
 } from "lucide-react";
 import type { QuotationCharge } from "../models/quotationModels";
 import { formatINR } from "../utils/quotationCalculations";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 
 interface QuotationPricingProps {
   freightCharges: number;
@@ -177,176 +177,128 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header matching Customer Master reference */}
-      <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl bg-orange-50 border border-[#FF7900]/30 flex items-center justify-center text-[#FF7900] shrink-0 shadow-xs">
-          <Calculator size={18} />
-        </div>
-        <div>
-          <h4 className="text-sm font-bold text-gray-900 tracking-tight">
-            Pricing &amp; Charges
-          </h4>
-        </div>
-      </div>
+    <div className="space-y-5">
+      {/* Clean 2-Column Form Layout (no nested card) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 items-start">
+        {/* 1. FREIGHT CHARGES */}
+        <div className="space-y-2">
+          <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block">
+            FREIGHT CHARGES
+          </label>
+          <SearchableSelect
+            value={selectedFreightType}
+            onChange={(val) => handleFreightTypeChange(val ? String(val) : "")}
+            options={[
+              { value: "Custom value", label: "Custom value" },
+              { value: "Extra at actual", label: "Extra at actual" },
+              { value: "Inclusive", label: "Inclusive" },
+              { value: "To-pay basis", label: "To-pay basis" },
+            ]}
+            placeholder="Select Option"
+            isDisabled={disabled}
+            className="text-sm text-gray-800"
+          />
 
-      {/* 3-Column Responsive Grid matching Reference Customer Master */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* 1. FREIGHT CHARGES CARD */}
-        <div className="rounded-xl border border-gray-200 bg-white p-4.5 space-y-3.5 flex flex-col justify-between shadow-xs">
-          <div className="space-y-3">
-            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-              FREIGHT CHARGES
-            </label>
-            <select
-              value={selectedFreightType}
-              onChange={(e) => handleFreightTypeChange(e.target.value)}
-              disabled={disabled}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 cursor-pointer shadow-xs"
-            >
-              <option value="">Select Option</option>
-              <option value="Custom value">Custom value</option>
-              <option value="Extra at actual">Extra at actual</option>
-              <option value="Inclusive">Inclusive</option>
-              <option value="To-pay basis">To-pay basis</option>
-            </select>
-
-            {selectedFreightType === "Custom value" && (
-              <div className="pt-1">
-                <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                  Freight Amount (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                    <IndianRupee size={14} />
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={freightCharges}
-                    onChange={(e) => handleFreightAmountChange(e.target.value)}
-                    disabled={disabled}
-                    placeholder="1500"
-                    className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {Boolean(selectedFreightType) && (
-            <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
-              <span>Effective Freight:</span>
-              <span className="font-semibold text-gray-800">
-                {formatINR(freightCharges)}
+          {selectedFreightType === "Custom value" && (
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                <IndianRupee size={14} />
               </span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={freightCharges}
+                onChange={(e) => handleFreightAmountChange(e.target.value)}
+                disabled={disabled}
+                placeholder="Freight Amount (1500)"
+                className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
             </div>
           )}
         </div>
 
-        {/* 2. INSTALLATION CARD */}
-        <div className="rounded-xl border border-gray-200 bg-white p-4.5 space-y-3.5 flex flex-col justify-between shadow-xs">
-          <div className="space-y-3">
-            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-              INSTALLATION
-            </label>
-            <select
-              value={selectedInstallationType}
-              onChange={(e) => handleInstallationTypeChange(e.target.value)}
-              disabled={disabled}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 cursor-pointer shadow-xs"
-            >
-              <option value="">Select Option</option>
-              <option value="Custom value">Custom value</option>
-              <option value="At your scope">At your scope</option>
-            </select>
+        {/* 2. INSTALLATION */}
+        <div className="space-y-2">
+          <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block">
+            INSTALLATION
+          </label>
+          <SearchableSelect
+            value={selectedInstallationType}
+            onChange={(val) =>
+              handleInstallationTypeChange(val ? String(val) : "")
+            }
+            options={[
+              { value: "Custom value", label: "Custom value" },
+              { value: "At your scope", label: "At your scope" },
+            ]}
+            placeholder="Select Option"
+            isDisabled={disabled}
+            className="text-sm text-gray-800"
+          />
 
-            {selectedInstallationType === "Custom value" && (
-              <div className="pt-1">
-                <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                  Installation Charges (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                    <IndianRupee size={14} />
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={installationCharges}
-                    onChange={(e) =>
-                      handleInstallationAmountChange(e.target.value)
-                    }
-                    disabled={disabled}
-                    placeholder="2500"
-                    className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {Boolean(selectedInstallationType) && (
-            <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
-              <span>Effective Installation:</span>
-              <span className="font-semibold text-gray-800">
-                {formatINR(installationCharges)}
+          {selectedInstallationType === "Custom value" && (
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                <IndianRupee size={14} />
               </span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={installationCharges}
+                onChange={(e) =>
+                  handleInstallationAmountChange(e.target.value)
+                }
+                disabled={disabled}
+                placeholder="Installation Charges (2500)"
+                className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
             </div>
           )}
         </div>
 
-        {/* 3. OTHER CHARGES (DESC & AMOUNT) CARD */}
-        <div className="rounded-xl border border-gray-200 bg-white p-4.5 space-y-3.5 flex flex-col justify-between shadow-xs">
-          <div className="space-y-3">
-            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-              OTHER CHARGES (DESC &amp; AMOUNT)
-            </label>
-            <input
-              type="text"
-              value={otherDesc}
-              onChange={(e) => handleOtherDescChange(e.target.value)}
-              disabled={disabled}
-              placeholder="Standard Packaging & Handling"
-              className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-            />
+        {/* 3. OTHER CHARGES DESCRIPTION */}
+        <div className="space-y-2">
+          <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block">
+            OTHER CHARGES DESC
+          </label>
+          <input
+            type="text"
+            value={otherDesc}
+            onChange={(e) => handleOtherDescChange(e.target.value)}
+            disabled={disabled}
+            placeholder="Standard Packaging & Handling"
+            className="w-full h-[40px] rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+          />
+        </div>
 
-            <div className="pt-1">
-              <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                Charge Amount (₹)
-              </label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                  <IndianRupee size={14} />
-                </span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={otherCharges}
-                  onChange={(e) => handleOtherAmountChange(e.target.value)}
-                  disabled={disabled}
-                  placeholder="800"
-                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="text-[11px] text-gray-500 flex items-center justify-between border-t border-gray-100 pt-2.5">
-            <span>Effective Other Charge:</span>
-            <span className="font-semibold text-gray-800">
-              {formatINR(otherCharges)}
+        {/* 4. OTHER CHARGE AMOUNT */}
+        <div className="space-y-2">
+          <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block">
+            OTHER CHARGE AMOUNT (₹)
+          </label>
+          <div className="relative">
+            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+              <IndianRupee size={14} />
             </span>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              value={otherCharges}
+              onChange={(e) => handleOtherAmountChange(e.target.value)}
+              disabled={disabled}
+              placeholder="800"
+              className="w-full h-[40px] rounded-lg border border-gray-300 bg-white py-2 pl-8 pr-3 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
           </div>
         </div>
       </div>
 
       {/* Additional Named Quotation Charges (Contract & Line-Item charges) */}
       <div className="pt-2 border-t border-gray-100">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between mb-2">
           <div>
             <h4 className="text-sm font-bold text-gray-900 tracking-tight">
               Additional Named Charges
@@ -420,22 +372,25 @@ export const QuotationPricing: React.FC<QuotationPricingProps> = ({
                         />
                       </td>
                       <td className="p-2.5">
-                        <select
+                        <SearchableSelect
                           value={ch.chargeType}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             handleUpdateCharge(idx, {
                               ...ch,
-                              chargeType: e.target.value as
+                              chargeType: (val ? String(val) : "Fixed") as
                                 | "Fixed"
                                 | "Percentage",
                             })
                           }
-                          disabled={disabled}
-                          className="w-full text-sm py-1.5 px-2 border border-gray-300 rounded-lg focus:outline-none focus:border-[#FF7900]"
-                        >
-                          <option value="Fixed">Fixed (₹)</option>
-                          <option value="Percentage">Percentage (%)</option>
-                        </select>
+                          options={[
+                            { value: "Fixed", label: "Fixed (₹)" },
+                            { value: "Percentage", label: "Percentage (%)" },
+                          ]}
+                          isDisabled={disabled}
+                          isClearable={false}
+                          minHeight="36px"
+                          className="text-sm"
+                        />
                       </td>
                       <td className="p-2.5">
                         <input

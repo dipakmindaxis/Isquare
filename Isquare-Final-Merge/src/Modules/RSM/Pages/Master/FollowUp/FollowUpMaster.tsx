@@ -81,7 +81,6 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
   const [itemToDelete, setItemToDelete] = useState<FollowUp | null>(null);
 
   // Wizard state
-  const [activeTab, setActiveTab] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({
     companyId: 0,
@@ -208,7 +207,6 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
       isActive: true,
     });
     setErrors({});
-    setActiveTab(0);
     setShowWizard(true);
   };
 
@@ -227,7 +225,6 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
       isActive: item.isActive !== false,
     });
     setErrors({});
-    setActiveTab(0);
     setShowWizard(true);
   };
 
@@ -586,31 +583,28 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
           </div>
         ) : null}
 
-        {/* Inline Wizard UI */}
+        {/* Single-Page Section-Wise Form (Matching Employee Module UI) */}
         {showWizard && (
-          <div className="bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden mb-8 animate-in slide-in-from-top-4 duration-500">
-            <div className="flex bg-[#00234a] p-1.5 gap-1">
-              {[
-                { label: "Follow-Up Details", icon: <Clock size={16} /> },
-                { label: "Settings & Status", icon: <Calendar size={16} /> },
-              ].map((tab, idx) => (
-                <button
-                  key={tab.label}
-                  type="button"
-                  onClick={() => setActiveTab(idx)}
-                  className={`flex-1 py-3 text-[11px] font-extrabold uppercase tracking-widest rounded-md transition-all duration-300 flex items-center justify-center gap-2 relative ${
-                    activeTab === idx
-                      ? "bg-white text-[#00234a] shadow-lg scale-[1.02] border-b-2 border-[#F37021]"
-                      : "text-white hover:bg-white/10"
-                  }`}
-                >
-                  {tab.icon} {tab.label}
-                </button>
-              ))}
+          <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden mb-8 animate-in slide-in-from-top-4 duration-300">
+            {/* Orange Header */}
+            <div className="flex items-center justify-between bg-[#FF7900] px-6 py-4 rounded-t-2xl shadow-md text-white">
+              <div className="flex items-center gap-2.5">
+                <Clock className="w-5 h-5 text-white" />
+                <h2 className="text-sm sm:text-base font-extrabold tracking-widest uppercase text-white">
+                  {editingItem ? "Edit Follow-Up" : "Create Follow-Up"}
+                </h2>
+              </div>
             </div>
 
-            <div className="p-8 bg-white min-h-[350px]">
-              {activeTab === 0 && (
+            {/* Single Page Section-Wise Content */}
+            <div className="p-6 sm:p-8 bg-gray-50/60 space-y-6">
+              {/* SECTION 1: FOLLOW-UP DETAILS */}
+              <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-xs space-y-5">
+                <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-3">
+                  <Clock size={20} className="text-[#FF7900]" />
+                  <span>Section 1 - Follow-Up Details</span>
+                </div>
+
                 <div className="grid w-full grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_280px]">
                   <div className="grid grid-cols-1 gap-x-8 gap-y-6 md:grid-cols-2">
                     {/* Customer Selection */}
@@ -720,12 +714,12 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
 
                   {/* Side Preview Card */}
                   <aside className="xl:pt-2">
-                    <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 shadow-sm text-center">
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm text-center">
                       <h3 className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-500 mb-4">
                         FOLLOW-UP PREVIEW
                       </h3>
                       <div className="mx-auto flex h-40 w-40 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-3 shadow-inner">
-                        <Building2 size={32} className="text-[#F37021] mb-1.5" />
+                        <Building2 size={32} className="text-[#FF7900] mb-1.5" />
                         <span className="text-xs font-bold text-[#00234a] truncate max-w-[140px]">
                           {getCompanyName(formData.companyId) || "Company"}
                         </span>
@@ -760,47 +754,54 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
                     </div>
                   </aside>
                 </div>
-              )}
+              </div>
 
-              {activeTab === 1 && (
-                <div className="max-w-xl space-y-6">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6">
-                    <h4 className="text-sm font-bold text-[#00234a] mb-2">Availability Status</h4>
-                    <p className="text-xs text-slate-500 mb-4">Set whether this follow-up is active in CRM operations.</p>
-                    <label className="flex items-center gap-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formData.isActive}
-                        onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
-                        className="h-5 w-5 rounded border-gray-300 text-[#00234a] focus:ring-[#F37021]"
-                      />
-                      <span className="text-sm font-semibold text-slate-700">Active and available in CRM lists</span>
-                    </label>
-                  </div>
+              {/* SECTION 2: SETTINGS & STATUS */}
+              <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-xs space-y-4">
+                <div className="flex items-center gap-2.5 text-[#FF7900] font-bold text-base border-b border-orange-100 pb-3">
+                  <Calendar size={20} className="text-[#FF7900]" />
+                  <span>Section 2 - Settings & Status</span>
                 </div>
-              )}
+                <div className="max-w-xl">
+                  <h4 className="text-sm font-bold text-[#00234a] mb-1">Availability Status</h4>
+                  <p className="text-xs text-slate-500 mb-3">Set whether this follow-up is active in CRM operations.</p>
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.isActive}
+                      onChange={(e) => setFormData((p) => ({ ...p, isActive: e.target.checked }))}
+                      className="h-4 w-4 rounded border-gray-300 text-[#FF7900] focus:ring-[#FF7900] cursor-pointer"
+                    />
+                    <span className="text-sm font-semibold text-slate-700">Active and available in CRM lists</span>
+                  </label>
+                </div>
+              </div>
             </div>
 
-            <div className="p-5 bg-gray-50 flex justify-end gap-3 border-t">
-              <button type="button" onClick={() => setShowWizard(false)} className="px-8 py-2.5 bg-gray-500 text-white rounded-lg font-normal text-sm hover:bg-gray-600 transition">
+            {/* Action Footer Bar */}
+            <div className="p-5 bg-white flex justify-end gap-3 border-t border-gray-200">
+              <button
+                type="button"
+                onClick={() => setShowWizard(false)}
+                className="px-5 py-2.5 rounded-lg border border-gray-300 text-gray-700 font-semibold text-sm hover:bg-gray-50 transition cursor-pointer"
+              >
                 Cancel
               </button>
-              {activeTab === 0 ? (
-                <button type="button" onClick={() => setActiveTab(1)} className="px-8 py-2.5 bg-[#00234a] text-white rounded-lg font-normal text-sm hover:bg-[#F37021] transition">
-                  Next
-                </button>
-              ) : (
-                <button type="button" onClick={() => setActiveTab(0)} className="px-8 py-2.5 bg-[#00234a] text-white rounded-lg font-normal text-sm hover:bg-[#F37021] transition">
-                  Back
-                </button>
-              )}
               <button
                 type="button"
                 disabled={isSaving}
                 onClick={handleSave}
-                className="px-10 py-2.5 bg-[#00234a] hover:bg-[#F37021] text-white rounded-lg font-semibold text-sm transition flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                className="px-6 py-2.5 rounded-lg bg-[#FF7900] hover:bg-[#e06800] text-white font-semibold text-sm shadow-md shadow-orange-500/20 transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
               >
-                {isSaving ? <><Loader2 className="animate-spin" size={16} /> Saving...</> : editingItem ? "Update Follow-Up" : "Save Follow-Up"}
+                {isSaving ? (
+                  <>
+                    <Loader2 className="animate-spin" size={16} /> Saving...
+                  </>
+                ) : editingItem ? (
+                  "Update Follow-Up"
+                ) : (
+                  "Save Follow-Up"
+                )}
               </button>
             </div>
           </div>

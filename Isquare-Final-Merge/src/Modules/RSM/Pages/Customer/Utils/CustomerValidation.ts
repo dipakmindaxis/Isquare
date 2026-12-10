@@ -64,3 +64,32 @@ export const validateVAN = (van?: string | null): string | null => {
   }
   return null;
 };
+
+/**
+ * Formats DD-MM-YYYY, YYYY-MM-DD, or ISO date strings into UTC ISO strings for API payloads.
+ */
+export const formatDateForApi = (dateStr?: string | null): string | null => {
+  if (!dateStr || !dateStr.trim()) return null;
+  const trimmed = dateStr.trim();
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10) - 1;
+    const year = parseInt(dmyMatch[3], 10);
+    const d = new Date(Date.UTC(year, month, day));
+    return !isNaN(d.getTime()) ? d.toISOString() : null;
+  }
+
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10) - 1;
+    const day = parseInt(ymdMatch[3], 10);
+    const d = new Date(Date.UTC(year, month, day));
+    return !isNaN(d.getTime()) ? d.toISOString() : null;
+  }
+
+  const d = new Date(trimmed);
+  return !isNaN(d.getTime()) ? d.toISOString() : null;
+};

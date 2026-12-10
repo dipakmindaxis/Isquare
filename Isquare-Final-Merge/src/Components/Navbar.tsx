@@ -33,6 +33,9 @@ import {
   markAllAsRead,
   markOneNotificationRead,
   fetchNotifications,
+  clearNotifications,
+  deleteOneNotification,
+  clearAllNotificationsThunk,
 } from "../features/Notifications/notificationSlice";
 import { markAllNotificationsAsRead } from "../Modules/HRMS/Services/notificationService";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -119,6 +122,7 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [timeTick, setTimeTick] = useState(() => Date.now());
   const notificationRef = useRef<HTMLDivElement>(null);
   const { user, logout } = useAuth();
 
@@ -318,6 +322,9 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
     if (user?.employeeId) {
       dispatch(fetchNotifications());
       startSignalRConnection(dispatch);
+    } else {
+      dispatch(clearNotifications());
+      stopSignalRConnection();
     }
 
     return () => {
@@ -328,12 +335,6 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
   const { notifications, unreadCount } = useSelector(
     (state: RootState) => state.notifications,
   );
-
-  useEffect(() => {
-    if (user?.employeeId) {
-      dispatch(fetchNotifications());
-    }
-  }, [dispatch, user?.employeeId]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -389,11 +390,51 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
     };
   }, [isNotificationOpen]);
 
+  useEffect(() => {
+    if (!isNotificationOpen) return;
+    setTimeTick(Date.now());
+    const timer = window.setInterval(() => {
+      setTimeTick(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [isNotificationOpen]);
+
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.isRead) {
       dispatch(markOneNotificationRead(notification.id));
     }
     setIsNotificationOpen(false);
+    if (
+      notification.entityType?.toLowerCase() === "task" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/task-assignment?tab=tasks&taskId=${notification.entityId}`);
+    } else if (
+      notification.entityType?.toLowerCase() === "enquiry" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/enquiries?enquiryId=${notification.entityId}`);
+    } else if (
+      notification.entityType?.toLowerCase() === "quotation" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/quotations/${notification.entityId}`);
+    } else if (
+      notification.entityType?.toLowerCase() === "customer" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/customers?customerId=${notification.entityId}`);
+    } else if (
+      notification.entityType?.toLowerCase() === "salesactivity" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/sales-activities?activityId=${notification.entityId}`);
+    }
   };
 
   const handleMarkAllRead = () => {
@@ -403,11 +444,36 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
       .catch((err) => toast.error(err.message || "Failed to mark all as read"));
   };
 
+  const handleDeleteNotification = (
+    e: React.MouseEvent,
+    notificationId: number
+  ) => {
+    e.stopPropagation();
+
+    dispatch(deleteOneNotification(notificationId))
+      .unwrap()
+      .then(() => toast.success("Notification deleted"))
+      .catch(() => toast.error("Failed to delete notification"));
+  };
+
+  const handleClearAllNotifications = () => {
+    dispatch(clearAllNotificationsThunk())
+      .unwrap()
+      .then(() => toast.success("All notifications cleared"))
+      .catch(() => toast.error("Failed to clear notifications"));
+  };
+
+  const parseNotificationUtcDate = (dateString: string): Date => {
+    const trimmed = dateString.trim();
+    const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+    return new Date(hasTimezone ? trimmed : `${trimmed}Z`);
+  };
+
   const formatTimeAgo = (dateString: string) => {
     try {
-      const date = new Date(dateString);
-      const now = new Date();
-      const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+      const date = parseNotificationUtcDate(dateString);
+      if (Number.isNaN(date.getTime())) return "";
+      const seconds = Math.floor((timeTick - date.getTime()) / 1000);
 
       if (seconds < 60) return "just now";
       const minutes = Math.floor(seconds / 60);
@@ -624,11 +690,10 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
             <button
               type="button"
               onClick={() => setIsHelpDeskMenuOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all cursor-pointer font-medium text-xs sm:text-sm ${
-                isHRMS
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all cursor-pointer font-medium text-xs sm:text-sm ${isHRMS
                   ? "text-slate-700 hover:text-[#FF7900] hover:bg-slate-100 border border-slate-200"
                   : "text-blue-800 hover:text-blue-900 bg-white/80 hover:bg-white border border-blue-400/80 shadow-2xs hover:shadow-xs"
-              }`}
+                }`}
               title="Help Desk & Support"
               aria-label="Help Desk"
             >
@@ -720,16 +785,28 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
 
             {isNotificationOpen && (
               <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-gray-200 rounded-md shadow-lg z-10">
-                <div className="p-3 flex justify-between items-center border-b">
+                <div className="p-3 flex justify-between items-center border-b gap-2">
                   <h3 className="font-semibold text-gray-800">Notifications</h3>
-                  {unreadCount > 0 && (
-                    <button
-                      onClick={handleMarkAllRead}
-                      className="text-sm text-blue-600 hover:underline"
-                    >
-                      Mark all as read
-                    </button>
-                  )}
+                  <div className="flex items-center gap-3">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAllNotifications}
+                        className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <ul className="py-1 text-sm text-gray-700 max-h-80 overflow-y-auto">
                   {notifications.length > 0 ? (
@@ -737,7 +814,7 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
                       <li
                         key={notif.id}
                         onClick={() => handleNotificationClick(notif)}
-                        className="border-b last:border-b-0 hover:bg-gray-50 cursor-pointer"
+                        className="border-b last:border-b-0 hover:bg-gray-50 cursor-pointer group"
                       >
                         <div className="px-4 py-3 flex items-start space-x-3">
                           <div className="shrink-0 pt-1">
@@ -746,16 +823,28 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
                             )}
                           </div>
 
-                          <div className="flex-1">
+                          <div className="flex-1 min-w-0">
                             <p
                               className={`text-gray-800 ${!notif.isRead ? "font-semibold" : "font-normal"}`}
                             >
                               {notif.message}
                             </p>
-                            <span className="text-xs text-gray-400 mt-1 block">
+                            <span
+                              className="text-xs text-gray-400 mt-1 block"
+                              title={parseNotificationUtcDate(notif.createdAt).toLocaleString()}
+                            >
                               {formatTimeAgo(notif.createdAt)}
                             </span>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteNotification(e, notif.id)}
+                            title="Delete notification"
+                            className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition shrink-0 cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
                         </div>
                       </li>
                     ))

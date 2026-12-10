@@ -12,7 +12,33 @@ import { getIndustries, getCustomerAreas, getPaymentTerms, getDirectors, getBdeU
 import { getDepartments as getHrmsDepartments, getDesignations as getHrmsDesignations } from "../../../../HRMS/Services/MasterDataService";
 import { getAllPaymentTerms } from "../../Master/PaymentTerm/Services/PaymentTermService";
 import { getAllContacts, getContactsByCompanyId } from "../../Master/Contact/Services/ContactService";
-import type { MasterItem } from "../Types/EnquiryTypes";
+import type {
+  Customer,
+  CustomerAreaItem,
+  DirectorItem,
+  IndustryItem,
+} from "../../Customer/Types/CustomerTypes";
+import type { PaymentTerm } from "../../Recruitment/PaymentTerm/Services/PaymentTermService";
+import type {
+  EnquiryCreatePayload,
+  EnquiryCustomerInfo,
+  EnquiryFormState,
+  EnquiryMastersState,
+  MasterItem,
+} from "../Types/EnquiryTypes";
+import {
+  buildPrimaryContactFromCustomer,
+  consolidateContactDepartments,
+  consolidateContactDesignations,
+  consolidatePaymentTerms,
+  consolidateSalesUsers,
+  enrichCustomerForEnquiry,
+  extractEnquiryApiError,
+  mapContactsToOptions,
+  mapCustomersToOptions,
+  sanitizeEnquiryPayload,
+  type EnquiryContactOption,
+} from "../Services/EnquiryFormHelpers";
 import { buttonStyles } from "../../../../../Components/Common/buttonStyles";
 import { SearchableSelect } from "../../../../../Components/Common/SearchableSelect";
 
@@ -28,36 +54,31 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
   const [isUploading, setIsUploading] = useState(false);
 
   // Form State
-  const [formData, setFormData] = useState<any>({
+  const [formData, setFormData] = useState<EnquiryFormState>({
     enquiryDate: new Date().toISOString().split("T")[0],
     enquiryNumber: "",
   });
 
   // Master Data States
-  const [customers, setCustomers] = useState<any[]>([]);
-  const [contacts, setContacts] = useState<any[]>([]);
-  const [filteredContacts, setFilteredContacts] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [contacts, setContacts] = useState<EnquiryContactOption[]>([]);
+  const [filteredContacts, setFilteredContacts] = useState<EnquiryContactOption[]>([]);
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [bdeUsersList, setBdeUsersList] = useState<MasterItem[]>([]);
-  const [industriesList, setIndustriesList] = useState<any[]>([]);
-  const [areasList, setAreasList] = useState<any[]>([]);
-  const [paymentTermsList, setPaymentTermsList] = useState<any[]>([]);
-  const [directorsList, setDirectorsList] = useState<any[]>([]);
+  const [industriesList, setIndustriesList] = useState<IndustryItem[]>([]);
+  const [areasList, setAreasList] = useState<CustomerAreaItem[]>([]);
+  const [paymentTermsList, setPaymentTermsList] = useState<Array<PaymentTerm | MasterItem>>([]);
+  const [directorsList, setDirectorsList] = useState<DirectorItem[]>([]);
   const [contactDepartments, setContactDepartments] = useState<MasterItem[]>([]);
   const [contactDesignations, setContactDesignations] = useState<MasterItem[]>([]);
 
-  const [masters, setMasters] = useState<{
-    types: MasterItem[], sources: MasterItem[], categories: MasterItem[], uoms: MasterItem[],
-    places: MasterItem[], currencies: MasterItem[], statuses: MasterItem[], stages: MasterItem[],
-    priorities: MasterItem[], territories: MasterItem[], lostReasons: MasterItem[], departments: MasterItem[],
-    activities: MasterItem[], paymentTerms: MasterItem[], salesManagers: MasterItem[]
-  }>({
+  const [masters, setMasters] = useState<EnquiryMastersState>({
     types: [], sources: [], categories: [], uoms: [], places: [], currencies: [], statuses: [], stages: [],
     priorities: [], territories: [], lostReasons: [], departments: [], activities: [], paymentTerms: [],
     salesManagers: []
   });
 
-  const [selectedCustomerInfo, setSelectedCustomerInfo] = useState<any>(null);
+  const [selectedCustomerInfo, setSelectedCustomerInfo] = useState<EnquiryCustomerInfo | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -94,60 +115,21 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
       ]);
 
       setFormData({ enquiryDate: new Date().toISOString().split("T")[0], enquiryNumber: nextNumber });
+      setSelectedCustomerInfo(null);
+      setFilteredContacts([]);
       setCustomers(custRes);
       setContacts(contRes);
 
-      // Consolidate BDE Users & Sales Executive Employees
-      const combinedBdes: any[] = [];
-      const seenBdeIds = new Set<number>();
-      const addBde = (id: number, name: string, code?: string) => {
-        if (id > 0 && name && !seenBdeIds.has(id)) {
-          seenBdeIds.add(id);
-          combinedBdes.push({ id, name, code: code || "" });
-        }
-      };
-
-      (bdeUsersRes || []).forEach((b: any) => {
-        const id = Number(b.id || b.bdeUserId || 0);
-        const name = String(b.name || b.value || b.fullName || b.userName || "").trim();
-        addBde(id, name, b.code);
-      });
-
-      (customerBdeRes || []).forEach((b: any) => {
-        const id = Number(b.id || b.bdeUserId || 0);
-        const name = String(b.name || b.value || b.fullName || b.userName || "").trim();
-        addBde(id, name, b.code);
-      });
-
-      (employeesRes || []).forEach((e: any) => {
-        const id = Number(e.id || 0);
-        const name = String(e.fullName || e.name || `${e.firstName || ""} ${e.lastName || ""}`).trim();
-        const designation = String(e.designation || e.role || "").toLowerCase();
-        if (designation.includes("bde") || designation.includes("sales") || designation.includes("exec") || combinedBdes.length === 0) {
-          addBde(id, name, e.employeeCode || e.code);
-        }
-      });
-
-      setBdeUsersList(combinedBdes);
+      setBdeUsersList(consolidateSalesUsers(bdeUsersRes || [], customerBdeRes || [], employeesRes || []));
       setIndustriesList(industriesRes || []);
       setAreasList(areasRes || []);
 
-      const combinedPaymentTerms = [
-        ...(Array.isArray(termsRes) ? termsRes : []),
-        ...(Array.isArray(customerPaymentTermsRes) ? customerPaymentTermsRes : [])
-      ];
-      setPaymentTermsList(combinedPaymentTerms);
+      const { combinedRaw, normalized: normalizedPaymentTerms } = consolidatePaymentTerms(
+        termsRes,
+        customerPaymentTermsRes
+      );
+      setPaymentTermsList(combinedRaw as Array<PaymentTerm | MasterItem>);
       setDirectorsList(directorsRes || []);
-
-      const ptMap = new Map<number, string>();
-      combinedPaymentTerms.forEach((pt: any) => {
-        const id = Number(pt.paymentTermId ?? pt.PaymentTermId ?? pt.id ?? 0);
-        const name = String(pt.paymentTermName ?? pt.PaymentTermName ?? pt.name ?? "").trim();
-        if (id && name && !ptMap.has(id)) {
-          ptMap.set(id, name);
-        }
-      });
-      const normalizedPaymentTerms = Array.from(ptMap.entries()).map(([id, name]) => ({ id, name }));
 
       setMasters({
         types, sources, categories, uoms, places, currencies, statuses, stages,
@@ -156,31 +138,8 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
         salesManagers: salesManagersRes
       });
 
-      // Consolidate HRMS & Enquiry Departments for Section 2 Contact
-      const deptMap = new Map<string, { id: number; name: string }>();
-      (departments || []).forEach((d: any) => {
-        const name = String(d.name || d.departmentName || "").trim();
-        if (name && !deptMap.has(name.toLowerCase())) {
-          deptMap.set(name.toLowerCase(), { id: Number(d.id || d.departmentId || 0), name });
-        }
-      });
-      (hrmsDepartmentsRes || []).forEach((d: any) => {
-        const name = String(d.name || d.departmentName || "").trim();
-        if (name && !deptMap.has(name.toLowerCase())) {
-          deptMap.set(name.toLowerCase(), { id: Number(d.id || d.departmentId || 0), name });
-        }
-      });
-      setContactDepartments(Array.from(deptMap.values()));
-
-      // Consolidate HRMS Designations for Section 2 Contact
-      const desigMap = new Map<string, { id: number; name: string }>();
-      (hrmsDesignationsRes || []).forEach((d: any) => {
-        const name = String(d.name || d.designationName || "").trim();
-        if (name && !desigMap.has(name.toLowerCase())) {
-          desigMap.set(name.toLowerCase(), { id: Number(d.id || d.designationId || 0), name });
-        }
-      });
-      setContactDesignations(Array.from(desigMap.values()));
+      setContactDepartments(consolidateContactDepartments(departments || [], hrmsDepartmentsRes || []));
+      setContactDesignations(consolidateContactDesignations(hrmsDesignationsRes || []));
 
     } catch (error) {
       toast.error("Failed to load initial data.");
@@ -191,12 +150,12 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
-    setFormData((prev: any) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleCustomerChange = async (selectedVal: any) => {
+  const handleCustomerChange = async (selectedVal: string | number | null) => {
     const custId = selectedVal ? Number(selectedVal) : "";
-    setFormData((prev: any) => ({
+    setFormData((prev) => ({
       ...prev,
       customerId: custId,
       contactId: "",
@@ -216,69 +175,36 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
         }
       } catch { }
 
-      // Resolve Industry Name
-      const indId = Number(cust?.industryId ?? (cust as any)?.IndustryId ?? 0);
-      const matchedInd = indId ? industriesList.find((i: any) => Number(i.industryId ?? i.IndustryId ?? i.id) === indId) : null;
-      const industryName = cust?.industryName || (cust as any)?.IndustryName || matchedInd?.industryName || matchedInd?.IndustryName || matchedInd?.name || "-";
+      const enrichedCust = enrichCustomerForEnquiry(cust, {
+        industriesList,
+        areasList,
+        paymentTermsList,
+        normalizedPaymentTerms: masters.paymentTerms,
+        directorsList,
+        salesManagers: masters.salesManagers,
+        bdeUsersList,
+      });
 
-      // Resolve Area Name
-      const arId = Number(cust?.customerAreaId ?? (cust as any)?.CustomerAreaId ?? 0);
-      const matchedAr = arId ? areasList.find((a: any) => Number(a.customerAreaId ?? a.CustomerAreaId ?? a.areaId ?? a.id) === arId) : null;
-      const customerAreaName = cust?.customerAreaName || (cust as any)?.CustomerAreaName || matchedAr?.areaName || matchedAr?.AreaName || matchedAr?.name || "-";
-
-      // Resolve Payment Term Name
-      const ptId = Number(cust?.paymentTermsId ?? (cust as any)?.PaymentTermsId ?? cust?.paymentTermId ?? (cust as any)?.PaymentTermId ?? 0);
-      const matchedPt = ptId ? (paymentTermsList.find((p: any) => Number(p.paymentTermId ?? p.PaymentTermId ?? p.id) === ptId) || masters.paymentTerms.find((p: any) => Number(p.id) === ptId)) : null;
-      const paymentTermName = cust?.paymentTermName || (cust as any)?.PaymentTermName || matchedPt?.paymentTermName || matchedPt?.PaymentTermName || matchedPt?.name || "-";
-
-      // Resolve Sales Manager / Director Name
-      const smId = Number(cust?.salesManagerId ?? (cust as any)?.SalesManagerId ?? cust?.directorId ?? (cust as any)?.DirectorId ?? 0);
-      let smName = cust?.salesManagerName || (cust as any)?.SalesManagerName || cust?.directorName || (cust as any)?.DirectorName || "";
-      if (!smName && smId) {
-        const matchedDir = directorsList.find((d: any) => Number(d.directorId ?? d.DirectorId ?? d.id) === smId);
-        if (matchedDir) {
-          smName = matchedDir.directorName || matchedDir.fullName || matchedDir.name || "";
-        }
-      }
-      if (!smName && smId) {
-        const matchedSm = masters.salesManagers.find((m: any) => Number(m.id ?? m.salesManagerId) === smId);
-        if (matchedSm) {
-          smName = matchedSm.name || (matchedSm as any)?.userName || "";
-        }
-      }
-
-      // Resolve BDE
-      const bdeId = Number(cust?.bdeUserId ?? (cust as any)?.BDEUserId ?? (cust as any)?.bdeId ?? (cust as any)?.BdeId ?? 0);
-      let bdeName = cust?.bdeUserName || (cust as any)?.BDEUserName || (cust as any)?.bdeName || "";
-      if (!bdeName && bdeId) {
-        const matchedBde = bdeUsersList.find((b: any) => Number(b.id ?? b.bdeUserId) === bdeId);
-        if (matchedBde) {
-          bdeName = matchedBde.name || (matchedBde as any)?.value || (matchedBde as any)?.userName || "";
-        }
-      }
+      const bdeId = Number(enrichedCust.bdeUserId || 0);
+      const bdeName = enrichedCust.bdeUserName && enrichedCust.bdeUserName !== "-" ? enrichedCust.bdeUserName : "";
       if (bdeId && bdeName) {
         setBdeUsersList(prev => {
-          if (!prev.some(b => Number(b.id || (b as any).bdeUserId) === bdeId)) {
-            return [{ id: bdeId, name: bdeName, code: "" } as any, ...prev];
+          if (!prev.some(b => Number(b.id) === bdeId)) {
+            return [{ id: bdeId, name: bdeName, code: "" }, ...prev];
           }
           return prev;
         });
       }
 
-      const enrichedCust = {
-        ...cust,
-        industryName: industryName !== "-" ? industryName : (cust?.industryName || "-"),
-        customerAreaName: customerAreaName !== "-" ? customerAreaName : (cust?.customerAreaName || "-"),
-        paymentTermName: paymentTermName !== "-" ? paymentTermName : (cust?.paymentTermName || "-"),
-        salesManagerName: smName || "-",
-        salesManagerId: smId,
-        bdeUserName: bdeName || "-",
-        bdeUserId: bdeId
-      };
       setSelectedCustomerInfo(enrichedCust);
 
+      const ptId = Number(cust?.paymentTermsId ?? cust?.paymentTermId ?? 0);
+      const arId = Number(cust?.customerAreaId ?? 0);
+      const smId = Number(enrichedCust.salesManagerId || 0);
+      const smName = enrichedCust.salesManagerName && enrichedCust.salesManagerName !== "-" ? enrichedCust.salesManagerName : "";
+
       // Auto-fill commercial & assignment details from customer master
-      setFormData((prev: any) => ({
+      setFormData((prev) => ({
         ...prev,
         paymentTermId: ptId || "",
         salesTerritoryId: arId || prev.salesTerritoryId,
@@ -291,32 +217,17 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
       }));
 
       // Extract primary contact details from Customer Master
-      const custName = cust?.customerName || cust?.companyName || "";
-      const custMobile = cust?.mobile || cust?.phone || cust?.mobileNumber || cust?.alternateMobile || "";
-      const custEmail = cust?.email || cust?.emailAddress || cust?.alternateEmail || "";
-      const custDept = cust?.department || (cust as any)?.departmentName || "";
-      const custDesig = cust?.designation || (cust as any)?.designationName || "";
-
-      const primaryContact: any = {
-        contactId: 0,
-        companyId: custId,
-        fullName: custName,
-        department: custDept,
-        designation: custDesig || "Primary Contact",
-        mobileNo: custMobile,
-        emailAddress: custEmail,
-        isPrimary: true
-      };
+      const primaryContact = buildPrimaryContactFromCustomer(cust, custId);
 
       // Auto-fill Section 2 immediately from customer basic details
-      setFormData((prev: any) => ({
+      setFormData((prev) => ({
         ...prev,
         contactId: 0,
-        contactName: custName,
-        departmentName: custDept,
-        designation: custDesig,
-        contactMobile: custMobile,
-        contactEmail: custEmail
+        contactName: primaryContact.fullName,
+        departmentName: primaryContact.department || "",
+        designation: primaryContact.designation === "Primary Contact" ? "" : (primaryContact.designation || ""),
+        contactMobile: primaryContact.mobileNo || "",
+        contactEmail: primaryContact.emailAddress || ""
       }));
 
       // Fetch contacts for selected customer using existing API
@@ -324,44 +235,25 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
       try {
         let customerContacts = await getContactsByCompanyId(custId);
         if (!customerContacts || customerContacts.length === 0) {
-          customerContacts = contacts.filter((c: any) => Number(c.companyId) === Number(custId));
+          customerContacts = contacts.filter((c) => Number(c.companyId) === Number(custId));
         }
 
-        const activeContacts = (customerContacts || []).filter((c: any) => c.isActive !== false && !c.isDeleted);
-        const combinedContacts = [
+        const activeContacts = (customerContacts || []).filter((c) => c.isActive !== false && !c.isDeleted);
+        const combinedContacts: EnquiryContactOption[] = [
           primaryContact,
-          ...activeContacts.filter((c: any) => c.contactId > 0 && c.fullName?.toLowerCase() !== custName.toLowerCase())
+          ...activeContacts.filter((c) => c.contactId > 0 && c.fullName?.toLowerCase() !== primaryContact.fullName.toLowerCase())
         ];
         setFilteredContacts(combinedContacts);
-
-        setFormData((prev: any) => ({
-          ...prev,
-          contactId: 0,
-          contactName: custName,
-          departmentName: custDept,
-          designation: custDesig,
-          contactMobile: custMobile,
-          contactEmail: custEmail
-        }));
       } catch (err) {
         console.error("Error loading customer contacts:", err);
         setFilteredContacts([primaryContact]);
-        setFormData((prev: any) => ({
-          ...prev,
-          contactId: 0,
-          contactName: custName,
-          departmentName: custDept,
-          designation: custDesig,
-          contactMobile: custMobile,
-          contactEmail: custEmail
-        }));
       } finally {
         setIsLoadingContacts(false);
       }
     } else {
       setSelectedCustomerInfo(null);
       setFilteredContacts([]);
-      setFormData((prev: any) => ({
+      setFormData((prev) => ({
         ...prev,
         paymentTermId: "",
         customerCreditLimit: "",
@@ -373,9 +265,9 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
     }
   };
 
-  const handleContactChange = (selectedVal: any) => {
+  const handleContactChange = (selectedVal: string | number | null) => {
     if (selectedVal === "" || selectedVal === null || selectedVal === undefined) {
-      setFormData((prev: any) => ({
+      setFormData((prev) => ({
         ...prev,
         contactId: "",
         contactName: "",
@@ -390,9 +282,9 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
     const contId = Number(selectedVal);
     const contact = filteredContacts.find(c => Number(c.contactId) === contId);
     if (contact) {
-      const dept = contact.department || (contact as any).departmentName || "";
-      const desig = (contact.isPrimary && !contact.designation) ? "" : (contact.designation || (contact as any).designationName || "");
-      setFormData((prev: any) => ({
+      const dept = contact.department || contact.departmentName || "";
+      const desig = (contact.isPrimary && !contact.designation) ? "" : (contact.designation || contact.designationName || "");
+      setFormData((prev) => ({
         ...prev,
         contactId: contId,
         contactName: contact.fullName || "",
@@ -409,9 +301,9 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
       setIsUploading(true);
       try {
         const res = await uploadEnquiryDocument(e.target.files[0]);
-        setFormData((prev: any) => ({ ...prev, documentFilePath: res.filePath, documentName: res.originalName }));
+        setFormData((prev) => ({ ...prev, documentFilePath: res.filePath, documentName: res.originalName }));
         toast.success("Document uploaded successfully");
-      } catch (err) {
+      } catch {
         toast.error("Failed to upload document");
       } finally {
         setIsUploading(false);
@@ -422,8 +314,32 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (!formData.enquiryTypeId) {
+      toast.error("Please select an Enquiry Type.");
+      return;
+    }
+    if (!formData.enquirySourceId) {
+      toast.error("Please select an Enquiry Source.");
+      return;
+    }
     if (!formData.customerId) {
       toast.error("Please select a Customer.");
+      return;
+    }
+    if (!formData.productCategoryId) {
+      toast.error("Please select a Product Category.");
+      return;
+    }
+    if (!formData.enquiryStatusId) {
+      toast.error("Please select an Enquiry Status.");
+      return;
+    }
+    if (!formData.enquiryStageId) {
+      toast.error("Please select an Enquiry Stage.");
+      return;
+    }
+    if (!formData.enquiryPriorityId) {
+      toast.error("Please select an Enquiry Priority.");
       return;
     }
 
@@ -435,73 +351,44 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
 
     setIsSubmitting(true);
     try {
-      const payload = { ...formData };
-
-      const numericFields = [
-        'enquiryTypeId', 'enquirySourceId', 'customerId', 'contactId', 'productCategoryId',
-        'unitOfMeasureId', 'placeOfSupplyId', 'expectedOrderValue', 'currencyId', 'customerBudget', 'probabilityPercentage',
-        'paymentTermId', 'customerCreditLimit', 'estimatedTaxPercent', 'enquiryStatusId', 'enquiryStageId',
-        'enquiryPriorityId', 'departmentId', 'salesTerritoryId', 'activityTypeId', 'lostReasonId',
-        'salesManagerId', 'bdeUserId'
-      ];
-
-      numericFields.forEach(field => {
-        let val = payload[field];
-        if (typeof val === 'string') {
-          val = val.replace(/%/g, '').trim();
-        }
-        if (val === "" || val === null || val === undefined || (field === 'contactId' && Number(val) === 0)) {
-          payload[field] = null;
-        } else {
-          payload[field] = Number(val);
-        }
-      });
-
+      const payload = sanitizeEnquiryPayload(formData) as unknown as EnquiryCreatePayload;
       await createEnquiry(payload);
       toast.success("Enquiry Created Successfully!");
       onSuccess();
       onClose();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Failed to create enquiry.");
+    } catch (error: unknown) {
+      toast.error(extractEnquiryApiError(error, "Failed to create enquiry."));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const customerOptions = customers.map((c: any) => {
-    const companyDisplay = (c.companyName || c.customerName || "").trim();
-    const gst = c.gstin || c.gstNumber || "";
-    return {
-      value: c.customerId,
-      label: `${c.customerCode ? `${c.customerCode} — ` : ""}${companyDisplay}${gst ? ` — ${gst}` : ""}`
-    };
-  });
+  const customerOptions = mapCustomersToOptions(customers);
 
-  const contactOptions = filteredContacts.map((c: any) => {
-    const isCustPrimary = c.isPrimary || Number(c.contactId) === 0;
-    const tag = isCustPrimary ? "(Primary Contact)" : c.designation ? `(${c.designation})` : "";
-    const dept = c.department ? `Dept: ${c.department}` : "";
-    const mob = c.mobileNo ? `Mob: ${c.mobileNo}` : "";
-    const email = c.emailAddress ? `Email: ${c.emailAddress}` : "";
+  const contactOptions = mapContactsToOptions(filteredContacts);
 
-    const extraParts = [tag, dept, mob, email].filter(Boolean).join(" — ");
-    const label = extraParts ? `${c.fullName || "Unnamed"} — ${extraParts}` : (c.fullName || "Unnamed");
-
-    return {
-      value: Number(c.contactId),
-      label
-    };
-  });
-
-  const departmentOptions = contactDepartments.map((d: any) => ({
+  const departmentOptions = contactDepartments.map((d) => ({
     value: d.name,
     label: d.name
   }));
 
-  const designationOptions = contactDesignations.map((d: any) => ({
+  const designationOptions = contactDesignations.map((d) => ({
     value: d.name,
     label: d.name
   }));
+
+  const toOptions = (items: MasterItem[]) =>
+    items.map((item) => ({ value: item.id, label: item.name }));
+
+  const setSelectField = (
+    field: keyof EnquiryFormState,
+    val: string | number | null | undefined
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: val === "" || val === null || val === undefined ? "" : Number(val),
+    }));
+  };
 
   if (!isOpen) return null;
 
@@ -554,17 +441,27 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Enquiry Type <span className="text-red-500">*</span></label>
-                    <select required name="enquiryTypeId" value={formData.enquiryTypeId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Enquiry Type</option>
-                      {masters.types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="enquiryTypeId"
+                      value={formData.enquiryTypeId || ""}
+                      onChange={(val) => setSelectField("enquiryTypeId", val)}
+                      options={toOptions(masters.types)}
+                      placeholder="Select Enquiry Type"
+                      isClearable={false}
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Enquiry Source <span className="text-red-500">*</span></label>
-                    <select required name="enquirySourceId" value={formData.enquirySourceId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Enquiry Source</option>
-                      {masters.sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="enquirySourceId"
+                      value={formData.enquirySourceId || ""}
+                      onChange={(val) => setSelectField("enquirySourceId", val)}
+                      options={toOptions(masters.sources)}
+                      placeholder="Select Enquiry Source"
+                      isClearable={false}
+                      className="text-sm"
+                    />
                   </div>
                   <div className="md:col-span-4">
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Company Name <span className="text-red-500">*</span></label>
@@ -640,7 +537,7 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                       name="departmentName"
                       value={formData.departmentName || ""}
                       onChange={(val) => {
-                        setFormData((prev: any) => ({ ...prev, departmentName: val || "" }));
+                        setFormData((prev) => ({ ...prev, departmentName: val ? String(val) : "" }));
                       }}
                       options={departmentOptions}
                       placeholder="Select or type department..."
@@ -656,7 +553,7 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                       name="designation"
                       value={formData.designation || ""}
                       onChange={(val) => {
-                        setFormData((prev: any) => ({ ...prev, designation: val || "" }));
+                        setFormData((prev) => ({ ...prev, designation: val ? String(val) : "" }));
                       }}
                       options={designationOptions}
                       placeholder="Select or type designation..."
@@ -688,10 +585,15 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   {/* Row 1 – Two Columns */}
                   <div className="md:col-span-2">
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Product Category <span className="text-red-500">*</span></label>
-                    <select required name="productCategoryId" value={formData.productCategoryId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Category</option>
-                      {masters.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="productCategoryId"
+                      value={formData.productCategoryId || ""}
+                      onChange={(val) => setSelectField("productCategoryId", val)}
+                      options={toOptions(masters.categories)}
+                      placeholder="Select Category"
+                      isClearable={false}
+                      className="text-sm"
+                    />
                   </div>
                   <div className="md:col-span-2">
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Requirement Subject <span className="text-red-500">*</span></label>
@@ -705,10 +607,14 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">UOM</label>
-                    <select name="unitOfMeasureId" value={formData.unitOfMeasureId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select UOM</option>
-                      {masters.uoms.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="unitOfMeasureId"
+                      value={formData.unitOfMeasureId || ""}
+                      onChange={(val) => setSelectField("unitOfMeasureId", val)}
+                      options={toOptions(masters.uoms)}
+                      placeholder="Select UOM"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Delivery Timeline</label>
@@ -716,10 +622,14 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Place of Supply</label>
-                    <select name="placeOfSupplyId" value={formData.placeOfSupplyId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Place of Supply</option>
-                      {masters.places.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="placeOfSupplyId"
+                      value={formData.placeOfSupplyId || ""}
+                      onChange={(val) => setSelectField("placeOfSupplyId", val)}
+                      options={toOptions(masters.places)}
+                      placeholder="Select Place of Supply"
+                      className="text-sm"
+                    />
                   </div>
 
                   {/* Row 3 – Full Width */}
@@ -750,10 +660,14 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Currency</label>
-                    <select name="currencyId" value={formData.currencyId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">INR</option>
-                      {masters.currencies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="currencyId"
+                      value={formData.currencyId || ""}
+                      onChange={(val) => setSelectField("currencyId", val)}
+                      options={toOptions(masters.currencies)}
+                      placeholder="Select Currency"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Customer Budget</label>
@@ -772,7 +686,8 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                       value={formData.probabilityPercentage !== undefined && formData.probabilityPercentage !== null ? formData.probabilityPercentage : ""}
                       onChange={(e) => {
                         const val = e.target.value.replace(/[^0-9.%]/g, '');
-                        setFormData((prev: any) => ({ ...prev, probabilityPercentage: val }));
+                        const numVal = val === "" ? "" : Number(val);
+                        setFormData((prev) => ({ ...prev, probabilityPercentage: numVal }));
                       }}
                       placeholder="e.g. 50%"
                       className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm"
@@ -780,10 +695,14 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Payment Terms</label>
-                    <select name="paymentTermId" value={formData.paymentTermId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Payment Terms</option>
-                      {masters.paymentTerms.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="paymentTermId"
+                      value={formData.paymentTermId || ""}
+                      onChange={(val) => setSelectField("paymentTermId", val)}
+                      options={toOptions(masters.paymentTerms)}
+                      placeholder="Select Payment Terms"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Customer Credit Limit</label>
@@ -806,35 +725,50 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-x-8 gap-y-6">
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Status <span className="text-red-500">*</span></label>
-                    <select required name="enquiryStatusId" value={formData.enquiryStatusId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm font-semibold text-gray-800">
-                      <option value="">Select Status</option>
-                      {masters.statuses.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="enquiryStatusId"
+                      value={formData.enquiryStatusId || ""}
+                      onChange={(val) => setSelectField("enquiryStatusId", val)}
+                      options={toOptions(masters.statuses)}
+                      placeholder="Select Status"
+                      isClearable={false}
+                      className="text-sm font-semibold"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Stage <span className="text-red-500">*</span></label>
-                    <select required name="enquiryStageId" value={formData.enquiryStageId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Stage</option>
-                      {masters.stages.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="enquiryStageId"
+                      value={formData.enquiryStageId || ""}
+                      onChange={(val) => setSelectField("enquiryStageId", val)}
+                      options={toOptions(masters.stages)}
+                      placeholder="Select Stage"
+                      isClearable={false}
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Priority <span className="text-red-500">*</span></label>
-                    <select required name="enquiryPriorityId" value={formData.enquiryPriorityId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Priority</option>
-                      {masters.priorities.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="enquiryPriorityId"
+                      value={formData.enquiryPriorityId || ""}
+                      onChange={(val) => setSelectField("enquiryPriorityId", val)}
+                      options={toOptions(masters.priorities)}
+                      placeholder="Select Priority"
+                      isClearable={false}
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Assigned Director</label>
-                    <select
+                    <SearchableSelect
                       name="directorId"
                       value={formData.directorId || formData.salesManagerId || ""}
-                      onChange={(e) => {
-                        const dId = e.target.value ? Number(e.target.value) : "";
-                        const d = directorsList.find((dir: any) => Number(dir.directorId ?? dir.DirectorId ?? dir.id) === dId);
-                        const dirName = d ? (d.directorName || d.fullName || d.name || "") : "";
-                        setFormData((prev: any) => ({
+                      onChange={(val) => {
+                        const dId = val ? Number(val) : "";
+                        const d = directorsList.find((dir) => Number(dir.directorId) === dId);
+                        const dirName = d?.directorName || "";
+                        setFormData((prev) => ({
                           ...prev,
                           directorId: dId,
                           directorName: dirName,
@@ -842,98 +776,73 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                           salesManagerName: dirName,
                         }));
                       }}
-                      className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800"
-                    >
-                      <option value="">Select Director</option>
-                      {directorsList.map((d: any) => {
-                        const id = d.directorId ?? d.DirectorId ?? d.id;
-                        const name = d.directorName || d.fullName || d.name;
-                        return (
-                          <option key={id} value={id}>
-                            {name} {d.directorCode ? `(${d.directorCode})` : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
+                      options={directorsList.map((d) => ({
+                        value: d.directorId,
+                        label: `${d.directorName}${d.directorCode ? ` (${d.directorCode})` : ""}`,
+                      }))}
+                      placeholder="Select Director"
+                      className="text-sm"
+                    />
                   </div>
 
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Assigned Sales Executive</label>
-                    <select
+                    <SearchableSelect
                       name="bdeUserId"
                       value={formData.bdeUserId || ""}
-                      onChange={(e) => {
-                        const bId = e.target.value ? Number(e.target.value) : "";
-                        const bde = bdeUsersList.find((b: any) => Number(b.id ?? b.bdeUserId) === bId);
-                        setFormData((prev: any) => ({
+                      onChange={(val) => {
+                        const bId = val ? Number(val) : "";
+                        const bde = bdeUsersList.find((b) => Number(b.id) === bId);
+                        setFormData((prev) => ({
                           ...prev,
                           bdeUserId: bId,
-                          bdeUserName: bde ? (bde.name || (bde as any).value || (bde as any).fullName || "") : "",
+                          bdeUserName: bde ? bde.name : "",
                         }));
                       }}
-                      className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800"
-                    >
-                      <option value="">Select Sales Executive</option>
-                      {bdeUsersList.map((b: any) => {
-                        const id = b.id || (b as any).bdeUserId;
-                        const name = b.name || (b as any).value || (b as any).fullName || (b as any).userName;
-                        return (
-                          <option key={id} value={id}>
-                            {name} {(b as any).code ? `(${(b as any).code})` : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
+                      options={bdeUsersList.map((b) => ({
+                        value: b.id,
+                        label: `${b.name}${b.code ? ` (${b.code})` : ""}`,
+                      }))}
+                      placeholder="Select Sales Executive"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Department</label>
-                    <select
+                    <SearchableSelect
                       name="departmentId"
                       value={formData.departmentId || ""}
-                      onChange={(e) => {
-                        const deptId = e.target.value ? Number(e.target.value) : "";
-                        const dept = masters.departments.find(d => d.id === deptId);
-                        setFormData((prev: any) => ({
+                      onChange={(val) => {
+                        const deptId = val ? Number(val) : "";
+                        const dept = masters.departments.find((d) => d.id === deptId);
+                        setFormData((prev) => ({
                           ...prev,
                           departmentId: deptId,
                           departmentMasterName: dept ? dept.name : "",
                         }));
                       }}
-                      className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800"
-                    >
-                      <option value="">Select Department</option>
-                      {masters.departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={toOptions(masters.departments)}
+                      placeholder="Select Department"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Territory</label>
-                    <select
+                    <SearchableSelect
                       name="salesTerritoryId"
                       value={formData.salesTerritoryId || ""}
-                      onChange={handleInputChange}
-                      className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800"
-                    >
-                      <option value="">Select Territory</option>
-                      {areasList && areasList.length > 0 ? (
-                        areasList.map((a: any) => {
-                          const id = a.customerAreaId ?? a.CustomerAreaId ?? a.areaId ?? a.id;
-                          const name = a.areaName ?? a.AreaName ?? a.name;
-                          return (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          );
-                        })
-                      ) : (
-                        masters.territories.map(t => (
-                          <option key={t.id} value={t.id}>{t.name}</option>
-                        ))
-                      )}
-                    </select>
+                      onChange={(val) => setSelectField("salesTerritoryId", val)}
+                      options={
+                        areasList && areasList.length > 0
+                          ? areasList.map((a) => ({
+                              value: a.customerAreaId,
+                              label: a.areaName,
+                            }))
+                          : toOptions(masters.territories)
+                      }
+                      placeholder="Select Territory"
+                      className="text-sm"
+                    />
                   </div>
                 </div>
                 <p className="text-[10px] text-gray-400 mt-2 italic">Assigned Director and Assigned Sales Executive default from Customer Master and can be selected manually.</p>
@@ -953,10 +862,14 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Next Activity Type</label>
-                    <select name="activityTypeId" value={formData.activityTypeId || ""} onChange={handleInputChange} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Next Activity Type</option>
-                      {masters.activities.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                    </select>
+                    <SearchableSelect
+                      name="activityTypeId"
+                      value={formData.activityTypeId || ""}
+                      onChange={(val) => setSelectField("activityTypeId", val)}
+                      options={toOptions(masters.activities)}
+                      placeholder="Select Next Activity Type"
+                      className="text-sm"
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Reminder</label>
@@ -980,10 +893,16 @@ const AddEnquiryModal: React.FC<AddEnquiryModalProps> = ({ isOpen, onClose, onSu
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-x-8 gap-y-6">
                   <div className="md:col-span-4">
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Lost Reason</label>
-                    <select name="lostReasonId" value={formData.lostReasonId || ""} onChange={handleInputChange} className="w-full md:w-1/4 border border-gray-300 rounded-lg px-4 py-2.5 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-200 transition bg-white text-sm text-gray-800">
-                      <option value="">Select Lost Reason</option>
-                      {masters.lostReasons.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                    </select>
+                    <div className="w-full md:w-1/4">
+                      <SearchableSelect
+                        name="lostReasonId"
+                        value={formData.lostReasonId || ""}
+                        onChange={(val) => setSelectField("lostReasonId", val)}
+                        options={toOptions(masters.lostReasons)}
+                        placeholder="Select Lost Reason"
+                        className="text-sm"
+                      />
+                    </div>
                   </div>
                   <div className="md:col-span-4">
                     <label className="text-[11px] font-extrabold text-gray-500 uppercase mb-1 tracking-widest block">Outcome / Internal Remarks</label>

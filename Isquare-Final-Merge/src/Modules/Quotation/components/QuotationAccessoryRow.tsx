@@ -8,6 +8,7 @@ import {
   STANDARD_UOMS,
 } from "../utils/quotationCalculations";
 import { resolveImageUrl } from "../services/quotationService";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 
 interface QuotationAccessoryRowProps {
   accessory: QuotationItem;
@@ -69,21 +70,20 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
             </div>
 
             {/* Catalog Selector */}
-            <select
+            <SearchableSelect
               value={accessory.itemCode || ""}
-              onChange={(e) => handleSelectPredefined(e.target.value)}
-              disabled={disabled}
-              className="w-full text-sm h-8.5 py-1 px-2.5 bg-white border border-gray-200 rounded-lg focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none"
-            >
-              <option value="">Custom Accessory...</option>
-              <optgroup label="Suggested for This Product">
-                {suggested.map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.name} ({s.code}) - ₹{s.rate.toLocaleString("en-IN")}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              onChange={(val) =>
+                handleSelectPredefined(val ? String(val) : "")
+              }
+              options={suggested.map((s) => ({
+                value: s.code,
+                label: `${s.name} (${s.code}) - ₹${s.rate.toLocaleString("en-IN")}`,
+              }))}
+              placeholder="Custom Accessory..."
+              isDisabled={disabled}
+              minHeight="34px"
+              className="text-sm"
+            />
 
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -179,10 +179,10 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
 
       {/* 6. UOM */}
       <td className="p-3 align-top w-28 min-w-[90px]">
-        <select
+        <SearchableSelect
           value={accessory.unitOfMeasurementId || 1}
-          onChange={(e) => {
-            const uId = parseInt(e.target.value, 10);
+          onChange={(val) => {
+            const uId = parseInt(String(val || 1), 10);
             const uMatch = uomList.find((u) => u.id === uId);
             onUpdate({
               ...accessory,
@@ -190,15 +190,15 @@ export const QuotationAccessoryRow: React.FC<QuotationAccessoryRowProps> = ({
               unitName: uMatch?.name || "Nos",
             });
           }}
-          disabled={disabled}
-          className="w-full text-xs font-semibold py-1.5 px-2 bg-white border border-gray-300 rounded text-gray-700 font-medium focus:border-[#FF7900] focus:outline-none cursor-pointer"
-        >
-          {uomList.map((uom) => (
-            <option key={`${uom.id}-${uom.name}`} value={uom.id}>
-              {uom.name}
-            </option>
-          ))}
-        </select>
+          options={uomList.map((uom) => ({
+            value: uom.id,
+            label: uom.name,
+          }))}
+          isDisabled={disabled}
+          isClearable={false}
+          minHeight="34px"
+          className="text-xs font-semibold text-gray-700"
+        />
       </td>
 
       {/* 7. Rate */}

@@ -278,14 +278,6 @@ const router = createBrowserRouter([
         element: <DocumentAddressSettingsMaster initialTab="document-type" />,
       },
       {
-        path: "sales/call-types",
-        element: <FollowUpContactUpdatesMaster initialTab="call-type" />,
-      },
-      {
-        path: "sales/meeting-types",
-        element: <FollowUpContactUpdatesMaster initialTab="meeting-type" />,
-      },
-      {
         path: "sales/activity-outcomes",
         element: <ActivityOutcomes />,
       },
@@ -392,22 +384,6 @@ const router = createBrowserRouter([
       {
         path: "master/document-type",
         element: <DocumentAddressSettingsMaster initialTab="document-type" />,
-      },
-      {
-        path: "master/call-types",
-        element: <FollowUpContactUpdatesMaster initialTab="call-type" />,
-      },
-      {
-        path: "master/call-type",
-        element: <FollowUpContactUpdatesMaster initialTab="call-type" />,
-      },
-      {
-        path: "master/meeting-types",
-        element: <FollowUpContactUpdatesMaster initialTab="meeting-type" />,
-      },
-      {
-        path: "master/meeting-type",
-        element: <FollowUpContactUpdatesMaster initialTab="meeting-type" />,
       },
       {
         path: "master/activity-outcomes",
@@ -530,22 +506,6 @@ const router = createBrowserRouter([
         element: <ContactPersonMaster />,
       },
       {
-        path: "contact-types",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
-      },
-      {
-        path: "contact-type",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
-      },
-      {
-        path: "recruitment/contact-types",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
-      },
-      {
-        path: "recruitment/contact-type",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
-      },
-      {
         path: "sales-user-manager",
         element: <RoleMaster />,
       },
@@ -608,14 +568,6 @@ const router = createBrowserRouter([
       {
         path: "master/bde-user",
         element: <RoleMaster />,
-      },
-      {
-        path: "master/contact-types",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
-      },
-      {
-        path: "master/contact-type",
-        element: <FollowUpContactUpdatesMaster initialTab="contact-types" />,
       },
       {
         path: "master/sales-user-manager",
@@ -706,10 +658,6 @@ const router = createBrowserRouter([
       { path: "/deUser", element: <RoleMaster /> },
       { path: "/recruitment/bde-users", element: <RoleMaster /> },
       { path: "/recruitment/bde-user", element: <RoleMaster /> },
-      { path: "/contact-types", element: <FollowUpContactUpdatesMaster initialTab="contact-types" /> },
-      { path: "/contact-type", element: <FollowUpContactUpdatesMaster initialTab="contact-types" /> },
-      { path: "/recruitment/contact-types", element: <FollowUpContactUpdatesMaster initialTab="contact-types" /> },
-      { path: "/recruitment/contact-type", element: <FollowUpContactUpdatesMaster initialTab="contact-types" /> },
       { path: "/sales-user-manager", element: <RoleMaster /> },
       { path: "/sales-user-managers", element: <RoleMaster /> },
       { path: "/salesusermanager", element: <RoleMaster /> },

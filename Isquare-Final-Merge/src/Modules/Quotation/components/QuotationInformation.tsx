@@ -10,6 +10,7 @@ import { getCustomerById } from "../../RSM/Pages/Customer/Services/CustomerServi
 import apiClient from "../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../API/apiConfig";
 import AddQuotationContactModal from "./AddQuotationContactModal";
+import { fetchEmployeeHierarchy } from "../utils/salesCoordinatorHelper";
 
 export interface EnquiryOption {
   enquiryId?: number;
@@ -200,7 +201,10 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
           API_ENDPOINTS.Enquiry ||
           API_ENDPOINTS.Enquiries ||
           `${API_ENDPOINTS.BaseUrl}/Enquiry`;
-        const response = await apiClient.get<any>(endpoint);
+        const [response, employees] = await Promise.all([
+          apiClient.get<any>(endpoint),
+          fetchEmployeeHierarchy(),
+        ]);
         const data = response.data;
         const list: any[] = Array.isArray(data)
           ? data
@@ -245,8 +249,19 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
 
           const eqDate = eq.enquiryDate || eq.date || "";
           const eqType = eq.enquiryTypeName || eq.enquiryType || "";
-          const scName = eq.salesManagerName || eq.bdeUserName || eq.salesCoordinatorName || "";
-          const scPhone = eq.contactMobile || eq.salesManagerMobile || eq.bdeUserMobile || "";
+          const bdeId = eq.bdeUserId ? Number(eq.bdeUserId) : undefined;
+          const rawScName = eq.bdeUserName || eq.salesCoordinatorName || eq.salesManagerName || "";
+          const matchedEmp =
+            (bdeId && employees.find((emp) => emp.id === bdeId)) ||
+            (rawScName
+              ? employees.find(
+                  (emp) =>
+                    emp.fullName.trim().toLowerCase() === rawScName.trim().toLowerCase()
+                )
+              : undefined);
+          const scName = matchedEmp?.fullName || rawScName;
+          const scPhone =
+            matchedEmp?.mobileNumber || eq.bdeUserMobile || eq.salesManagerMobile || "";
 
           return {
             enquiryId: eqId,

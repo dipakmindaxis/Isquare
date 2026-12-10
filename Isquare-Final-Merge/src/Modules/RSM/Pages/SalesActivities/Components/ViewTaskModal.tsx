@@ -331,6 +331,10 @@ export const ViewTaskModal: React.FC<ViewTaskModalProps> = ({
                 value={task.companyName || "General"}
               />
               <DetailItem label="Due Date" value={task.dueDate} />
+              <DetailItem
+                label="Completion Date"
+                value={task.completionDate ? task.completionDate.split("T")[0] : null}
+              />
               <DetailItem label="Priority" value={task.priorityName} />
               <DetailItem
                 label="Status"

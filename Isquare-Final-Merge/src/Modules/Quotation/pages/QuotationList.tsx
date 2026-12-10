@@ -18,6 +18,7 @@ import {
   Download,
   Mail,
 } from "lucide-react";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import { toast } from "sonner";
 import {
   quotationService,
@@ -389,22 +390,28 @@ export const QuotationList: React.FC = () => {
             <span className="text-sm font-medium text-slate-600 whitespace-nowrap flex items-center gap-1">
               <Filter size={13} /> Status:
             </span>
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] cursor-pointer"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Sent">Sent</option>
-              <option value="Approved">Approved</option>
-              <option value="Won">Won</option>
-              <option value="Lost">Lost</option>
-              <option value="Revised">Revised</option>
-            </select>
+            <div className="w-44">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val ? String(val) : "All");
+                  setCurrentPage(1);
+                }}
+                options={[
+                  { value: "All", label: "All Statuses" },
+                  { value: "Draft", label: "Draft" },
+                  { value: "Sent", label: "Sent" },
+                  { value: "Approved", label: "Approved" },
+                  { value: "Won", label: "Won" },
+                  { value: "Lost", label: "Lost" },
+                  { value: "Revised", label: "Revised" },
+                ]}
+                placeholder="All Statuses"
+                isClearable={false}
+                minHeight="36px"
+                className="text-sm font-medium text-slate-700"
+              />
+            </div>
           </div>
 
           <div className="text-sm text-slate-500 font-medium">

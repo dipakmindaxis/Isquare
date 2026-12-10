@@ -14,6 +14,11 @@ import {
   CalendarCheck,
   AlertCircle,
   X,
+  Filter,
+  RotateCcw,
+  Building2,
+  UserCheck,
+  Tag,
 } from "lucide-react";
 
 import {
@@ -34,8 +39,17 @@ import { Line, Doughnut } from "react-chartjs-2";
 import LogoLoader from "../../../Components/Common/LogoLoader";
 import { useAuth } from "../../../hooks/useAuth";
 import { getAllCustomers, type Customer } from "../Pages/Customer/Services/CustomerService";
+import {
+  getDirectors,
+  getEmployees,
+} from "../Pages/Customer/Services/CustomerMasterDataService";
 import { getEnquiries } from "../Pages/Enquiry/Services/EnquiryService";
-import type { EnquiryDto } from "../Pages/Enquiry/Types/EnquiryTypes";
+import {
+  getEnquiryStatuses,
+  getSalesManagers,
+  getBdeUsers,
+} from "../Pages/Enquiry/Services/EnquiryMasterDataService";
+import type { EnquiryDto, MasterItem } from "../Pages/Enquiry/Types/EnquiryTypes";
 import { quotationService, salesOrderService } from "../../Quotation/services/quotationService";
 import type { Quotation, SalesOrder } from "../../Quotation/models/quotationModels";
 import { getAllTasks, isTaskCompletedStatus } from "../Pages/SalesActivities/Services/TaskService";
@@ -55,7 +69,21 @@ ChartJS.register(
 );
 
 // Date range filter options
-type DateRangeOption = "all" | "month" | "week" | "year" | "today";
+type DateRangeOption =
+  | "all"
+  | "today"
+  | "week"
+  | "month"
+  | "year"
+  | "2d"
+  | "7d"
+  | "15d"
+  | "30d"
+  | "2m"
+  | "3m"
+  | "6m"
+  | "12m"
+  | "custom";
 
 interface DateRangeItem {
   id: DateRangeOption;
@@ -64,10 +92,19 @@ interface DateRangeItem {
 
 const DATE_RANGE_OPTIONS: DateRangeItem[] = [
   { id: "all", label: "All Time" },
-  { id: "month", label: "This Month" },
-  { id: "week", label: "This Week" },
-  { id: "year", label: "This Year" },
-  { id: "today", label: "Today" },
+  { id: "today", label: "Daily (Today)" },
+  { id: "week", label: "Weekly (This Week)" },
+  { id: "month", label: "Monthly (This Month)" },
+  { id: "year", label: "Yearly (This Year)" },
+  { id: "2d", label: "Last 2 Days" },
+  { id: "7d", label: "Last 7 Days" },
+  { id: "15d", label: "Last 15 Days" },
+  { id: "30d", label: "Last 30 Days" },
+  { id: "2m", label: "Last 2 Months" },
+  { id: "3m", label: "Last 3 Months" },
+  { id: "6m", label: "Last 6 Months" },
+  { id: "12m", label: "Last 12 Months" },
+  { id: "custom", label: "Custom Date Range" },
 ];
 
 // Helper to safely parse dates across DD/MM/YYYY, DD-MM-YYYY, and ISO formats
@@ -117,11 +154,29 @@ const formatDisplayDate = (dateStr?: string | null): string => {
   });
 };
 
-// Check if a date string falls within selected date range
-const isWithinRange = (dateStr?: string | null, range: DateRangeOption = "all"): boolean => {
-  if (range === "all" || !dateStr) return true;
+// Check if a date string falls within selected date range & optional custom from/to dates
+const isWithinRange = (
+  dateStr?: string | null,
+  range: DateRangeOption = "all",
+  fromDate?: string,
+  toDate?: string
+): boolean => {
+  const hasFrom = Boolean(fromDate);
+  const hasTo = Boolean(toDate);
+  if (range === "all" && !hasFrom && !hasTo) return true;
+  if (!dateStr) return false;
   const d = parseRecordDate(dateStr);
-  if (!d) return true;
+  if (!d) return false;
+
+  if (hasFrom) {
+    const f = new Date(`${fromDate}T00:00:00`);
+    if (d < f) return false;
+  }
+  if (hasTo) {
+    const t = new Date(`${toDate}T23:59:59.999`);
+    if (d > t) return false;
+  }
+  if (range === "all" || range === "custom") return true;
 
   const now = new Date();
   if (range === "today") {
@@ -149,6 +204,26 @@ const isWithinRange = (dateStr?: string | null, range: DateRangeOption = "all"):
     return d.getFullYear() === now.getFullYear();
   }
 
+  if (range.endsWith("d")) {
+    const days = Number(range.slice(0, -1));
+    if (Number.isFinite(days) && days > 0) {
+      const cutoff = new Date();
+      cutoff.setHours(0, 0, 0, 0);
+      cutoff.setDate(cutoff.getDate() - days);
+      return d >= cutoff;
+    }
+  }
+
+  if (range.endsWith("m")) {
+    const months = Number(range.slice(0, -1));
+    if (Number.isFinite(months) && months > 0) {
+      const cutoff = new Date();
+      cutoff.setHours(0, 0, 0, 0);
+      cutoff.setMonth(cutoff.getMonth() - months);
+      return d >= cutoff;
+    }
+  }
+
   return true;
 };
 
@@ -165,9 +240,22 @@ const RSMDashboard: React.FC = () => {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [enquiryStatusMasters, setEnquiryStatusMasters] = useState<MasterItem[]>([]);
+  const [directorMasters, setDirectorMasters] = useState<any[]>([]);
+  const [salesManagerMasters, setSalesManagerMasters] = useState<MasterItem[]>([]);
+  const [bdeUserMasters, setBdeUserMasters] = useState<MasterItem[]>([]);
+  const [employeeMasters, setEmployeeMasters] = useState<any[]>([]);
 
-  // Default to "all" so dashboard reflects actual complete module listings (6, 6, 5, 2)
+  // Filter States
   const [selectedRange, setSelectedRange] = useState<DateRangeOption>("all");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [selectedDirector, setSelectedDirector] = useState<string>("");
+  const [selectedSalesUser, setSelectedSalesUser] = useState<string>("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [selectedEnquiryStatus, setSelectedEnquiryStatus] = useState<string>("");
+  const [selectedQuotationStatus, setSelectedQuotationStatus] = useState<string>("");
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
   const [isRangeDropdownOpen, setIsRangeDropdownOpen] = useState<boolean>(false);
   const [completedTaskIds, setCompletedTaskIds] = useState<Set<number>>(new Set());
 
@@ -233,11 +321,27 @@ const RSMDashboard: React.FC = () => {
           quotationService.getAll(),
           salesOrderService.getAll(),
           getAllTasks(),
+          getEnquiryStatuses(),
+          getDirectors(),
+          getSalesManagers(),
+          getBdeUsers(),
+          getEmployees(),
         ]),
         new Promise((resolve) => setTimeout(resolve, 500)), // Smooth rotation feel
       ]);
 
-      const [custRes, enqRes, quoteRes, orderRes, taskRes] = results;
+      const [
+        custRes,
+        enqRes,
+        quoteRes,
+        orderRes,
+        taskRes,
+        enqStatusRes,
+        dirRes,
+        mgrRes,
+        bdeRes,
+        empRes,
+      ] = results;
 
       // Fail condition: if core entities completely failed
       const allPrimaryFailed = [custRes, enqRes, quoteRes, orderRes, taskRes].every(
@@ -261,6 +365,21 @@ const RSMDashboard: React.FC = () => {
       }
       if (taskRes.status === "fulfilled" && Array.isArray(taskRes.value)) {
         setTasks(taskRes.value);
+      }
+      if (enqStatusRes.status === "fulfilled" && Array.isArray(enqStatusRes.value)) {
+        setEnquiryStatusMasters(enqStatusRes.value);
+      }
+      if (dirRes.status === "fulfilled" && Array.isArray(dirRes.value)) {
+        setDirectorMasters(dirRes.value);
+      }
+      if (mgrRes.status === "fulfilled" && Array.isArray(mgrRes.value)) {
+        setSalesManagerMasters(mgrRes.value);
+      }
+      if (bdeRes.status === "fulfilled" && Array.isArray(bdeRes.value)) {
+        setBdeUserMasters(bdeRes.value);
+      }
+      if (empRes.status === "fulfilled" && Array.isArray(empRes.value)) {
+        setEmployeeMasters(empRes.value);
       }
 
       // Success Toast (Design 3)
@@ -299,12 +418,28 @@ const RSMDashboard: React.FC = () => {
     setLoading(true);
 
     try {
-      const [custRes, enqRes, quoteRes, orderRes, taskRes] = await Promise.allSettled([
+      const [
+        custRes,
+        enqRes,
+        quoteRes,
+        orderRes,
+        taskRes,
+        enqStatusRes,
+        dirRes,
+        mgrRes,
+        bdeRes,
+        empRes,
+      ] = await Promise.allSettled([
         getAllCustomers(),
         getEnquiries(),
         quotationService.getAll(),
         salesOrderService.getAll(),
         getAllTasks(),
+        getEnquiryStatuses(),
+        getDirectors(),
+        getSalesManagers(),
+        getBdeUsers(),
+        getEmployees(),
       ]);
 
       if (custRes.status === "fulfilled" && Array.isArray(custRes.value)) {
@@ -321,6 +456,21 @@ const RSMDashboard: React.FC = () => {
       }
       if (taskRes.status === "fulfilled" && Array.isArray(taskRes.value)) {
         setTasks(taskRes.value);
+      }
+      if (enqStatusRes.status === "fulfilled" && Array.isArray(enqStatusRes.value)) {
+        setEnquiryStatusMasters(enqStatusRes.value);
+      }
+      if (dirRes.status === "fulfilled" && Array.isArray(dirRes.value)) {
+        setDirectorMasters(dirRes.value);
+      }
+      if (mgrRes.status === "fulfilled" && Array.isArray(mgrRes.value)) {
+        setSalesManagerMasters(mgrRes.value);
+      }
+      if (bdeRes.status === "fulfilled" && Array.isArray(bdeRes.value)) {
+        setBdeUserMasters(bdeRes.value);
+      }
+      if (empRes.status === "fulfilled" && Array.isArray(empRes.value)) {
+        setEmployeeMasters(empRes.value);
       }
     } catch (err: any) {
       console.error("CRM Dashboard API fetch error:", err);
@@ -349,39 +499,452 @@ const RSMDashboard: React.FC = () => {
     };
   }, [isRangeDropdownOpen]);
 
-  // Filtered lists based on date range
+  // Build dynamic filter options
+  const directorOptions = useMemo(() => {
+    const dirMap = new Map<string, { key: string; id?: number; name: string }>();
+    const addDir = (id?: number | null, name?: string | null) => {
+      const clean = (name || "").trim();
+      if (!clean || clean === "-") return;
+      const key = clean.toLowerCase();
+      if (!dirMap.has(key)) {
+        dirMap.set(key, { key, id: id && id > 0 ? id : undefined, name: clean });
+      } else if (id && id > 0 && !dirMap.get(key)!.id) {
+        dirMap.get(key)!.id = id;
+      }
+    };
+    directorMasters.forEach((d: any) =>
+      addDir(
+        Number(d.directorId || d.id || 0) || undefined,
+        d.directorName || d.DirectorName || d.name || d.Name
+      )
+    );
+    salesManagerMasters.forEach((m) => addDir(m.id, m.name));
+    employeeMasters.forEach((emp: any) => {
+      if ((emp.designation || "").toLowerCase().includes("director")) {
+        addDir(emp.id, emp.fullName);
+      }
+      if (emp.reportingTo && emp.reportingToName) {
+        addDir(emp.reportingTo, emp.reportingToName);
+      }
+    });
+    enquiries.forEach((e) => addDir(e.salesManagerId, e.salesManagerName));
+    return Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [directorMasters, salesManagerMasters, employeeMasters, enquiries]);
+
+  const selectedDirectorObj = useMemo(
+    () => directorOptions.find((d) => d.key === selectedDirector) || null,
+    [directorOptions, selectedDirector]
+  );
+
+  const salesUserOptions = useMemo(() => {
+    const suMap = new Map<
+      string,
+      { key: string; id?: number; name: string; directorKey?: string; directorId?: number }
+    >();
+    const addSu = (
+      id?: number | null,
+      name?: string | null,
+      directorId?: number | null,
+      directorName?: string | null
+    ) => {
+      const clean = (name || "").trim();
+      if (!clean || clean === "-") return;
+      const key = clean.toLowerCase();
+      const dirClean = (directorName || "").trim();
+      const dirKey = dirClean && dirClean !== "-" ? dirClean.toLowerCase() : undefined;
+      const existing = suMap.get(key);
+      if (!existing) {
+        suMap.set(key, {
+          key,
+          id: id && id > 0 ? id : undefined,
+          name: clean,
+          directorKey: dirKey,
+          directorId: directorId && directorId > 0 ? directorId : undefined,
+        });
+      } else {
+        if (id && id > 0 && !existing.id) existing.id = id;
+        if (dirKey && !existing.directorKey) existing.directorKey = dirKey;
+        if (directorId && directorId > 0 && !existing.directorId) existing.directorId = directorId;
+      }
+    };
+    employeeMasters.forEach((emp: any) =>
+      addSu(emp.id, emp.fullName, emp.reportingTo, emp.reportingToName)
+    );
+    bdeUserMasters.forEach((b) => addSu(b.id, b.name));
+    enquiries.forEach((e) =>
+      addSu(e.bdeUserId, e.bdeUserName, e.salesManagerId, e.salesManagerName)
+    );
+    return Array.from(suMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [employeeMasters, bdeUserMasters, enquiries]);
+
+  const filteredSalesUserOptions = useMemo(() => {
+    if (!selectedDirector) return salesUserOptions;
+    return salesUserOptions.filter((u) => {
+      if (u.directorKey && u.directorKey === selectedDirector) return true;
+      if (selectedDirectorObj?.id && u.directorId && u.directorId === selectedDirectorObj.id)
+        return true;
+      return false;
+    });
+  }, [salesUserOptions, selectedDirector, selectedDirectorObj]);
+
+  const customerOptions = useMemo(() => {
+    const map = new Map<number, string>();
+    customers.forEach((c: any) => {
+      const cid = Number(c.customerId || c.companyId || 0);
+      const cname = (c.companyName || c.customerName || "").trim();
+      if (cid > 0 && cname) map.set(cid, cname);
+    });
+    enquiries.forEach((e) => {
+      if (e.customerId > 0 && !map.has(e.customerId) && e.customerName?.trim()) {
+        map.set(e.customerId, e.customerName.trim());
+      }
+    });
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [customers, enquiries]);
+
+  const enquiryStatusOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    enquiryStatusMasters.forEach((s) => {
+      if (s.name?.trim()) map.set(s.name.trim().toLowerCase(), s.name.trim());
+    });
+    enquiries.forEach((e) => {
+      const s = (e.enquiryStatusName || "").trim();
+      if (s && !map.has(s.toLowerCase())) map.set(s.toLowerCase(), s);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [enquiryStatusMasters, enquiries]);
+
+  const quotationStatusOptions = useMemo(() => {
+    const set = new Set<string>([
+      "Draft",
+      "Sent",
+      "UnderReview",
+      "Approved",
+      "Won",
+      "Lost",
+      "Cancelled",
+      "Revised",
+      "Expired",
+    ]);
+    quotations.forEach((q) => {
+      if (q.status?.trim()) set.add(q.status.trim());
+    });
+    return Array.from(set);
+  }, [quotations]);
+
+  const enquiryQuotationStatuses = useMemo(() => {
+    const latestMap = new Map<string, Quotation>();
+    quotations.forEach((q: any) => {
+      if (q.isDeleted) return;
+      const qNum = String(q.quotationNumber ?? "").trim().toUpperCase();
+      const qId = Number(q.quotationId ?? 0);
+      const rev = Number(q.revisionNumber ?? 0);
+      const key = qNum || `ID-${qId}`;
+      const existing = latestMap.get(key) as any;
+      if (
+        !existing ||
+        rev > Number(existing.revisionNumber ?? 0) ||
+        (rev === Number(existing.revisionNumber ?? 0) && qId > Number(existing.quotationId ?? 0))
+      ) {
+        latestMap.set(key, q);
+      }
+    });
+    const eqMap: Record<number, string[]> = {};
+    latestMap.forEach((q: any) => {
+      const eid = Number(q.enquiryId ?? 0);
+      const st = String(q.status ?? "").trim();
+      if (eid > 0 && st) {
+        if (!eqMap[eid]) eqMap[eid] = [];
+        if (!eqMap[eid].some((x) => x.toLowerCase() === st.toLowerCase())) {
+          eqMap[eid].push(st);
+        }
+      }
+    });
+    return eqMap;
+  }, [quotations]);
+
+  const matchesDirectorAndSalesUser = useCallback(
+    (
+      salesManagerId?: number | null,
+      salesManagerName?: string | null,
+      bdeUserId?: number | null,
+      bdeUserName?: string | null
+    ) => {
+      if (selectedDirector) {
+        const dirNameMatch =
+          (salesManagerName || "").trim().toLowerCase() === selectedDirector;
+        const dirIdMatch =
+          Boolean(selectedDirectorObj?.id) && salesManagerId === selectedDirectorObj?.id;
+        let suReportsToDir = false;
+        if (!dirNameMatch && !dirIdMatch) {
+          const bdeKey = (bdeUserName || "").trim().toLowerCase();
+          const suEntry = salesUserOptions.find(
+            (u) => (bdeKey && u.key === bdeKey) || (bdeUserId && u.id === bdeUserId)
+          );
+          if (suEntry) {
+            suReportsToDir =
+              suEntry.directorKey === selectedDirector ||
+              Boolean(selectedDirectorObj?.id && suEntry.directorId === selectedDirectorObj.id);
+          }
+        }
+        if (!dirNameMatch && !dirIdMatch && !suReportsToDir) return false;
+      }
+
+      if (selectedSalesUser) {
+        const bdeMatch = (bdeUserName || "").trim().toLowerCase() === selectedSalesUser;
+        const mgrMatch = (salesManagerName || "").trim().toLowerCase() === selectedSalesUser;
+        if (!bdeMatch && !mgrMatch) return false;
+      }
+
+      return true;
+    },
+    [selectedDirector, selectedDirectorObj, selectedSalesUser, salesUserOptions]
+  );
+
+  // Filtered lists based on all active dashboard filters
   const filteredEnquiries = useMemo(() => {
-    if (selectedRange === "all") return enquiries;
-    return enquiries.filter((e) => isWithinRange(e.enquiryDate, selectedRange));
-  }, [enquiries, selectedRange]);
+    return enquiries.filter((e) => {
+      if (!isWithinRange(e.enquiryDate || e.createdDate, selectedRange, fromDate, toDate))
+        return false;
+      if (selectedCustomerId && String(e.customerId) !== selectedCustomerId) return false;
+      if (
+        selectedEnquiryStatus &&
+        (e.enquiryStatusName || "").trim().toLowerCase() !==
+          selectedEnquiryStatus.trim().toLowerCase()
+      )
+        return false;
+      if (selectedQuotationStatus) {
+        const linked = enquiryQuotationStatuses[e.enquiryId] || [];
+        if (selectedQuotationStatus === "NOT_QUOTED") {
+          if (linked.length > 0) return false;
+        } else if (
+          !linked.some(
+            (qs) => qs.trim().toLowerCase() === selectedQuotationStatus.trim().toLowerCase()
+          )
+        ) {
+          return false;
+        }
+      }
+      if (
+        !matchesDirectorAndSalesUser(
+          e.salesManagerId,
+          e.salesManagerName,
+          e.bdeUserId,
+          e.bdeUserName
+        )
+      )
+        return false;
+      return true;
+    });
+  }, [
+    enquiries,
+    selectedRange,
+    fromDate,
+    toDate,
+    selectedCustomerId,
+    selectedEnquiryStatus,
+    selectedQuotationStatus,
+    enquiryQuotationStatuses,
+    matchesDirectorAndSalesUser,
+  ]);
+
+  const enquiryMap = useMemo(() => {
+    const m = new Map<number, EnquiryDto>();
+    enquiries.forEach((e) => m.set(e.enquiryId, e));
+    return m;
+  }, [enquiries]);
+
+  const customerMap = useMemo(() => {
+    const m = new Map<number, Customer>();
+    customers.forEach((c: any) => {
+      const cid = Number(c.customerId || c.companyId || 0);
+      if (cid > 0) m.set(cid, c);
+    });
+    return m;
+  }, [customers]);
 
   const filteredQuotations = useMemo(() => {
-    if (selectedRange === "all") return quotations;
-    return quotations.filter((q) => isWithinRange(q.quotationDate, selectedRange));
-  }, [quotations, selectedRange]);
+    if (selectedQuotationStatus === "NOT_QUOTED") return [];
+    return quotations.filter((q) => {
+      if (!isWithinRange(q.quotationDate, selectedRange, fromDate, toDate)) return false;
+      if (selectedCustomerId && String(q.customerId) !== selectedCustomerId) return false;
+      if (
+        selectedQuotationStatus &&
+        (q.status || "").trim().toLowerCase() !== selectedQuotationStatus.trim().toLowerCase()
+      )
+        return false;
+
+      const linkedEnq = q.enquiryId ? enquiryMap.get(q.enquiryId) : undefined;
+      if (selectedEnquiryStatus) {
+        if (
+          !linkedEnq ||
+          (linkedEnq.enquiryStatusName || "").trim().toLowerCase() !==
+            selectedEnquiryStatus.trim().toLowerCase()
+        ) {
+          return false;
+        }
+      }
+
+      if (selectedDirector || selectedSalesUser) {
+        if (linkedEnq) {
+          if (
+            !matchesDirectorAndSalesUser(
+              linkedEnq.salesManagerId,
+              linkedEnq.salesManagerName,
+              linkedEnq.bdeUserId,
+              linkedEnq.bdeUserName
+            )
+          ) {
+            return false;
+          }
+        } else {
+          const cust: any = q.customerId ? customerMap.get(q.customerId) : undefined;
+          if (
+            !cust ||
+            !matchesDirectorAndSalesUser(
+              cust.directorId ?? cust.salesManagerId,
+              cust.directorName ?? cust.salesManagerName,
+              cust.bdeUserId,
+              cust.bdeUserName
+            )
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+  }, [
+    quotations,
+    selectedRange,
+    fromDate,
+    toDate,
+    selectedCustomerId,
+    selectedQuotationStatus,
+    selectedEnquiryStatus,
+    selectedDirector,
+    selectedSalesUser,
+    enquiryMap,
+    customerMap,
+    matchesDirectorAndSalesUser,
+  ]);
 
   const filteredSalesOrders = useMemo(() => {
-    if (selectedRange === "all") return salesOrders;
-    return salesOrders.filter((o) => isWithinRange(o.orderDate || o.createdAt, selectedRange));
-  }, [salesOrders, selectedRange]);
+    const allowedQuotationIds = new Set(filteredQuotations.map((q) => q.quotationId));
+    const hasExtraFilter = Boolean(
+      selectedDirector ||
+        selectedSalesUser ||
+        selectedEnquiryStatus ||
+        selectedQuotationStatus
+    );
+    return salesOrders.filter((o) => {
+      if (!isWithinRange(o.orderDate || o.createdAt, selectedRange, fromDate, toDate))
+        return false;
+      if (selectedCustomerId && String(o.customerId) !== selectedCustomerId) return false;
+      if (hasExtraFilter && o.quotationId && !allowedQuotationIds.has(o.quotationId))
+        return false;
+      return true;
+    });
+  }, [
+    salesOrders,
+    filteredQuotations,
+    selectedRange,
+    fromDate,
+    toDate,
+    selectedCustomerId,
+    selectedDirector,
+    selectedSalesUser,
+    selectedEnquiryStatus,
+    selectedQuotationStatus,
+  ]);
+
+  const filteredCustomers = useMemo(() => {
+    const hasEnquiryScopedFilter = Boolean(
+      selectedEnquiryStatus || selectedQuotationStatus || fromDate || toDate || selectedRange !== "all"
+    );
+    const filteredEnqCustomerIds = new Set(filteredEnquiries.map((e) => e.customerId));
+
+    return customers.filter((c: any) => {
+      const cid = Number(c.customerId || c.companyId || 0);
+      if (selectedCustomerId && String(cid) !== selectedCustomerId) return false;
+      if (
+        (selectedDirector || selectedSalesUser) &&
+        !matchesDirectorAndSalesUser(
+          c.directorId ?? c.salesManagerId,
+          c.directorName ?? c.salesManagerName,
+          c.bdeUserId,
+          c.bdeUserName
+        ) &&
+        !filteredEnqCustomerIds.has(cid)
+      ) {
+        return false;
+      }
+      if (hasEnquiryScopedFilter && !filteredEnqCustomerIds.has(cid)) return false;
+      return true;
+    });
+  }, [
+    customers,
+    filteredEnquiries,
+    selectedCustomerId,
+    selectedDirector,
+    selectedSalesUser,
+    selectedEnquiryStatus,
+    selectedQuotationStatus,
+    fromDate,
+    toDate,
+    selectedRange,
+    matchesDirectorAndSalesUser,
+  ]);
 
   const filteredTasks = useMemo(() => {
-    if (selectedRange === "all") return tasks;
-    return tasks.filter((t) => isWithinRange(t.dueDate || t.startDate || t.createdDate, selectedRange));
-  }, [tasks, selectedRange]);
+    return tasks.filter((t: any) => {
+      if (!isWithinRange(t.dueDate || t.startDate || t.createdDate, selectedRange, fromDate, toDate))
+        return false;
+      if (selectedCustomerId && t.customerId && String(t.customerId) !== selectedCustomerId)
+        return false;
+      if (selectedSalesUser) {
+        const assignedName = (t.assignedToName || t.bdeUserName || "").trim().toLowerCase();
+        if (assignedName && assignedName !== selectedSalesUser) return false;
+      }
+      return true;
+    });
+  }, [tasks, selectedRange, fromDate, toDate, selectedCustomerId, selectedSalesUser]);
 
-  // Actual Database Counts for KPI Cards (Consistent with module listings: 6, 6, 5, 2)
-  const totalCustomersCount = customers.length;
-  const totalEnquiriesCount = selectedRange === "all" ? enquiries.length : filteredEnquiries.length;
-  const totalQuotationsCount = selectedRange === "all" ? quotations.length : filteredQuotations.length;
+  const hasActiveFilters = Boolean(
+    selectedRange !== "all" ||
+      fromDate ||
+      toDate ||
+      selectedDirector ||
+      selectedSalesUser ||
+      selectedCustomerId ||
+      selectedEnquiryStatus ||
+      selectedQuotationStatus
+  );
+
+  const handleResetFilters = () => {
+    setSelectedRange("all");
+    setFromDate("");
+    setToDate("");
+    setSelectedDirector("");
+    setSelectedSalesUser("");
+    setSelectedCustomerId("");
+    setSelectedEnquiryStatus("");
+    setSelectedQuotationStatus("");
+  };
+
+  // Actual Database Counts for KPI Cards
+  const totalCustomersCount = filteredCustomers.length;
+  const totalEnquiriesCount = filteredEnquiries.length;
+  const totalQuotationsCount = filteredQuotations.length;
 
   const openTasksList = useMemo(() => {
-    const dataset = selectedRange === "all" ? tasks : filteredTasks;
-    return dataset.filter((t) => {
+    return filteredTasks.filter((t) => {
       if (completedTaskIds.has(t.taskId)) return false;
       return !isTaskCompletedStatus(t.taskStatusName, t.taskStatusId, t.isCompleted);
     });
-  }, [tasks, filteredTasks, selectedRange, completedTaskIds]);
+  }, [filteredTasks, completedTaskIds]);
 
   const openTasksCount = openTasksList.length;
 
@@ -415,9 +978,9 @@ const RSMDashboard: React.FC = () => {
       });
     }
 
-    // Active Quotations & Sales Orders respecting selected date range filter
-    const activeQuotations = selectedRange === "all" ? quotations : filteredQuotations;
-    const activeOrders = selectedRange === "all" ? salesOrders : filteredSalesOrders;
+    // Active Quotations & Sales Orders respecting all active dashboard filters
+    const activeQuotations = filteredQuotations;
+    const activeOrders = filteredSalesOrders;
 
     // Set of quotation IDs already converted into confirmed Sales Orders to prevent duplicate counting
     const quotationIdsWithOrder = new Set(
@@ -573,45 +1136,66 @@ const RSMDashboard: React.FC = () => {
 
   // ========================================================
   // CHART 2: ENQUIRY STATUS (100% Real API Status Breakdown)
-  // Expected: Total 6, New: 4 (67%), In Progress: 2 (33%)
   // ========================================================
   const enquiryStatusDistribution = useMemo(() => {
-    const map = new Map<string, number>();
-    const dataset = selectedRange === "all" ? enquiries : filteredEnquiries;
+    const map = new Map<string, { label: string; count: number }>();
+    const dataset = filteredEnquiries;
+
+    if (!selectedEnquiryStatus) {
+      for (const st of enquiryStatusMasters) {
+        const label = (st.name || "").trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, { label, count: 0 });
+        }
+      }
+    }
 
     for (const e of dataset) {
-      const name = (e.enquiryStatusName || "New").trim();
-      map.set(name, (map.get(name) || 0) + 1);
+      const label = (e.enquiryStatusName || "New").trim();
+      const key = label.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { label, count: 1 });
+      }
     }
 
     const total = dataset.length;
     const statusPalette: Record<string, string> = {
       new: "#FF7900", // Bright Orange
-      "in progress": "#F59E0B", // Warm Amber / Golden Yellow
+      "in progress": "#F59E0B", // Warm Amber
       progress: "#F59E0B",
-      converted: "#10B981", // Emerald
+      quoted: "#3B82F6", // Blue
+      complete: "#10B981", // Emerald
+      completed: "#10B981",
+      converted: "#10B981",
       won: "#10B981",
-      lost: "#94A3B8",
-      closed: "#94A3B8",
+      lost: "#EF4444", // Red
+      closed: "#64748B", // Slate
+      cancelled: "#94A3B8",
       "on hold": "#CBD5E1",
       hold: "#CBD5E1",
       pending: "#FBBF24",
     };
 
-    const fallbackColors = ["#FF7900", "#F59E0B", "#FBBF24", "#FCD34D", "#94A3B8"];
+    const fallbackColors = ["#FF7900", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6", "#EC4899", "#94A3B8"];
     const items: Array<{ label: string; count: number; percentage: number; color: string }> = [];
 
     let colorIdx = 0;
-    map.forEach((count, label) => {
-      const lower = label.toLowerCase();
-      const color = statusPalette[lower] || fallbackColors[colorIdx % fallbackColors.length];
+    map.forEach(({ label, count }, key) => {
+      const color = statusPalette[key] || fallbackColors[colorIdx % fallbackColors.length];
       colorIdx++;
       const percentage = total > 0 ? Math.round((count / total) * 100) : 0;
       items.push({ label, count, percentage, color });
     });
 
+    items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
     return { total, items };
-  }, [selectedRange, enquiries, filteredEnquiries]);
+  }, [filteredEnquiries, enquiryStatusMasters, selectedEnquiryStatus]);
 
   const enquiryDonutData = useMemo(() => {
     const hasData = enquiryStatusDistribution.total > 0;
@@ -641,7 +1225,7 @@ const RSMDashboard: React.FC = () => {
   // ==========================================================
   const quotationStatusDistribution = useMemo(() => {
     const map = new Map<string, number>();
-    const dataset = selectedRange === "all" ? quotations : filteredQuotations;
+    const dataset = filteredQuotations;
 
     for (const q of dataset) {
       // Strictly use actual quotation status, not approval status
@@ -675,7 +1259,7 @@ const RSMDashboard: React.FC = () => {
     });
 
     return { total, items };
-  }, [selectedRange, quotations, filteredQuotations]);
+  }, [filteredQuotations]);
 
   const quotationDonutData = useMemo(() => {
     const hasData = quotationStatusDistribution.total > 0;
@@ -718,17 +1302,17 @@ const RSMDashboard: React.FC = () => {
   }, []);
 
   // ========================================================
-  // TABLE: RECENT ENQUIRIES (Latest 5 Records from Real API)
+  // TABLE: RECENT ENQUIRIES (Latest 5 Records from Filtered Data)
   // ========================================================
   const recentEnquiriesList = useMemo(() => {
-    const sorted = [...enquiries].sort((a, b) => {
+    const sorted = [...filteredEnquiries].sort((a, b) => {
       const da = parseRecordDate(a.enquiryDate)?.getTime() || 0;
       const db = parseRecordDate(b.enquiryDate)?.getTime() || 0;
       if (da !== db) return db - da;
       return (b.enquiryId || 0) - (a.enquiryId || 0);
     });
     return sorted.slice(0, 5);
-  }, [enquiries]);
+  }, [filteredEnquiries]);
 
   // Status badge styling helper
   const getEnquiryStatusBadge = (statusName?: string) => {
@@ -823,50 +1407,247 @@ const RSMDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Date-range Selector */}
-        <div id="dashboard-date-range-menu" className="relative self-start md:self-auto">
+        {/* Right: Last 3 Months Quick Pill, Filters Toggle, Reset & Date-range Selector */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
           <button
-            onClick={() => setIsRangeDropdownOpen(!isRangeDropdownOpen)}
-            className="px-4 py-2 bg-white border border-gray-200 text-gray-700 font-medium text-xs sm:text-sm rounded-xl hover:border-[#FF7900] transition flex items-center gap-2.5 shadow-2xs cursor-pointer"
+            type="button"
+            onClick={() => {
+              setFromDate("");
+              setToDate("");
+              setSelectedRange((prev) => (prev === "3m" ? "all" : "3m"));
+            }}
+            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+              selectedRange === "3m"
+                ? "border-[#FF7900] bg-white text-[#FF7900] shadow-sm ring-1 ring-[#FF7900]/20"
+                : "border-gray-200 bg-white text-gray-600 hover:text-[#FF7900] hover:border-[#FF7900]"
+            }`}
           >
-            <Calendar size={16} className="text-[#FF7900]" />
-            <span>
-              {DATE_RANGE_OPTIONS.find((opt) => opt.id === selectedRange)?.label || "All Time"}
-            </span>
-            <ChevronDown
-              size={15}
-              className={`text-gray-500 transition-transform ${
-                isRangeDropdownOpen ? "rotate-180" : ""
-              }`}
-            />
+            <Calendar size={14} className={selectedRange === "3m" ? "text-[#FF7900]" : "text-gray-400"} />
+            <span>Last 3 Months</span>
           </button>
 
-          {/* Dropdown Options Popup */}
-          {isRangeDropdownOpen && (
-            <div className="absolute right-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1.5 animate-in fade-in zoom-in-95 duration-100">
-              {DATE_RANGE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => {
-                    setSelectedRange(opt.id);
-                    setIsRangeDropdownOpen(false);
-                  }}
-                  className={`w-full text-left px-3.5 py-2 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
-                    selectedRange === opt.id
-                      ? "bg-orange-50 text-[#FF7900] font-bold"
-                      : "text-gray-700 hover:bg-gray-50"
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  {selectedRange === opt.id && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF7900]" />
-                  )}
-                </button>
-              ))}
-            </div>
+          <button
+            type="button"
+            onClick={() => setIsFiltersExpanded((prev) => !prev)}
+            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-2 shadow-2xs cursor-pointer ${
+              isFiltersExpanded || hasActiveFilters
+                ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
+                : "border-gray-200 bg-white text-gray-700 hover:border-[#FF7900]"
+            }`}
+          >
+            <Filter size={15} />
+            <span>Filters</span>
+            {hasActiveFilters && <span className="w-2 h-2 rounded-full bg-[#FF7900]" />}
+          </button>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-3 py-2 bg-white border border-gray-200 text-gray-600 hover:text-gray-900 hover:bg-gray-50 font-medium text-xs sm:text-sm rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <RotateCcw size={14} />
+              <span>Reset</span>
+            </button>
           )}
+
+          <div id="dashboard-date-range-menu" className="relative">
+            <button
+              type="button"
+              onClick={() => setIsRangeDropdownOpen(!isRangeDropdownOpen)}
+              className="px-4 py-2 bg-white border border-gray-200 text-gray-700 font-medium text-xs sm:text-sm rounded-xl hover:border-[#FF7900] transition flex items-center gap-2.5 shadow-2xs cursor-pointer"
+            >
+              <Calendar size={16} className="text-[#FF7900]" />
+              <span>
+                {DATE_RANGE_OPTIONS.find((opt) => opt.id === selectedRange)?.label || "All Time"}
+              </span>
+              <ChevronDown
+                size={15}
+                className={`text-gray-500 transition-transform ${
+                  isRangeDropdownOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {/* Dropdown Options Popup */}
+            {isRangeDropdownOpen && (
+              <div className="absolute right-0 mt-1.5 w-48 max-h-80 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-50 py-1.5 animate-in fade-in zoom-in-95 duration-100">
+                {DATE_RANGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRange(opt.id);
+                      if (opt.id === "custom") {
+                        setIsFiltersExpanded(true);
+                      } else {
+                        setFromDate("");
+                        setToDate("");
+                      }
+                      setIsRangeDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
+                      selectedRange === opt.id
+                        ? "bg-orange-50 text-[#FF7900] font-bold"
+                        : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {selectedRange === opt.id && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF7900]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Collapsible Dashboard Filter Drawer */}
+      {isFiltersExpanded && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gray-400" />
+              <span>From Date</span>
+            </label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                if (e.target.value) setSelectedRange("custom");
+              }}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gray-400" />
+              <span>To Date</span>
+            </label>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                if (e.target.value) setSelectedRange("custom");
+              }}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-gray-400" />
+              <span>Director</span>
+            </label>
+            <select
+              value={selectedDirector}
+              onChange={(e) => {
+                const newDir = e.target.value;
+                setSelectedDirector(newDir);
+                if (newDir && selectedSalesUser) {
+                  const dirObj = directorOptions.find((d) => d.key === newDir);
+                  const stillValid = salesUserOptions.some(
+                    (u) =>
+                      u.key === selectedSalesUser &&
+                      (u.directorKey === newDir || (dirObj?.id && u.directorId === dirObj.id))
+                  );
+                  if (!stillValid) setSelectedSalesUser("");
+                }
+              }}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            >
+              <option value="">All Directors</option>
+              {directorOptions.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-gray-400" />
+              <span>Sales User</span>
+            </label>
+            <select
+              value={selectedSalesUser}
+              onChange={(e) => setSelectedSalesUser(e.target.value)}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            >
+              <option value="">All Sales Users</option>
+              {filteredSalesUserOptions.map((u) => (
+                <option key={u.key} value={u.key}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-gray-400" />
+              <span>Customer / Company</span>
+            </label>
+            <select
+              value={selectedCustomerId}
+              onChange={(e) => setSelectedCustomerId(e.target.value)}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            >
+              <option value="">All Companies</option>
+              {customerOptions.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <Tag className="w-3.5 h-3.5 text-gray-400" />
+              <span>Enquiry Status</span>
+            </label>
+            <select
+              value={selectedEnquiryStatus}
+              onChange={(e) => setSelectedEnquiryStatus(e.target.value)}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            >
+              <option value="">All Enquiry Statuses</option>
+              {enquiryStatusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-gray-400" />
+              <span>Quotation Status</span>
+            </label>
+            <select
+              value={selectedQuotationStatus}
+              onChange={(e) => setSelectedQuotationStatus(e.target.value)}
+              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
+            >
+              <option value="">All Quotation Statuses</option>
+              <option value="NOT_QUOTED">Pending Quotation (Not Quoted)</option>
+              {quotationStatusOptions.map((qs) => (
+                <option key={qs} value={qs}>
+                  {qs}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 2. KPI SUMMARY CARDS (4 Cards in One Row)                 */}
@@ -1025,7 +1806,7 @@ const RSMDashboard: React.FC = () => {
               </div>
 
               {/* Status Breakdown Legend */}
-              <div className="flex-1 min-w-0 space-y-2.5">
+              <div className="flex-1 min-w-0 max-h-44 overflow-y-auto pr-1 space-y-2">
                 {enquiryStatusDistribution.items.length > 0 ? (
                   enquiryStatusDistribution.items.map((item, idx) => (
                     <div key={idx} className="flex items-center justify-between text-xs">
@@ -1075,7 +1856,7 @@ const RSMDashboard: React.FC = () => {
               </div>
 
               {/* Status Breakdown Legend */}
-              <div className="flex-1 min-w-0 space-y-2.5">
+              <div className="flex-1 min-w-0 max-h-44 overflow-y-auto pr-1 space-y-2">
                 {quotationStatusDistribution.items.length > 0 ? (
                   quotationStatusDistribution.items.map((item, idx) => (
                     <div key={idx} className="flex items-center justify-between text-xs">

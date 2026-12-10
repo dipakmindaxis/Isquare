@@ -5,12 +5,8 @@ import CreateQuotation from "../pages/CreateQuotation";
 import QuotationDetails from "../pages/QuotationDetails";
 import QuotationRevisionList from "../pages/QuotationRevisionList";
 import QuotationApprovalList from "../pages/QuotationApprovalList";
-import QuotationCharges from "../pages/QuotationCharges";
 import QuotationDefaults from "../pages/QuotationDefaults";
 import CompanyProfile from "../pages/CompanyProfile";
-import SalesOrderList from "../pages/SalesOrderList";
-import SalesOrderDetails from "../pages/SalesOrderDetails";
-import SalesOrderItems from "../pages/SalesOrderItems";
 import ProductMaster from "../pages/ProductMaster";
 
 export const quotationRoutes: RouteObject[] = [
@@ -46,24 +42,6 @@ export const quotationRoutes: RouteObject[] = [
   {
     path: "quotations/approvals",
     element: <QuotationApprovalList />,
-  },
-  {
-    path: "quotations/charges",
-    element: <QuotationCharges />,
-  },
-
-  // Sales Order Management
-  {
-    path: "sales-orders",
-    element: <SalesOrderList />,
-  },
-  {
-    path: "sales-orders/:id",
-    element: <SalesOrderDetails />,
-  },
-  {
-    path: "sales-orders/items",
-    element: <SalesOrderItems />,
   },
 
   // Masters

@@ -4,22 +4,34 @@ using System.Linq;
 using System.Threading.Tasks;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.CRM.DTO.SalesActivity;
+using CompanyPlatform.CRM.Services.Notification;
 using Microsoft.Extensions.Logging;
 
 using SalesActivityEntity = CompanyPlatform.Core.Models.CRM.SalesActivity;
+using CompanyModel = CompanyPlatform.Core.Models.CRM.Company;
+using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 
 namespace CompanyPlatform.CRM.Services.SalesActivity
 {
     public class SalesActivityService : ISalesActivityService
     {
         private readonly IRepositories<SalesActivityEntity> _repository;
+        private readonly IRepositories<CompanyModel> _companyRepository;
+        private readonly IRepositories<EmployeeModel> _employeeRepository;
+        private readonly INotificationHelper _notificationHelper;
         private readonly ILogger<SalesActivityService> _logger;
 
         public SalesActivityService(
             IRepositories<SalesActivityEntity> repository,
+            IRepositories<CompanyModel> companyRepository,
+            IRepositories<EmployeeModel> employeeRepository,
+            INotificationHelper notificationHelper,
             ILogger<SalesActivityService> logger)
         {
             _repository = repository;
+            _companyRepository = companyRepository;
+            _employeeRepository = employeeRepository;
+            _notificationHelper = notificationHelper;
             _logger = logger;
         }
 
@@ -124,6 +136,8 @@ namespace CompanyPlatform.CRM.Services.SalesActivity
 
             _logger.LogInformation("Sales activity created with ID: {ID}", entity.ActivityId);
 
+            await NotifySalesActivityCreatedAsync(entity);
+
             return MapToDto(entity);
         }
 
@@ -138,6 +152,12 @@ namespace CompanyPlatform.CRM.Services.SalesActivity
                 _logger.LogWarning("Sales activity with ID: {ID} not found for update.", id);
                 return null;
             }
+
+            // Capture previous values before mutation
+            int? oldAssignedEmployeeId = entity.AssignedEmployeeId;
+            DateTime? oldActivityDate = entity.ActivityDate;
+            string? oldActivityTime = entity.ActivityTime;
+            string oldStatus = entity.Status;
 
             entity.ActivityCode = dto.ActivityCode ?? entity.ActivityCode;
             entity.CompanyId = dto.CompanyId ?? entity.CompanyId;
@@ -206,6 +226,13 @@ namespace CompanyPlatform.CRM.Services.SalesActivity
             await _repository.SaveChangesAsync();
 
             _logger.LogInformation("Sales activity updated with ID: {ID}", id);
+
+            await NotifySalesActivityUpdatedAsync(
+                entity,
+                oldAssignedEmployeeId,
+                oldActivityDate,
+                oldActivityTime,
+                oldStatus);
 
             return MapToDto(entity);
         }
@@ -297,6 +324,199 @@ namespace CompanyPlatform.CRM.Services.SalesActivity
                 IsActive = x.IsActive,
                 IsDeleted = x.IsDeleted
             };
+        }
+
+        private async Task NotifySalesActivityCreatedAsync(SalesActivityEntity entity)
+        {
+            try
+            {
+                var assignedEmpId = await ResolveValidEmployeeIdAsync(entity.AssignedEmployeeId, entity.AssignedEmployeeName);
+                if (!assignedEmpId.HasValue || assignedEmpId.Value <= 0)
+                    return;
+
+                var customerLabel = await ResolveCustomerLabelAsync(entity);
+                var activityTypeLabel = string.IsNullOrWhiteSpace(entity.ActivityType)
+                    ? "sales"
+                    : entity.ActivityType.Trim().ToLowerInvariant();
+
+                var message = !string.IsNullOrWhiteSpace(customerLabel)
+                    ? $"A new {activityTypeLabel} activity for {customerLabel} has been assigned to you."
+                    : $"A new {activityTypeLabel} activity ({ResolveActivityLabel(entity)}) has been assigned to you.";
+
+                await SendActivityNotificationSafeAsync(assignedEmpId.Value, message, entity.ActivityId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send creation notification for SalesActivity {ActivityId}.", entity.ActivityId);
+            }
+        }
+
+        private async Task NotifySalesActivityUpdatedAsync(
+            SalesActivityEntity entity,
+            int? oldAssignedEmployeeId,
+            DateTime? oldActivityDate,
+            string? oldActivityTime,
+            string oldStatus)
+        {
+            try
+            {
+                var newAssignedEmpId = await ResolveValidEmployeeIdAsync(entity.AssignedEmployeeId, entity.AssignedEmployeeName);
+                var oldAssignedEmpIdResolved = await ResolveValidEmployeeIdAsync(oldAssignedEmployeeId, null);
+                var customerLabel = await ResolveCustomerLabelAsync(entity);
+                var activityLabel = ResolveActivityLabel(entity);
+                var activityTypeLabel = string.IsNullOrWhiteSpace(entity.ActivityType)
+                    ? "sales"
+                    : entity.ActivityType.Trim().ToLowerInvariant();
+                var targetContext = !string.IsNullOrWhiteSpace(customerLabel)
+                    ? $"{activityLabel} ({customerLabel})"
+                    : activityLabel;
+
+                // 1. Sales Activity Reassigned -> New and Previous Assigned Employee
+                if (oldAssignedEmpIdResolved != newAssignedEmpId)
+                {
+                    if (newAssignedEmpId.HasValue && newAssignedEmpId.Value > 0)
+                    {
+                        var msg = oldAssignedEmpIdResolved.HasValue && oldAssignedEmpIdResolved.Value > 0
+                            ? $"Sales activity {targetContext} has been reassigned to you."
+                            : $"Sales activity {targetContext} has been assigned to you.";
+                        await SendActivityNotificationSafeAsync(newAssignedEmpId.Value, msg, entity.ActivityId);
+                    }
+
+                    if (oldAssignedEmpIdResolved.HasValue && oldAssignedEmpIdResolved.Value > 0)
+                    {
+                        var newEmpName = await ResolveEmployeeDisplayNameAsync(newAssignedEmpId, entity.AssignedEmployeeName);
+                        var prevMsg = !string.IsNullOrWhiteSpace(newEmpName)
+                            ? $"Sales activity {targetContext} has been reassigned to {newEmpName}."
+                            : $"Sales activity {targetContext} is no longer assigned to you.";
+                        await SendActivityNotificationSafeAsync(oldAssignedEmpIdResolved.Value, prevMsg, entity.ActivityId);
+                    }
+                }
+
+                // 2. Activity Date or Time Changed -> Assigned Employee
+                bool dateChanged = oldActivityDate?.Date != entity.ActivityDate?.Date;
+                bool timeChanged = !string.Equals(
+                    (oldActivityTime ?? string.Empty).Trim(),
+                    (entity.ActivityTime ?? string.Empty).Trim(),
+                    StringComparison.OrdinalIgnoreCase);
+
+                if ((dateChanged || timeChanged) && newAssignedEmpId.HasValue && newAssignedEmpId.Value > 0)
+                {
+                    var datePart = entity.ActivityDate.HasValue
+                        ? entity.ActivityDate.Value.ToString("dd MMM yyyy")
+                        : "TBD";
+                    var timePart = !string.IsNullOrWhiteSpace(entity.ActivityTime)
+                        ? $" at {entity.ActivityTime.Trim()}"
+                        : string.Empty;
+
+                    await SendActivityNotificationSafeAsync(
+                        newAssignedEmpId.Value,
+                        $"Schedule for {activityTypeLabel} activity {targetContext} has been updated to {datePart}{timePart}.",
+                        entity.ActivityId);
+                }
+
+                // 3. Activity Completed / Cancelled -> Status Change Notifications
+                if (!string.Equals(oldStatus?.Trim(), entity.Status?.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    var normalizedNewStatus = (entity.Status ?? string.Empty).Trim().ToLowerInvariant();
+                    if (normalizedNewStatus.Contains("completed"))
+                    {
+                        var assignedByEmpId = await ResolveValidEmployeeIdAsync(entity.CreatedBy, null);
+                        if (assignedByEmpId.HasValue && assignedByEmpId.Value > 0)
+                        {
+                            var completedByName = await ResolveEmployeeDisplayNameAsync(newAssignedEmpId, entity.AssignedEmployeeName);
+                            var actor = !string.IsNullOrWhiteSpace(completedByName) ? completedByName : "Assigned employee";
+                            await SendActivityNotificationSafeAsync(
+                                assignedByEmpId.Value,
+                                $"{actor} has completed {activityTypeLabel} activity {targetContext}.",
+                                entity.ActivityId);
+                        }
+                    }
+                    else if (normalizedNewStatus.Contains("cancel") && newAssignedEmpId.HasValue && newAssignedEmpId.Value > 0)
+                    {
+                        await SendActivityNotificationSafeAsync(
+                            newAssignedEmpId.Value,
+                            $"Your {activityTypeLabel} activity {targetContext} has been cancelled.",
+                            entity.ActivityId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to send update notifications for SalesActivity {ActivityId}.", entity.ActivityId);
+            }
+        }
+
+        private async Task<int?> ResolveValidEmployeeIdAsync(int? employeeId, string? employeeName)
+        {
+            var employees = (await _employeeRepository.GetAll()).Where(e => !e.IsDeleted).ToList();
+
+            if (employeeId.HasValue && employeeId.Value > 0)
+            {
+                var byId = employees.FirstOrDefault(e => e.ID == employeeId.Value);
+                if (byId != null) return byId.ID;
+            }
+
+            if (!string.IsNullOrWhiteSpace(employeeName))
+            {
+                var trimmed = employeeName.Trim();
+                var byName = employees.FirstOrDefault(e =>
+                    $"{e.FirstName} {e.LastName}".Trim().Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+                if (byName != null) return byName.ID;
+            }
+
+            return null;
+        }
+
+        private async Task<string> ResolveEmployeeDisplayNameAsync(int? employeeId, string? fallbackName)
+        {
+            if (employeeId.HasValue && employeeId.Value > 0)
+            {
+                var emp = await _employeeRepository.GetByIdAsync(employeeId.Value);
+                if (emp != null && !emp.IsDeleted)
+                {
+                    var fullName = $"{emp.FirstName} {emp.LastName}".Trim();
+                    if (!string.IsNullOrWhiteSpace(fullName)) return fullName;
+                }
+            }
+            return fallbackName?.Trim() ?? string.Empty;
+        }
+
+        private async Task<string> ResolveCustomerLabelAsync(SalesActivityEntity entity)
+        {
+            if (!string.IsNullOrWhiteSpace(entity.CustomerName))
+                return entity.CustomerName.Trim();
+
+            if (entity.CompanyId.HasValue && entity.CompanyId.Value > 0)
+            {
+                var company = await _companyRepository.GetByIdAsync(entity.CompanyId.Value);
+                if (company != null && !company.IsDeleted)
+                {
+                    return company.CompanyName ?? company.CustomerName ?? string.Empty;
+                }
+            }
+
+            return string.Empty;
+        }
+
+        private static string ResolveActivityLabel(SalesActivityEntity entity)
+        {
+            if (!string.IsNullOrWhiteSpace(entity.Subject))
+                return entity.Subject.Trim();
+            if (!string.IsNullOrWhiteSpace(entity.ActivityCode))
+                return entity.ActivityCode.Trim();
+            return $"ACT-{entity.ActivityId}";
+        }
+
+        private async Task SendActivityNotificationSafeAsync(int employeeId, string message, int activityId)
+        {
+            try
+            {
+                await _notificationHelper.SendNotificationToEmployeeAsync(employeeId, message, "SalesActivity", activityId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Notification delivery failed for Employee {EmployeeId} on SalesActivity {ActivityId}.", employeeId, activityId);
+            }
         }
     }
 }

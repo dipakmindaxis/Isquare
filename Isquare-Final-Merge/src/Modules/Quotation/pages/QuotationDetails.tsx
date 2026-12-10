@@ -18,6 +18,7 @@ import {
   Download,
   Mail,
 } from "lucide-react";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import { toast } from "sonner";
 import { exportQuotationToPdf } from "../utils/quotationExportPdf";
 import { exportQuotationToCustomerExcel } from "../utils/quotationExportExcel";
@@ -1091,14 +1092,19 @@ export const QuotationDetails: React.FC = () => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#172B4D] mb-1">
                   Manager Decision
                 </label>
-                <select
+                <SearchableSelect
                   value={approvalDecision}
-                  onChange={(e) => setApprovalDecision(e.target.value as "Approved" | "Rejected")}
-                  className="w-full text-xs py-2 px-3 border border-[#E2E8F0] rounded-xl font-bold bg-[#F5F7F8] focus:bg-white focus:border-[#FF7900]"
-                >
-                  <option value="Approved">Approved</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+                  onChange={(val) =>
+                    setApprovalDecision((val ? String(val) : "Approved") as "Approved" | "Rejected")
+                  }
+                  options={[
+                    { value: "Approved", label: "Approved" },
+                    { value: "Rejected", label: "Rejected" },
+                  ]}
+                  isClearable={false}
+                  minHeight="38px"
+                  className="text-xs font-bold"
+                />
               </div>
 
               <div>

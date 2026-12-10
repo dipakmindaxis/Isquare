@@ -18,12 +18,11 @@ namespace CompanyPlatform.Core.PriorityService
         }
         public async Task<IEnumerable<PriorityDto>> GetAllPrioritiesAsync()
         {
-            _logger.LogInformation("Fetching all active priorities.");
+            _logger.LogInformation("Fetching all priorities.");
 
             var items = await _repository.GetAll();
 
             return items
-                .Where(p => p.IsActive)
                 .Select(p => new PriorityDto
                 {
                     Id = p.Id,
@@ -38,9 +37,9 @@ namespace CompanyPlatform.Core.PriorityService
 
             var item = await _repository.GetByIdAsync(id);
 
-            if (item == null || item.IsActive == false)
+            if (item == null)
             {
-                _logger.LogWarning("Priority with ID: {PriorityId} not found or is inactive.", id);
+                _logger.LogWarning("Priority with ID: {PriorityId} not found.", id);
                 return null;
             }
 
@@ -60,7 +59,7 @@ namespace CompanyPlatform.Core.PriorityService
             {
                 PriorityName = dto.PriorityName,
                 ColorCode = dto.ColorCode,
-                IsActive = true
+                IsActive = dto.IsActive
             };
 
             await _repository.Create(newItem);
@@ -78,14 +77,15 @@ namespace CompanyPlatform.Core.PriorityService
 
             var itemToUpdate = await _repository.GetByIdAsync(id);
 
-            if (itemToUpdate == null || itemToUpdate.IsActive == false)
+            if (itemToUpdate == null)
             {
-                _logger.LogWarning("Update failed. Priority with ID: {PriorityId} not found or is inactive.", id);
+                _logger.LogWarning("Update failed. Priority with ID: {PriorityId} not found.", id);
                 return false;
             }
 
             itemToUpdate.PriorityName = dto.PriorityName;
             itemToUpdate.ColorCode = dto.ColorCode;
+            itemToUpdate.IsActive = dto.IsActive;
 
             await _repository.Update(itemToUpdate);
 

@@ -16,6 +16,7 @@ using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 using BDEUserModel = CompanyPlatform.Core.Models.CRM.BDEUser;
 using PaymentTermModel = CompanyPlatform.Core.Models.CRM.PaymentTerm.PaymentTerm;
 using CompanyPlatform.Core.Models;
+using CompanyPlatform.CRM.Services.Notification;
 namespace CompanyPlatform.CRM.Services.Enquiry
 {
     public class EnquiryService : IEnquiryService
@@ -36,6 +37,9 @@ namespace CompanyPlatform.CRM.Services.Enquiry
         private readonly IRepositories<LostReason> _lostReasonRepository;
         private readonly IRepositories<Department> _departmentRepository;
         private readonly IRepositories<PaymentTermModel> _paymentTermRepository;
+        private readonly IRepositories<EmployeeModel> _employeeRepository;
+        private readonly IRepositories<BDEUserModel> _bdeUserRepository;
+        private readonly INotificationHelper _notificationHelper;
         private readonly ILogger<EnquiryService> _logger;
         private static readonly SemaphoreSlim _codeLock = new(1, 1);
 
@@ -56,6 +60,9 @@ namespace CompanyPlatform.CRM.Services.Enquiry
             IRepositories<LostReason> lostReasonRepository,
             IRepositories<Department> departmentRepository,
             IRepositories<PaymentTermModel> paymentTermRepository,
+            IRepositories<EmployeeModel> employeeRepository,
+            IRepositories<BDEUserModel> bdeUserRepository,
+            INotificationHelper notificationHelper,
             ILogger<EnquiryService> logger)
         {
             _enquiryRepository = enquiryRepository;
@@ -74,6 +81,9 @@ namespace CompanyPlatform.CRM.Services.Enquiry
             _lostReasonRepository = lostReasonRepository;
             _departmentRepository = departmentRepository;
             _paymentTermRepository = paymentTermRepository;
+            _employeeRepository = employeeRepository;
+            _bdeUserRepository = bdeUserRepository;
+            _notificationHelper = notificationHelper;
             _logger = logger;
         }
 
@@ -212,6 +222,9 @@ namespace CompanyPlatform.CRM.Services.Enquiry
 
                 await _enquiryRepository.Create(entity);
 
+                // Notify Assigned Sales Executive on new enquiry creation
+                await NotifyEnquiryCreatedAsync(entity);
+
                 var createdDto = await GetEnquiryByIdAsync(entity.EnquiryId);
                 return createdDto!;
             }
@@ -235,6 +248,14 @@ namespace CompanyPlatform.CRM.Services.Enquiry
                     throw new InvalidOperationException("Lost Reason is mandatory when Status is 'Lost'.");
                 }
             }
+
+            // Capture previous values before mutation for notification comparison
+            int? oldBdeUserId = entity.BDEUserId;
+            string? oldBdeUserName = entity.BDEUserName;
+            int? oldSalesManagerId = entity.SalesManagerId;
+            string? oldSalesManagerName = entity.SalesManagerName;
+            int oldPriorityId = entity.EnquiryPriorityId;
+            int oldStatusId = entity.EnquiryStatusId;
 
             entity.EnquiryDate = dto.EnquiryDate;
             entity.EnquiryTypeId = dto.EnquiryTypeId;
@@ -287,6 +308,17 @@ namespace CompanyPlatform.CRM.Services.Enquiry
             entity.UpdatedDate = DateTime.UtcNow;
 
             await _enquiryRepository.Update(entity);
+
+            await NotifyEnquiryUpdatedAsync(
+                entity,
+                oldBdeUserId,
+                oldBdeUserName,
+                oldSalesManagerId,
+                oldSalesManagerName,
+                oldPriorityId,
+                oldStatusId,
+                status?.EnquiryStatusName);
+
             return true;
         }
 
@@ -407,6 +439,215 @@ namespace CompanyPlatform.CRM.Services.Enquiry
                     CreatedDate = e.CreatedDate
                 };
             }).ToList();
+        }
+
+        private async Task NotifyEnquiryCreatedAsync(Core.Models.CRM.Enquiry entity)
+        {
+            try
+            {
+                var salesExecEmpId = await ResolveEmployeeIdAsync(entity.BDEUserId, entity.BDEUserName, checkBdeUserTable: true);
+                if (salesExecEmpId.HasValue && salesExecEmpId.Value > 0)
+                {
+                    var companyName = await ResolveCompanyNameAsync(entity.CustomerId);
+                    await SendEnquiryNotificationSafeAsync(
+                        salesExecEmpId.Value,
+                        $"Enquiry {entity.EnquiryNumber} for {companyName} has been assigned to you.",
+                        entity.EnquiryId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to process creation notification for Enquiry {EnquiryId}.", entity.EnquiryId);
+            }
+        }
+
+        private async Task NotifyEnquiryUpdatedAsync(
+            Core.Models.CRM.Enquiry entity,
+            int? oldBdeUserId,
+            string? oldBdeUserName,
+            int? oldSalesManagerId,
+            string? oldSalesManagerName,
+            int oldPriorityId,
+            int oldStatusId,
+            string? newStatusName)
+        {
+            try
+            {
+                var companyName = await ResolveCompanyNameAsync(entity.CustomerId);
+                var oldSalesExecEmpId = await ResolveEmployeeIdAsync(oldBdeUserId, oldBdeUserName, checkBdeUserTable: true);
+                var newSalesExecEmpId = await ResolveEmployeeIdAsync(entity.BDEUserId, entity.BDEUserName, checkBdeUserTable: true);
+                var oldDirectorEmpId = await ResolveEmployeeIdAsync(oldSalesManagerId, oldSalesManagerName, checkBdeUserTable: false);
+                var newDirectorEmpId = await ResolveEmployeeIdAsync(entity.SalesManagerId, entity.SalesManagerName, checkBdeUserTable: false);
+
+                // 1. Sales Executive Assigned / Reassigned
+                if (oldSalesExecEmpId != newSalesExecEmpId)
+                {
+                    if (newSalesExecEmpId.HasValue && newSalesExecEmpId.Value > 0)
+                    {
+                        var message = oldSalesExecEmpId.HasValue && oldSalesExecEmpId.Value > 0
+                            ? $"Enquiry {entity.EnquiryNumber} for {companyName} has been reassigned to you."
+                            : $"Enquiry {entity.EnquiryNumber} for {companyName} has been assigned to you.";
+
+                        await SendEnquiryNotificationSafeAsync(newSalesExecEmpId.Value, message, entity.EnquiryId);
+                    }
+
+                    if (oldSalesExecEmpId.HasValue && oldSalesExecEmpId.Value > 0)
+                    {
+                        var newExecName = await ResolveEmployeeDisplayNameAsync(newSalesExecEmpId, entity.BDEUserName);
+                        var prevMessage = !string.IsNullOrWhiteSpace(newExecName)
+                            ? $"Enquiry {entity.EnquiryNumber} for {companyName} has been reassigned to {newExecName}."
+                            : $"Enquiry {entity.EnquiryNumber} for {companyName} is no longer assigned to you.";
+
+                        await SendEnquiryNotificationSafeAsync(oldSalesExecEmpId.Value, prevMessage, entity.EnquiryId);
+                    }
+                }
+
+                // 2. Director Changed
+                if (oldDirectorEmpId != newDirectorEmpId && newDirectorEmpId.HasValue && newDirectorEmpId.Value > 0)
+                {
+                    await SendEnquiryNotificationSafeAsync(
+                        newDirectorEmpId.Value,
+                        $"You have been assigned as Director for Enquiry {entity.EnquiryNumber} ({companyName}).",
+                        entity.EnquiryId);
+                }
+
+                // 3. Priority Changed
+                if (oldPriorityId != entity.EnquiryPriorityId && newSalesExecEmpId.HasValue && newSalesExecEmpId.Value > 0)
+                {
+                    var priority = await _priorityRepository.GetByIdAsync(entity.EnquiryPriorityId);
+                    var priorityName = priority?.EnquiryPriorityName ?? "Updated";
+                    await SendEnquiryNotificationSafeAsync(
+                        newSalesExecEmpId.Value,
+                        $"Priority for Enquiry {entity.EnquiryNumber} ({companyName}) has been changed to {priorityName}.",
+                        entity.EnquiryId);
+                }
+
+                // 4. Status Changed / Completed / Lost
+                if (oldStatusId != entity.EnquiryStatusId)
+                {
+                    var resolvedStatusName = newStatusName;
+                    if (string.IsNullOrWhiteSpace(resolvedStatusName))
+                    {
+                        var st = await _statusRepository.GetByIdAsync(entity.EnquiryStatusId);
+                        resolvedStatusName = st?.EnquiryStatusName ?? "Updated";
+                    }
+
+                    bool isCompleted = IsCompletedEnquiryStatus(resolvedStatusName);
+                    bool isLost = IsLostEnquiryStatus(resolvedStatusName);
+
+                    if ((isCompleted || isLost) && newDirectorEmpId.HasValue && newDirectorEmpId.Value > 0)
+                    {
+                        var outcomeMsg = isLost
+                            ? $"Enquiry {entity.EnquiryNumber} for {companyName} has been marked as Lost."
+                            : $"Enquiry {entity.EnquiryNumber} for {companyName} has been marked as {resolvedStatusName}.";
+
+                        await SendEnquiryNotificationSafeAsync(newDirectorEmpId.Value, outcomeMsg, entity.EnquiryId);
+                    }
+
+                    bool directorAlreadyNotifiedSameUser =
+                        (isCompleted || isLost) &&
+                        newDirectorEmpId.HasValue &&
+                        newSalesExecEmpId.HasValue &&
+                        newDirectorEmpId.Value == newSalesExecEmpId.Value;
+
+                    if (!directorAlreadyNotifiedSameUser && newSalesExecEmpId.HasValue && newSalesExecEmpId.Value > 0)
+                    {
+                        await SendEnquiryNotificationSafeAsync(
+                            newSalesExecEmpId.Value,
+                            $"Status for Enquiry {entity.EnquiryNumber} ({companyName}) has been changed to {resolvedStatusName}.",
+                            entity.EnquiryId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to process update notifications for Enquiry {EnquiryId}.", entity.EnquiryId);
+            }
+        }
+
+        private async Task<int?> ResolveEmployeeIdAsync(int? candidateId, string? candidateName, bool checkBdeUserTable)
+        {
+            var employees = (await _employeeRepository.GetAll()).Where(e => !e.IsDeleted).ToList();
+
+            if (checkBdeUserTable && candidateId.HasValue && candidateId.Value > 0)
+            {
+                var bdeUsers = (await _bdeUserRepository.GetAll()).Where(b => !b.IsDeleted).ToList();
+                var bde = bdeUsers.FirstOrDefault(b => b.ID == candidateId.Value);
+                if (bde != null && (string.IsNullOrWhiteSpace(candidateName) || bde.Value.Trim().Equals(candidateName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    var matchedByCode = !string.IsNullOrWhiteSpace(bde.Code)
+                        ? employees.FirstOrDefault(e => e.EmployeeCode.Trim().Equals(bde.Code.Trim(), StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (matchedByCode != null) return matchedByCode.ID;
+
+                    var matchedByBdeName = employees.FirstOrDefault(e =>
+                        $"{e.FirstName} {e.LastName}".Trim().Equals(bde.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (matchedByBdeName != null) return matchedByBdeName.ID;
+                }
+            }
+
+            if (candidateId.HasValue && candidateId.Value > 0)
+            {
+                var empById = employees.FirstOrDefault(e => e.ID == candidateId.Value);
+                if (empById != null) return empById.ID;
+            }
+
+            if (!string.IsNullOrWhiteSpace(candidateName))
+            {
+                var empByName = employees.FirstOrDefault(e =>
+                    $"{e.FirstName} {e.LastName}".Trim().Equals(candidateName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (empByName != null) return empByName.ID;
+            }
+
+            return null;
+        }
+
+        private async Task<string> ResolveCompanyNameAsync(int customerId)
+        {
+            var company = await _companyRepository.GetByIdAsync(customerId);
+            return company?.CompanyName ?? company?.CustomerName ?? $"Customer #{customerId}";
+        }
+
+        private async Task<string> ResolveEmployeeDisplayNameAsync(int? employeeId, string? fallbackName)
+        {
+            if (employeeId.HasValue && employeeId.Value > 0)
+            {
+                var emp = await _employeeRepository.GetByIdAsync(employeeId.Value);
+                if (emp != null && !emp.IsDeleted)
+                {
+                    var fullName = $"{emp.FirstName} {emp.LastName}".Trim();
+                    if (!string.IsNullOrWhiteSpace(fullName)) return fullName;
+                }
+            }
+            return fallbackName?.Trim() ?? string.Empty;
+        }
+
+        private static bool IsCompletedEnquiryStatus(string? statusName)
+        {
+            if (string.IsNullOrWhiteSpace(statusName)) return false;
+            var normalized = statusName.Trim().ToLowerInvariant();
+            return normalized.Contains("completed") ||
+                   normalized.Contains("won") ||
+                   normalized.Contains("closed") ||
+                   normalized.Contains("converted");
+        }
+
+        private static bool IsLostEnquiryStatus(string? statusName)
+        {
+            if (string.IsNullOrWhiteSpace(statusName)) return false;
+            return statusName.Trim().ToLowerInvariant().Contains("lost");
+        }
+
+        private async Task SendEnquiryNotificationSafeAsync(int employeeId, string message, int enquiryId)
+        {
+            try
+            {
+                await _notificationHelper.SendNotificationToEmployeeAsync(employeeId, message, "Enquiry", enquiryId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Notification delivery failed for Employee {EmployeeId} on Enquiry {EnquiryId}.", employeeId, enquiryId);
+            }
         }
     }
 }
