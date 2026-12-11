@@ -126,12 +126,21 @@ namespace CompanyPlatform.CRM.Services.Notification
                 todayIstStartUtc,
                 stoppingToken);
 
+            int followUpRemindersCount = await ProcessFollowUpMasterRemindersAsync(
+                dbContext,
+                notificationHelper,
+                todayIst,
+                tomorrowIst,
+                todayIstStartUtc,
+                stoppingToken);
+
             _logger.LogInformation(
-                "UpcomingEventNotificationService cycle complete (IST Date: {IstDate:yyyy-MM-dd}). Enquiry: {EnquiryCount}, Quotation: {QuotationCount}, SalesActivity: {ActivityCount}",
+                "UpcomingEventNotificationService cycle complete (IST Date: {IstDate:yyyy-MM-dd}). Enquiry: {EnquiryCount}, Quotation: {QuotationCount}, SalesActivity: {ActivityCount}, FollowUp: {FollowUpCount}",
                 todayIst,
                 enquiryRemindersCount,
                 quotationRemindersCount,
-                salesActivityRemindersCount);
+                salesActivityRemindersCount,
+                followUpRemindersCount);
         }
 
         private async Task<int> ProcessEnquiryFollowUpRemindersAsync(
@@ -761,6 +770,77 @@ namespace CompanyPlatform.CRM.Services.Notification
             return normalized.Contains("completed") ||
                    normalized.Contains("closed") ||
                    normalized.Contains("cancel");
+        }
+
+        private async Task<int> ProcessFollowUpMasterRemindersAsync(
+            ApplicationDBContext dbContext,
+            INotificationHelper notificationHelper,
+            DateTime todayIst,
+            DateTime tomorrowIst,
+            DateTime todayIstStartUtc,
+            CancellationToken stoppingToken)
+        {
+            int sentCount = 0;
+
+            var employees = await dbContext.Tbl_Employee
+                .AsNoTracking()
+                .Where(e => !e.IsDeleted)
+                .ToListAsync(stoppingToken);
+
+            var bdeUsers = await dbContext.BDEUsers
+                .AsNoTracking()
+                .Where(b => !b.IsDeleted)
+                .ToListAsync(stoppingToken);
+
+            var companies = await dbContext.Companies
+                .AsNoTracking()
+                .Where(c => !c.IsDeleted)
+                .ToDictionaryAsync(c => c.CompanyId, stoppingToken);
+
+            var statuses = await dbContext.CompanyStatuses
+                .AsNoTracking()
+                .ToDictionaryAsync(s => s.CustomerStatusId, s => s.StatusName, stoppingToken);
+
+            var followUps = await dbContext.FollowUps
+                .AsNoTracking()
+                .Where(f => !f.IsDeleted && f.IsActive)
+                .ToListAsync(stoppingToken);
+
+            foreach (var followUp in followUps)
+            {
+                statuses.TryGetValue(followUp.StatusId, out var statusName);
+                if (IsClosedEnquiryStatus(statusName))
+                    continue;
+
+                var empId = ResolveEmployeeId(followUp.UserId, null, employees, bdeUsers, checkBdeUserTable: true);
+                if (!empId.HasValue || empId.Value <= 0)
+                    continue;
+
+                companies.TryGetValue(followUp.CompanyId, out var comp);
+                var companyName = comp?.CompanyName ?? comp?.CustomerName ?? $"Company #{followUp.CompanyId}";
+                var targetDate = (followUp.NextFollowUpDate ?? followUp.FollowUpDate).Date;
+
+                if (targetDate == tomorrowIst)
+                {
+                    var message = $"Reminder: Follow-up for {companyName} is due tomorrow.";
+                    if (await TrySendEntityReminderAsync(dbContext, notificationHelper, empId.Value, "FollowUp", followUp.FollowUpId, message, "due tomorrow", todayIstStartUtc, stoppingToken))
+                        sentCount++;
+                }
+                else if (targetDate == todayIst)
+                {
+                    var message = $"Your follow-up for {companyName} is due today.";
+                    if (await TrySendEntityReminderAsync(dbContext, notificationHelper, empId.Value, "FollowUp", followUp.FollowUpId, message, "due today", todayIstStartUtc, stoppingToken))
+                        sentCount++;
+                }
+                else if (targetDate < todayIst)
+                {
+                    var message = $"Overdue: Follow-up for {companyName} was due on {targetDate:dd MMM yyyy}.";
+                    if (await TrySendEntityReminderAsync(dbContext, notificationHelper, empId.Value, "FollowUp", followUp.FollowUpId, message, "Overdue: Follow-up for", todayIstStartUtc, stoppingToken))
+                        sentCount++;
+                }
+            }
+
+            return sentCount;
         }
     }
 }

@@ -26,6 +26,9 @@ import {
   Clock,
   Paperclip,
   History,
+  CalendarOff,
+  ClipboardCheck,
+  Laptop,
 } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import ISquareLogo, { ISquareIcon } from "./Common/ISquareLogo";
@@ -80,6 +83,24 @@ const masterMenu: MenuItem = {
       label: "Basic Masters",
       to: "/masters",
       formName: "BasicMasters",
+    },
+    {
+      icon: <CalendarOff />,
+      label: "Leave Type Master",
+      to: "/masters/leave-types",
+      formName: "LeaveType",
+    },
+    {
+      icon: <ClipboardCheck />,
+      label: "Onboarding Checklist",
+      to: "/masters/onboarding-checklist",
+      formName: "OnboardingChecklistMaster",
+    },
+    {
+      icon: <Laptop />,
+      label: "Asset Master",
+      to: "/masters/assets",
+      formName: "AssetMaster",
     },
     {
       icon: <Flag />,
@@ -139,6 +160,11 @@ export const rsmMenuConfig: MenuItem[] = [
     icon: <CheckSquare />,
     label: "TASK ASSIGNMENT",
     to: "/rsm/task-assignment",
+  },
+  {
+    icon: <Clock />,
+    label: "FOLLOW-UP & UPDATES",
+    to: "/rsm/follow-up-contact-updates",
   },
   {
     icon: <History />,
@@ -224,11 +250,6 @@ export const rsmMenuConfig: MenuItem[] = [
         icon: <GitBranch />,
         label: "HIERARCHY MANAGEMENT",
         to: "/rsm/hierarchy-management",
-      },
-      {
-        icon: <Clock />,
-        label: "FOLLOW-UP & UPDATES",
-        to: "/rsm/master/follow-up-contact-updates",
       },
       {
         icon: <Paperclip />,

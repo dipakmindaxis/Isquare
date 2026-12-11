@@ -1,6 +1,6 @@
 using CompanyPlatform.Core.DTO.EmployeeStatutoryDetails;
 
-namespace CompanyPlatform.Core.Services.EmployeeStatutoryDetails
+namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
 {
     public interface IEmployeeStatutoryDetailsService
     {

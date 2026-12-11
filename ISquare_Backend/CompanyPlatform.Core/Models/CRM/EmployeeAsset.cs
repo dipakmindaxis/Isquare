@@ -1,13 +1,7 @@
 using CompanyPlatform.Core.Models.CRM.Employee;
-using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Diagnostics.Metrics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace CompanyPlatform.Core.Models.CRM
 {
@@ -21,23 +15,30 @@ namespace CompanyPlatform.Core.Models.CRM
         public int EmployeeID { get; set; }
 
         [ForeignKey(nameof(EmployeeID))]
-        public virtual Employee.Employee Employee { get; set; } = null!;
+        public virtual Employee.Employee Employee { get; set; }
 
         [Required]
         public int AssetID { get; set; }
 
         [ForeignKey(nameof(AssetID))]
-        public virtual AssetMaster Asset { get; set; } = null!;
+        public virtual AssetMaster Asset { get; set; }
 
         // Date when asset is assigned
         [Required]
+        [Column(TypeName = "date")]
         public DateTime AllocationDate { get; set; }
 
         // Optional expected return date
+        [Column(TypeName = "date")]
         public DateTime? ExpectedReturnDate { get; set; }
 
-        // Filled when asset is returned
+        // Filled when asset is physically returned
+        [Column(TypeName = "date")]
         public DateTime? ReturnedDate { get; set; }
+
+        // Filled when active allocation is closed as Lost (no physical return)
+        [Column(TypeName = "date")]
+        public DateTime? ClosureDate { get; set; }
 
         [Required]
         [MaxLength(30)]
@@ -46,10 +47,7 @@ namespace CompanyPlatform.Core.Models.CRM
             Allocated
             Returned
             Lost
-            Damaged
         */
-
-     
 
         [MaxLength(50)]
         public string? ReturnCondition { get; set; }
@@ -62,13 +60,37 @@ namespace CompanyPlatform.Core.Models.CRM
         [Column(TypeName = "nvarchar(max)")]
         public string? Remarks { get; set; }
 
+        [Column(TypeName = "nvarchar(max)")]
+        public string? ReturnRemarks { get; set; }
+
+        [MaxLength(1000)]
+        public string? LossReason { get; set; }
+
+        [MaxLength(450)]
+        public string? AssignedByUserId { get; set; }
+
+        public int? AssignedByEmployeeId { get; set; }
+
+        [MaxLength(150)]
+        public string? AssignedByName { get; set; }
+
+        [MaxLength(450)]
+        public string? ReturnedByUserId { get; set; }
+
+        public int? ReturnedByEmployeeId { get; set; }
+
+        [MaxLength(150)]
+        public string? ReturnedByName { get; set; }
+
         [DefaultValue(false)]
         public bool IsDeleted { get; set; }
 
         public DateTime CreatedDate { get; set; } = DateTime.Now;
 
         public DateTime? UpdatedDate { get; set; }
-      
+
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
+
     }
 }
-

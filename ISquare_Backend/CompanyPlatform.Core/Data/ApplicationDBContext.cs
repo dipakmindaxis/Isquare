@@ -34,7 +34,26 @@ namespace CompanyPlatform.Core.Data
         public DbSet<ProformaInvoice> ProformaInvoices { get; set; }
         public DbSet<ProformaInvoiceItem> ProformaInvoiceItems { get; set; }
 
-        //vi
+        //vk
+        public DbSet<LoanMaster> Tbl_LoanMasters { get; set; }
+        public DbSet<AssetMaster> Tbl_AssetMasters { get; set; }
+        public DbSet<EmployeeAsset> Tbl_EmployeeAssets { get; set; }
+        public DbSet<ExpenseType> Tbl_ExpenseTypes { get; set; }
+        public DbSet<StatutorySetting> Tbl_StatutorySettings { get; set; }
+        public DbSet<IncomeTaxSlab> Tbl_IncomeTaxSlabs { get; set; }
+        public DbSet<OutdoorDuty> Tbl_OutdoorDuties { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.CRM.SalaryComponent> SalaryComponents { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.ProfessionalTaxSlab> ProfessionalTaxSlabs { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.SalarySettingPercentage> SalarySettingPercentages { get; set; }
+        public DbSet<LeaveType> Tb_LeaveTypes { get; set; }
+        public DbSet<AssignLeaveType> Tb_AssignLeaveTypes { get; set; }
+        public DbSet<LeaveRequest> Tbl_LeaveRequests { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.Onboarding> Tbl_Onboardings { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingChecklistMaster> Tbl_OnboardingChecklistMasters { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.EmployeeOnboardingChecklist> Tbl_EmployeeOnboardingChecklists { get; set; }
+        public DbSet<Holiday> Tbl_Holidays { get; set; }
+        public DbSet<CalendarEvents> CalendarEvents { get; set; }
+        public DbSet<CalendarEventRecipient> CalendarEventRecipients { get; set; }
         public DbSet<SalesCoordinator> SalesCoordinators{ get; set; }
         public DbSet<SalesAttachment> SalesAttachments { get; set; }
         public DbSet<AddressType> AddressTypes { get; set; }
@@ -132,7 +151,7 @@ namespace CompanyPlatform.Core.Data
 
 
         // Salary
-        public DbSet<EmployeeSalarySummary>
+        public DbSet<CompanyPlatform.Core.Models.EmployeeSalarySummary>
             Tb_EmployeeSalarySummaries
         { get; set; }
 
@@ -178,12 +197,6 @@ namespace CompanyPlatform.Core.Data
 
         public DbSet<NotificationLogs>
             NotificationLogs
-        { get; set; }
-
-
-        // Asset
-        public DbSet<AssetMaster>
-            Tbl_AssetMasters
         { get; set; }
 
 
@@ -659,7 +672,6 @@ namespace CompanyPlatform.Core.Data
             .HasIndex(c => c.CurrencyCode)
             .IsUnique();
 
-            // Applies a global query filter so deleted items are ignored by default
             builder.Entity<Currency>()
                 .HasQueryFilter(c => !c.CurrencyIsDeleted);
 
@@ -667,7 +679,6 @@ namespace CompanyPlatform.Core.Data
               .HasIndex(s => s.SalesTerritoryCode)
               .IsUnique();
 
-            // Applies a global query filter so deleted items are ignored by default
             builder.Entity<SalesTerritory>()
                 .HasQueryFilter(s => !s.SalesTerritoryIsDeleted);
 

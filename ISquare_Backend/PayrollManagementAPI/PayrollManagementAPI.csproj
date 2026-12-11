@@ -42,7 +42,6 @@
 
   <ItemGroup>
     <Folder Include="Controllers\VMS\" />
-    <Folder Include="Controllers\HRMS\" />
   </ItemGroup>
 
   <Target Name="StopIISExpressOnBuild" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">

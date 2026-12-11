@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   ChevronDown,
   Upload,
@@ -29,6 +30,7 @@ import ConfirmationModal from "../../../../../Components/Common/ConfirmationModa
 import { exportToExcel } from "../../../../../Utils/exportToExcel";
 import {
   getAllFollowUps,
+  getFollowUpById,
   createFollowUp,
   updateFollowUp,
   deleteFollowUp,
@@ -58,6 +60,7 @@ interface FollowUpMasterProps {
 }
 
 export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const pageTopRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<FollowUp[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
@@ -105,7 +108,7 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
             const custs = await getAllCustomers().catch(() => []);
             return custs.map((c) => ({
               companyId: Number(c.customerId ?? 0),
-              companyName: String(c.customerName || c.companyName || `Customer #${c.customerId}`),
+              companyName: String(c.companyName || c.customerName || `Company #${c.customerId}`),
               code: c.customerCode || "",
             }));
           }),
@@ -146,6 +149,42 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const followUpIdParam = searchParams.get("followUpId");
+    if (!followUpIdParam) return;
+
+    const targetId = Number(followUpIdParam);
+    if (!Number.isInteger(targetId) || targetId <= 0) return;
+
+    let cancelled = false;
+    getFollowUpById(targetId)
+      .then((item) => {
+        if (cancelled) return;
+        if (item && item.followUpId > 0) {
+          setSelectedItem(item);
+          setIsViewModalOpen(true);
+        } else {
+          toast.error("Follow-up not found or has been deleted.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Follow-up not found or you do not have access.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          const nextParams = new URLSearchParams(searchParams);
+          nextParams.delete("followUpId");
+          setSearchParams(nextParams, { replace: true });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, setSearchParams]);
 
   const companyOptions: DropdownOption[] = useMemo(() => {
     return companies.map((c) => ({
@@ -610,7 +649,7 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
                     {/* Customer Selection */}
                     <div>
                       <label className={labelStyle}>
-                        SELECT CUSTOMER <span className="text-red-500">*</span>
+                        SELECT COMPANY <span className="text-red-500">*</span>
                       </label>
                       <Select
                         options={companyOptions}
@@ -618,7 +657,7 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
                         onChange={(opt) => setFormData((p) => ({ ...p, companyId: opt?.value || 0 }))}
                         isClearable
                         isSearchable
-                        placeholder="Select Customer..."
+                        placeholder="Select Company..."
                         styles={selectStyles(!!errors.companyId)}
                       />
                       {errors.companyId && <p className="text-xs text-red-500 mt-1">{errors.companyId}</p>}

@@ -2,6 +2,7 @@
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import Login from "./Modules/HRMS/Pages/Auth/Login";
 import ProtectedRoute from "./Modules/HRMS/Pages/Auth/ProtectedRoute";
+import PermissionProtectedRoute from "./Modules/HRMS/Pages/Auth/PermissionProtectedRoute";
 import HomeHub from "./Pages/HomeHub";
 import EmployeeMaster from "./Modules/HRMS/Pages/Employee/EmployeeMaster";
 import Role from "./Modules/HRMS/Pages/Masters/Role/Role";
@@ -11,6 +12,9 @@ import Departments from "./Modules/HRMS/Pages/Masters/Department/Departments";
 import MultiLocation from "./Modules/HRMS/Pages/Location/MultiLocation";
 
 import BasicMasters from "./Modules/HRMS/Pages/Masters/BasicMasters/BasicMastersPage";
+import LeaveTypeMaster from "./Modules/HRMS/Pages/Masters/LeaveType/LeaveTypeMaster";
+import OnboardingChecklistMaster from "./Modules/HRMS/Pages/Masters/OnboardingChecklist/OnboardingChecklistMaster";
+import AssetMaster from "./Modules/HRMS/Pages/Masters/Asset/AssetMaster";
 import PaymentTerm from "./Modules/RSM/Pages/Master/PaymentTerm/PaymentTerm";
 import CustomerClassificationMaster from "./Modules/RSM/Pages/Master/CustomerClassification/CustomerClassificationMaster";
 import RoleMaster from "./Modules/RSM/Pages/Master/Role/RoleMaster";
@@ -143,6 +147,30 @@ const router = createBrowserRouter([
       {
         path: "masters/roles",
         element: <Role />,
+      },
+      {
+        path: "masters/leave-types",
+        element: (
+          <PermissionProtectedRoute formName="LeaveType">
+            <LeaveTypeMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/onboarding-checklist",
+        element: (
+          <PermissionProtectedRoute formName="OnboardingChecklistMaster">
+            <OnboardingChecklistMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/assets",
+        element: (
+          <PermissionProtectedRoute formName="AssetMaster">
+            <AssetMaster />
+          </PermissionProtectedRoute>
+        ),
       },
       {
         path: "masters/access-control",

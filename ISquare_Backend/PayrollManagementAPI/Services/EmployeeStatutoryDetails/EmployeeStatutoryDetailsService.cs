@@ -1,7 +1,10 @@
-using Microsoft.EntityFrameworkCore;
 using CompanyPlatform.Core.Data;
-using CompanyPlatform.Core.Services.EmployeeStatutoryDetails;
 using CompanyPlatform.Core.DTO.EmployeeStatutoryDetails;
+using CompanyPlatform.CRM.Services.Notification;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using System.Threading.Tasks;
+using EmployeeStatutoryModel = CompanyPlatform.Core.Models.CRM.Employee.EmployeeStatutoryDetails;
 
 namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
 {
@@ -9,11 +12,13 @@ namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
     {
         private readonly ApplicationDBContext _context;
         private readonly ILogger<EmployeeStatutoryDetailsService> _logger;
+        private readonly INotificationHelper _notificationHelper;
 
-        public EmployeeStatutoryDetailsService(ApplicationDBContext context, ILogger<EmployeeStatutoryDetailsService> logger)
+        public EmployeeStatutoryDetailsService(ApplicationDBContext context, ILogger<EmployeeStatutoryDetailsService> logger, INotificationHelper notificationHelper)
         {
             _context = context;
             _logger = logger;
+            _notificationHelper = notificationHelper;
         }
 
         public async Task<StatutoryDetailsDto> GetByEmployeeIdAsync(int employeeId)
@@ -53,7 +58,7 @@ namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
                 return null;
             }
 
-            var entity = new CompanyPlatform.Core.Models.CRM.Employee.EmployeeStatutoryDetails
+            var entity = new EmployeeStatutoryModel
             {
                 AadhaarNumber = dto.AadhaarNumber,
                 PANNumber = dto.PANNumber,
@@ -104,6 +109,7 @@ namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
             _context.Tb_EmployeeStatutoryDetails.Update(entity);
             await _context.SaveChangesAsync();
 
+            await _notificationHelper.SendManagerNotificationAsync(employeeId, "Statutory Details");
 
             return new StatutoryDetailsDto
             {

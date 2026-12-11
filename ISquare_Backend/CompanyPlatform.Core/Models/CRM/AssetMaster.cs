@@ -1,12 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Diagnostics.Metrics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel;
 
 namespace CompanyPlatform.Core.Models.CRM
 {
@@ -18,16 +12,16 @@ namespace CompanyPlatform.Core.Models.CRM
 
         [Required]
         [MaxLength(50)]
-        public string AssetCode { get; set; } = string.Empty;
+        public string AssetCode { get; set; }
 
         [Required]
         [MaxLength(200)]
-        public string AssetName { get; set; } = string.Empty;
+        public string AssetName { get; set; }
 
         [Required]
         [MaxLength(100)]
-        public string Category { get; set; } = string.Empty;
-      
+        public string Category { get; set; }
+
         [MaxLength(100)]
         public string? Brand { get; set; }
 
@@ -37,8 +31,13 @@ namespace CompanyPlatform.Core.Models.CRM
         [MaxLength(100)]
         public string? SerialNumber { get; set; }
 
+        [MaxLength(100)]
+        public string? NormalizedSerialNumber { get; set; }
+
+        [Column(TypeName = "date")]
         public DateTime? PurchaseDate { get; set; }
 
+        [Column(TypeName = "date")]
         public DateTime? WarrantyExpiryDate { get; set; }
 
         [Required]
@@ -63,5 +62,8 @@ namespace CompanyPlatform.Core.Models.CRM
         public DateTime CreatedDate { get; set; } = DateTime.Now;
 
         public DateTime? UpdatedDate { get; set; }
+
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
     }
 }

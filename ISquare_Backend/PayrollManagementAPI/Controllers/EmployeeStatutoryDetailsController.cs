@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using PayrollManagementAPI.Services.EmployeeStatutoryDetails;
 using System.Threading.Tasks;
-using CompanyPlatform.Core.Services.EmployeeStatutoryDetails;
 
 namespace PayrollManagementAPI.Controllers
 {

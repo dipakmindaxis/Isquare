@@ -58,10 +58,10 @@ export const getAllCompanies = async (): Promise<CompanyOption[]> => {
       return list.map((item: any) => {
         const id = Number(item.customerId ?? item.companyId ?? item.id ?? 0);
         const name = String(
-          item.customerName ??
-            item.companyName ??
-            item.customerShortName ??
-            `Customer #${id}`
+          item.companyName ||
+            item.customerName ||
+            item.customerShortName ||
+            `Company #${id}`
         );
         const code = item.customerCode || item.code || "";
         return {

@@ -3,6 +3,7 @@
 const BASE_URL = "https://localhost:44363/api";
 //const BASE_URL = "https://localhost:7296/api";
 //const BASE_URL = "https://vishalkakde-001-site1.etempurl.com/api";
+//const BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
 
 export interface ApiEndpoints {
   BaseUrl: string;
@@ -35,6 +36,8 @@ export interface ApiEndpoints {
   CustomerArea: string;
   AddressType: string;
   LeaveTypes: string;
+  OnboardingChecklistMaster: string;
+  AssetMaster: string;
   EmployeeSelectionList: string;
   ExpenseType: string;
   Country: string;
@@ -95,7 +98,9 @@ export const API_ENDPOINTS: ApiEndpoints = {
   CustomerSource: `${BASE_URL}/customer-source`,
   CustomerArea: `${BASE_URL}/customer-area`,
   AddressType: `${BASE_URL}/address-type`,
-  LeaveTypes: `${BASE_URL}/leavetypes`,
+  LeaveTypes: `${BASE_URL}/leave-types`,
+  OnboardingChecklistMaster: `${BASE_URL}/onboarding-checklist-master`,
+  AssetMaster: `${BASE_URL}/AssetMaster`,
   EmployeeSelectionList: `${BASE_URL}/employee/active`,
   ExpenseType: `${BASE_URL}/expensetypes`,
   Country: `${BASE_URL}/country`,
