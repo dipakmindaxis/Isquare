@@ -434,6 +434,12 @@ const Navbar: React.FC<NavbarProps> = ({ toggleSidebar }) => {
       notification.entityId > 0
     ) {
       navigate(`/rsm/sales-activities?activityId=${notification.entityId}`);
+    } else if (
+      notification.entityType?.toLowerCase() === "followup" &&
+      notification.entityId &&
+      notification.entityId > 0
+    ) {
+      navigate(`/rsm/follow-up-contact-updates?followUpId=${notification.entityId}`);
     }
   };
 

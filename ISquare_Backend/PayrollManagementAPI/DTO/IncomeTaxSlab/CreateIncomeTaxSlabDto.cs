@@ -1,0 +1,16 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace PayrollManagementAPI.DTO.IncomeTaxSlab
+{
+    public class CreateIncomeTaxSlabDto
+    {
+        [Required(ErrorMessage = "From Amount is required.")]
+        public decimal? FromAmount { get; set; }
+
+        public decimal? ToAmount { get; set; }
+
+        [Required(ErrorMessage = "Rate is required.")]
+        public decimal? Rate { get; set; }
+    }
+}
+

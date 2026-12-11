@@ -350,3 +350,45 @@ export const setEmployeeReporting = async (
     return "Error updating reporting";
   }
 };
+
+export interface OnboardingChecklistOption {
+  id: number;
+  checklistName: string;
+  category: string;
+  isMandatory: boolean;
+  requiresDocument: boolean;
+  isActive: boolean;
+}
+
+export interface AssetOption {
+  assetID: number;
+  assetCode: string;
+  assetName: string;
+  category: string;
+  assetStatus: string;
+}
+
+export const getActiveOnboardingChecklists = async (): Promise<
+  OnboardingChecklistOption[]
+> => {
+  try {
+    const response = await apiClient.get<OnboardingChecklistOption[]>(
+      API_ENDPOINTS.OnboardingChecklistMaster,
+      { params: { activeOnly: true } },
+    );
+    return Array.isArray(response.data) ? response.data : [];
+  } catch {
+    return [];
+  }
+};
+
+export const getAvailableAssetOptions = async (): Promise<AssetOption[]> => {
+  try {
+    const response = await apiClient.get<AssetOption[]>(
+      `${API_ENDPOINTS.AssetMaster}/available`,
+    );
+    return Array.isArray(response.data) ? response.data : [];
+  } catch {
+    return [];
+  }
+};

@@ -2,8 +2,6 @@ using CompanyPlatform.Core.Data;
 using CompanyPlatform.Core.Data.Interceptors;
 using CompanyPlatform.Core.Models;
 using CompanyPlatform.Core.Models.CRM;
-using Employee = CompanyPlatform.Core.Models.CRM.Employee.Employee;
-using CompanyPlatform.Core.Models.CRM.Employee;
 using CompanyPlatform.Core.PriorityService;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.Core.Services;
@@ -15,7 +13,6 @@ using CompanyPlatform.Core.Services.Department;
 using CompanyPlatform.Core.Services.Designation;
 using CompanyPlatform.Core.Services.Email;
 using CompanyPlatform.Core.Services.EmployeePFDetails;
-using CompanyPlatform.Core.Services.EmployeeStatutoryDetails;
 using CompanyPlatform.Core.Services.EmployeeTDSDetails;
 using CompanyPlatform.Core.Services.Meeting;
 using CompanyPlatform.Core.Services.MeetingAttachment;
@@ -49,11 +46,11 @@ using CompanyPlatform.CRM.Services.CustomerArea;
 using CompanyPlatform.CRM.Services.CustomerCategory;
 using CompanyPlatform.CRM.Services.CustomerSource;
 using CompanyPlatform.CRM.Services.CustomerStatus;
-using CompanyPlatform.CRM.Services.SalesActivity;
 using CompanyPlatform.CRM.Services.CustomerType;
 using CompanyPlatform.CRM.Services.DocumentType;
-using CompanyPlatform.CRM.Services.Employee;
 using CompanyPlatform.CRM.Services.EmailTemplate;
+using CompanyPlatform.CRM.Services.Employee;
+using CompanyPlatform.CRM.Services.Enquiry;
 using CompanyPlatform.CRM.Services.FollowUp;
 using CompanyPlatform.CRM.Services.History;
 using CompanyPlatform.CRM.Services.Industry;
@@ -72,6 +69,7 @@ using CompanyPlatform.CRM.Services.PaymentTerm;
 using CompanyPlatform.CRM.Services.Product;
 using CompanyPlatform.CRM.Services.ProformaInvoice;
 using CompanyPlatform.CRM.Services.Quotation;
+using CompanyPlatform.CRM.Services.SalesActivity;
 using CompanyPlatform.CRM.Services.SalesAttachment;
 using CompanyPlatform.CRM.Services.SalesCoordinator;
 using CompanyPlatform.CRM.Services.SalesOrder;
@@ -98,23 +96,36 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using PayrollManagementAPI.Services.LoanMaster;
 using OfficeOpenXml;
-using PayrollManagementAPI.Services;
+using PayrollManagementAPI.Services.AssetMaster;
+using PayrollManagementAPI.Services.Calendar;
 using PayrollManagementAPI.Services.Department;
 using PayrollManagementAPI.Services.Designation;
 using PayrollManagementAPI.Services.Email;
+using PayrollManagementAPI.Services.EmployeeAsset;
 using PayrollManagementAPI.Services.EmployeeBankDetails;
 using PayrollManagementAPI.Services.EmployeeDocument;
 using PayrollManagementAPI.Services.EmployeeDocuments;
 using PayrollManagementAPI.Services.EmployeeStatutoryDetails;
+using PayrollManagementAPI.Services.ExpenseType;
+using PayrollManagementAPI.Services.Holiday;
+using PayrollManagementAPI.Services.IncomeTaxSlab;
+using PayrollManagementAPI.Services.LeaveAllocation;
+using PayrollManagementAPI.Services.LeaveDetails;
+using PayrollManagementAPI.Services.LeaveType;
+using PayrollManagementAPI.Services.Onboarding;
+using PayrollManagementAPI.Services.OutdoorDuty;
+using PayrollManagementAPI.Services.ProfessionalTaxSlab;
 using PayrollManagementAPI.Services.Role;
+using PayrollManagementAPI.Services.SalaryComponent;
+using PayrollManagementAPI.Services.SalarySettingPercentage;
+using PayrollManagementAPI.Services.StatutorySetting;
 using PayrollManagementAPI.Services.Worklocation;
 using PayrollManagementAPI.Services.WorkLocation;
 using Swashbuckle.AspNetCore.Filters;
 using System.Text;
-using CompanyEmployee =
-    CompanyPlatform.Core.Models.CRM.Employee.Employee;
-using CompanyPlatform.CRM.Services.Enquiry;
+using Employee = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 var builder = WebApplication.CreateBuilder(args);
 ExcelPackage.License.SetNonCommercialOrganization("ISquare Safety");
 builder.Services.Configure<FormOptions>(options =>
@@ -227,8 +238,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(
             "http://localhost:5173",
             "http://localhost:5174",
-            "https://vishalkakde-001-site1.etempurl.com",
-            "http://vishalkakde-001-site1.etempurl.com")
+            "https://vkakde-001-site1.ltempurl.com",
+            "http://vkakde-001-site1.ltempurl.com")
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -245,7 +256,24 @@ builder.Services.AddCors(options =>
 builder.Services.Configure<SmtpSettings>(builder.Configuration.GetSection("SmtpSettings"));
 builder.Services.AddTransient<IEmailService, EmailService>();
 
-
+//vk task
+builder.Services.AddScoped<ILoanMasterService, LoanMasterService>();
+builder.Services.AddScoped<IIncomeTaxSlabService, IncomeTaxSlabService>();
+builder.Services.AddScoped<IStatutorySettingService, StatutorySettingService>();
+builder.Services.AddScoped<IExpenseTypeService, ExpenseTypeService>();
+builder.Services.AddScoped<IEmployeeAssetService, EmployeeAssetService>();
+builder.Services.AddScoped<IAssetMasterService, AssetMasterService>();
+builder.Services.AddScoped<IOutdoorDutyService, OutdoorDutyService>();
+builder.Services.AddScoped<ILeaveTypeService, LeaveTypeService>();
+builder.Services.AddScoped<ILeaveAllocationService, LeaveAllocationService>();
+builder.Services.AddScoped<ILeaveRequestService, LeaveRequestService>();
+builder.Services.AddScoped<ISalaryComponentService, SalaryComponentService>();
+builder.Services.AddScoped<IProfessionalTaxSlabService, ProfessionalTaxSlabService>();
+builder.Services.AddScoped<ISalarySettingPercentageService, SalarySettingPercentageService>();
+builder.Services.AddScoped<IOnboardingService, OnboardingService>();
+builder.Services.AddScoped<IOnboardingChecklistMasterService, OnboardingChecklistMasterService>();
+builder.Services.AddScoped<ICalendarService, CalendarService>();
+builder.Services.AddScoped<IHolidayService, HolidayService>();
 builder.Services.AddScoped(typeof(IRepositories<>), typeof(Repositories<>));
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRoleService, RoleService>();
