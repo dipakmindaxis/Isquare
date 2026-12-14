@@ -7,15 +7,17 @@ export interface ResolvedCompanyHeaderInfo {
   companyPhone: string;
   companyEmail: string;
   companyGstin: string;
+  companyPan: string;
 }
 
 const DEFAULT_HEADER_INFO: ResolvedCompanyHeaderInfo = {
-  companyName: "Isquare Safety Equipments Private Limited",
+  companyName: "ISQUARE SAFETY EQUIPMENTS PRIVATE LIMITED",
   companyAddress:
-    "434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune - 411034, Pune, Maharashtra - 400710, India",
-  companyPhone: "8484879312",
+    "Sr. No. 434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune – 411034, Maharashtra, India.",
+  companyPhone: "8484879312 / 8484879313",
   companyEmail: "sales@isquaresafety.com",
-  companyGstin: "27AAFC11067HIZM",
+  companyGstin: "27AAFCI1067H1ZM",
+  companyPan: "AAFCI1067H",
 };
 
 function buildProfileAddress(profile?: CompanyProfile | null): string {
@@ -67,16 +69,33 @@ export function resolveCompanyHeaderInfo(
     buildProfileAddress(companyProfile) ||
     DEFAULT_HEADER_INFO.companyAddress;
 
+  const defaultPhones = [
+    quotationDefault?.contactNumber1 || "",
+    quotationDefault?.contactNumber2 || "",
+  ]
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(" / ");
+
   const companyPhone =
-    (companyProfile?.phone || "").trim() || DEFAULT_HEADER_INFO.companyPhone;
+    defaultPhones ||
+    (companyProfile?.phone || "").trim() ||
+    DEFAULT_HEADER_INFO.companyPhone;
 
   const companyEmail =
-    (companyProfile?.email || "").trim() || DEFAULT_HEADER_INFO.companyEmail;
+    (quotationDefault?.email || "").trim() ||
+    (companyProfile?.email || "").trim() ||
+    DEFAULT_HEADER_INFO.companyEmail;
 
   const companyGstin =
     (quotationDefault?.gstNumber || "").trim() ||
     (companyProfile?.gstin || "").trim() ||
     DEFAULT_HEADER_INFO.companyGstin;
+
+  const companyPan =
+    (quotationDefault?.panNumber || "").trim() ||
+    (companyProfile?.pan || "").trim() ||
+    DEFAULT_HEADER_INFO.companyPan;
 
   return {
     companyName,
@@ -84,5 +103,6 @@ export function resolveCompanyHeaderInfo(
     companyPhone,
     companyEmail,
     companyGstin,
+    companyPan,
   };
 }

@@ -52,6 +52,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
   // Image state
   const [productImage, setProductImage] = useState<string>("");
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imagePreviewError, setImagePreviewError] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -103,6 +104,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       const existingImg =
         editingProduct.productImage || editingProduct.productImagePath || editingProduct.imageUrl || "";
       setProductImage(existingImg);
+      setSelectedImageFile(null);
       setImagePreview(resolveImageUrl(existingImg) || existingImg || null);
       setImagePreviewError(false);
     } else {
@@ -149,6 +151,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     }
 
     const objectUrl = URL.createObjectURL(file);
+    setSelectedImageFile(file);
     setImagePreview(objectUrl);
     setImagePreviewError(false);
     const imageRefPath = `/images/products/${file.name}`;
@@ -167,12 +170,14 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   };
 
   const handleImageUrlChange = (url: string) => {
+    setSelectedImageFile(null);
     setProductImage(url);
     setImagePreview(url.trim() ? url.trim() : null);
     setImagePreviewError(false);
   };
 
   const handleRemoveImage = () => {
+    setSelectedImageFile(null);
     setProductImage("");
     setImagePreview(null);
     setImagePreviewError(false);
@@ -190,6 +195,15 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
     setIsSubmitting(true);
     try {
+      let resolvedImagePath = productImage.trim();
+      if (selectedImageFile) {
+        const uploadedPath = await productService.uploadImage(selectedImageFile);
+        if (uploadedPath) {
+          resolvedImagePath = uploadedPath;
+          setProductImage(uploadedPath);
+        }
+      }
+
       const enteredUom = defaultUom.trim() || "Nos";
       const uomId = resolveUomId(enteredUom);
 
@@ -221,12 +235,13 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       };
 
       if (editingProduct) {
-        const imgToSend = productImage.trim() !== "" ? productImage.trim() : undefined;
+        const imgToSend = resolvedImagePath;
         await productService.update(editingProduct.productId, {
           ...payload,
           productId: editingProduct.productId,
           productImage: imgToSend,
           productImagePath: imgToSend,
+          imageUrl: imgToSend,
         });
 
         saveProductUom(editingProduct.productId, enteredUom);
@@ -246,6 +261,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         const updatedProd: Product = {
           ...editingProduct,
           ...payload,
+          productImage: imgToSend,
+          productImagePath: imgToSend,
+          imageUrl: imgToSend,
           productName: payload.productName || editingProduct.productName,
           standardRate: payload.standardRate ?? 0,
           gstRate: payload.gstRate ?? 18,
@@ -273,7 +291,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         toast.success(`Product '${productName}' updated`);
         onSuccess(updatedProd);
       } else {
-        const imgToSend = productImage.trim() || undefined;
+        const imgToSend = resolvedImagePath || undefined;
         const created = await productService.create({
           ...payload,
           productImage: imgToSend,

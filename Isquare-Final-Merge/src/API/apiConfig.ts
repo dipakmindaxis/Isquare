@@ -2,7 +2,6 @@
 //const BASE_URL = "https://sama9890-001-site1.jtempurl.com/api";
 const BASE_URL = "https://localhost:44363/api";
 //const BASE_URL = "https://localhost:7296/api";
-//const BASE_URL = "https://vishalkakde-001-site1.etempurl.com/api";
 //const BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
 
 export interface ApiEndpoints {
@@ -40,6 +39,14 @@ export interface ApiEndpoints {
   AssetMaster: string;
   EmployeeSelectionList: string;
   ExpenseType: string;
+  SalaryComponents: string;
+  StatutorySetting: string;
+  ProfessionalTaxSlab: string;
+  IncomeTaxSlab: string;
+  LoanMaster: string;
+  Holiday: string;
+  SalarySettingPercentage: string;
+  LeaveAllocations: string;
   Country: string;
   State: string;
   Company: string;
@@ -55,6 +62,7 @@ export interface ApiEndpoints {
   Product: string;
   Products: string;
   EnquiryPriorities: string;
+  QuotationStatuses: string;
   Currencies: string;
   SalesTerritories: string;
   PlaceOfSupplies: string;
@@ -102,7 +110,15 @@ export const API_ENDPOINTS: ApiEndpoints = {
   OnboardingChecklistMaster: `${BASE_URL}/onboarding-checklist-master`,
   AssetMaster: `${BASE_URL}/AssetMaster`,
   EmployeeSelectionList: `${BASE_URL}/employee/active`,
-  ExpenseType: `${BASE_URL}/expensetypes`,
+  ExpenseType: `${BASE_URL}/ExpenseType`,
+  SalaryComponents: `${BASE_URL}/salary-components`,
+  StatutorySetting: `${BASE_URL}/StatutorySetting`,
+  ProfessionalTaxSlab: `${BASE_URL}/ProfessionalTaxSlab`,
+  IncomeTaxSlab: `${BASE_URL}/IncomeTaxSlab`,
+  LoanMaster: `${BASE_URL}/loan-master`,
+  Holiday: `${BASE_URL}/Holiday`,
+  SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
+  LeaveAllocations: `${BASE_URL}/leave-allocations`,
   Country: `${BASE_URL}/country`,
   State: `${BASE_URL}/state`,
   Company: `${BASE_URL}/company-profile`,
@@ -191,6 +207,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   TaskHistory: `${BASE_URL}/TaskHistory`,
   TaskHistories: `${BASE_URL}/TaskHistory`,
   EnquiryPriorities: `${BASE_URL}/EnquiryPriority`,
+  QuotationStatuses: `${BASE_URL}/quotation-status`,
   Currencies: `${BASE_URL}/Currency`,
   SalesTerritories: `${BASE_URL}/SalesTerritory`,
   PlaceOfSupplies: `${BASE_URL}/PlaceOfSupply`,

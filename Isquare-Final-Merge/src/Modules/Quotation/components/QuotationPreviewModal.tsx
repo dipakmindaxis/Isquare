@@ -192,6 +192,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
 }) => {
   const hasDiscount = useMemo(() => hasQuotationDiscount(quotation), [quotation]);
   const [showDiscount, setShowDiscount] = useState<boolean>(hasDiscount);
+  const [showImage, setShowImage] = useState<boolean>(true);
   const [masterProducts, setMasterProducts] = useState<Product[]>([]);
   const [resolvedImages, setResolvedImages] = useState<Record<string, string>>({});
   const [contactRecord, setContactRecord] = useState<Contact | null>(null);
@@ -257,6 +258,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
 
   useEffect(() => {
     setShowDiscount(hasDiscount);
+    setShowImage(true);
   }, [hasDiscount, isOpen]);
 
   // Resolve Contact Record using ContactService to ensure real contact data
@@ -336,34 +338,29 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         }
       }
 
-      const map: Record<string, string> = {};
+      const uniqueSources = new Set<string>();
       for (const item of quotation.items || []) {
         const imgSource = getItemImageSource(item, prods);
-        if (imgSource && !map[imgSource]) {
+        if (imgSource) uniqueSources.add(imgSource);
+        for (const acc of item.accessories || []) {
+          const accImgSource = getItemImageSource(acc, prods);
+          if (accImgSource) uniqueSources.add(accImgSource);
+        }
+      }
+
+      const map: Record<string, string> = {};
+      await Promise.all(
+        Array.from(uniqueSources).map(async (src) => {
           try {
-            const dataUrl = await loadImageAsDataUrl(imgSource);
+            const dataUrl = await loadImageAsDataUrl(src);
             if (dataUrl) {
-              map[imgSource] = dataUrl;
+              map[src] = dataUrl;
             }
           } catch {
             // keep raw source
           }
-        }
-
-        for (const acc of item.accessories || []) {
-          const accImgSource = getItemImageSource(acc, prods);
-          if (accImgSource && !map[accImgSource]) {
-            try {
-              const dataUrl = await loadImageAsDataUrl(accImgSource);
-              if (dataUrl) {
-                map[accImgSource] = dataUrl;
-              }
-            } catch {
-              // keep raw source
-            }
-          }
-        }
-      }
+        })
+      );
 
       if (isMounted) {
         setResolvedImages((prev) => ({ ...prev, ...map }));
@@ -389,21 +386,8 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
     quotation.quotationNumber ||
     generateEnquiryDateQuotationNumber(quotation.enquiryDate, [], quotation.revisionNumber);
 
-  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived strictly from linked enquiry date)
-  const displayEnquiryDateRef = (() => {
-    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
-    if (!rawDate) return "2026-11-27";
-    const d = new Date(rawDate);
-    if (!isNaN(d.getTime())) {
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      return `${yyyy}-${mm}-${dd}`;
-    }
-    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
-    if (match) return match[0];
-    return String(rawDate).slice(0, 10);
-  })();
+  // Customer-Facing Reference Display: Director-wise Quotation Reference Number (e.g., IA/01/2026)
+  const displayEnquiryDateRef = quotationNumber;
 
   // Company details resolution for Customer-Facing Preview Header (Quotation Defaults -> Company Profile -> fallback)
   const resolvedHeader = resolveCompanyHeaderInfo(
@@ -415,6 +399,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
   const companyDisplayPhone = resolvedHeader.companyPhone;
   const companyDisplayEmail = resolvedHeader.companyEmail;
   const companyDisplayGstin = resolvedHeader.companyGstin;
+  const companyDisplayPan = resolvedHeader.companyPan;
   const companyLogo = ISQUARE_LOGO_BASE64;
   const companyName = resolvedHeader.companyName;
 
@@ -512,14 +497,21 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         })
       );
 
-      // 1b. Synchronize live inputs and textareas to attributes so cloned DOM prints exact values
-      printableElement.querySelectorAll("input").forEach((inp) => {
-        inp.setAttribute("value", (inp as HTMLInputElement).value);
-      });
+      // 1b. Synchronize live inputs, textareas, and row break-inside hints
+      const textareaValues: string[] = [];
       printableElement.querySelectorAll("textarea").forEach((txt) => {
-        const el = txt as HTMLTextAreaElement;
-        el.textContent = el.value;
-        el.style.height = `${el.scrollHeight}px`;
+        textareaValues.push(txt.value);
+      });
+      printableElement.querySelectorAll("input").forEach((inp) => {
+        inp.setAttribute("value", inp.value);
+      });
+      printableElement.querySelectorAll("tbody tr").forEach((row) => {
+        const htmlRow = row as HTMLElement;
+        if (htmlRow.offsetHeight > 0 && htmlRow.offsetHeight <= 220) {
+          htmlRow.setAttribute("data-keep-together", "true");
+        } else {
+          htmlRow.removeAttribute("data-keep-together");
+        }
       });
 
       // 2. Remove any previous print iframe
@@ -566,7 +558,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         <style>
           @page {
             size: A4 portrait;
-            margin: 5mm 6mm 5mm 6mm;
+            margin: 4mm;
           }
           * {
             -webkit-print-color-adjust: exact !important;
@@ -586,11 +578,14 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             overflow: visible !important;
           }
           #printableDocument {
+            display: block !important;
             width: 100% !important;
             max-width: 100% !important;
+            height: auto !important;
             min-height: 0 !important;
+            max-height: none !important;
             margin: 0 !important;
-            padding: 6px 16px !important;
+            padding: 6px 12px !important;
             background: #ffffff !important;
             border: 2px solid #FF7900 !important;
             box-decoration-break: clone !important;
@@ -602,9 +597,10 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           #printableDocument > :not([hidden]) ~ :not([hidden]) {
             margin-top: 4px !important;
           }
-          #printableDocument .-mx-4 {
-            margin-left: -16px !important;
-            margin-right: -16px !important;
+          #printableDocument .-mx-4,
+          #printableDocument .sm\\:-mx-5 {
+            margin-left: -12px !important;
+            margin-right: -12px !important;
           }
           #printableDocument .py-2 {
             padding-top: 3px !important;
@@ -660,7 +656,8 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             display: none !important;
           }
           #printableDocument .overflow-x-auto {
-            overflow-x: hidden !important;
+            display: block !important;
+            overflow: visible !important;
             border-bottom: none !important;
           }
           #printableDocument .min-w-\\[280px\\] {
@@ -671,6 +668,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             max-width: 100% !important;
             border-collapse: collapse !important;
             page-break-inside: auto !important;
+            break-inside: auto !important;
           }
           table th, table td {
             padding-top: 3.5px !important;
@@ -681,8 +679,30 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           }
           thead {
             display: table-header-group !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          tbody {
+            page-break-inside: auto !important;
+            break-inside: auto !important;
           }
           tr {
+            page-break-inside: auto !important;
+            break-inside: auto !important;
+          }
+          tr[data-keep-together="true"] {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          #printableDocument .print-text-block {
+            white-space: pre-wrap !important;
+            word-break: break-word !important;
+            overflow: visible !important;
+            height: auto !important;
+            min-height: 0 !important;
+            line-height: 1.3 !important;
+          }
+          #printableDocument .mt-auto {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
@@ -733,6 +753,15 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
   </body>
 </html>`);
       frameDoc.close();
+
+      // 5b. Convert cloned textareas into natural flow blocks so multi-line text never clips across pages
+      const clonedTextareas = Array.from(frameDoc.querySelectorAll("textarea"));
+      clonedTextareas.forEach((ta, idx) => {
+        const div = frameDoc.createElement("div");
+        div.className = `${ta.className} print-text-block`;
+        div.textContent = textareaValues[idx] ?? ta.value ?? ta.textContent ?? "";
+        ta.parentNode?.replaceChild(div, ta);
+      });
 
       // 6. Wait for all stylesheets, fonts, and images inside iframe to be ready
       const frameLinks = Array.from(frameDoc.querySelectorAll("link[rel='stylesheet']"));
@@ -793,6 +822,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         contactEmail,
         customerAddress,
         masterProducts,
+        showImage,
       });
       toast.success("PDF exported successfully");
     } catch (e) {
@@ -810,7 +840,11 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           return;
         }
       }
-      const excelQuote: Quotation = {
+      const excelQuote: Quotation & {
+        customerAddress?: string;
+        contactPhone?: string;
+        contactEmail?: string;
+      } = {
         ...quotation,
         quotationNumber: quotationNumber,
         subject: editableSubject,
@@ -818,6 +852,10 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         introduction: editableIntroduction,
         closingMessage: editableClosingMessage,
         customerGstin: customerGstin,
+        customerAddress: customerAddress,
+        contactPerson: contactPerson || quotation.contactPerson,
+        contactPhone: contactPhone,
+        contactEmail: contactEmail,
         enquiryType: enquiryType,
         enquiryDate: enquiryDate,
       };
@@ -826,7 +864,8 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         showDiscount,
         companyProfile,
         customer,
-        masterProducts
+        masterProducts,
+        showImage
       );
       toast.success("Excel exported successfully");
     } catch (e) {
@@ -898,6 +937,17 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 className="w-4 h-4 rounded text-[#FF7900] focus:ring-0 focus:ring-offset-0 cursor-pointer"
               />
               <span>Show Discount Column</span>
+            </label>
+
+            {/* Show/Hide Image Column Toggle */}
+            <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-200 hover:text-white select-none bg-white/10 px-3 py-1.5 rounded-xl border border-white/20 transition">
+              <input
+                type="checkbox"
+                checked={showImage}
+                onChange={(e) => setShowImage(e.target.checked)}
+                className="w-4 h-4 rounded text-[#FF7900] focus:ring-0 focus:ring-offset-0 cursor-pointer"
+              />
+              <span>Show Image Column</span>
             </label>
 
             <button
@@ -982,23 +1032,23 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
 
           {/* 1. Corporate Letterhead Header Centered with Logo Close to Company Name (No Vertical Line) */}
           <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 pb-3 border-b border-[#FF7900]">
-            <div className="header-flex flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+            <div className="header-flex flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-2.5">
               {/* Left Section: Official ISQUARE SAFETY® logo */}
               <div className="shrink-0 flex items-center justify-center">
                 <img
                   src={companyLogo}
                   alt="ISQUARE SAFETY® Logo"
-                  className="header-logo h-24 w-auto object-contain max-h-28 shrink-0"
-                  style={{ height: "96px", width: "auto" }}
+                  className="header-logo h-28 w-auto object-contain max-h-32 shrink-0"
+                  style={{ height: "108px", width: "auto" }}
                 />
               </div>
 
               {/* Company Name & details centered */}
-              <div className="text-center space-y-0.5">
-                <h2 className="text-xl sm:text-2xl md:text-[24px] font-bold tracking-tight text-slate-900">
+              <div className="text-center space-y-0.5 flex-1">
+                <h2 className="text-xl sm:text-2xl md:text-[23px] font-bold tracking-tight text-slate-900 uppercase">
                   {companyDisplayName}
                 </h2>
-                <p className="text-xs sm:text-[13px] font-medium text-slate-600 leading-snug">
+                <p className="text-xs sm:text-[12.5px] print:text-[10.5px] font-medium text-slate-600 leading-snug">
                   {companyDisplayAddress}
                 </p>
                 <p className="text-xs sm:text-[13px] text-slate-600 font-medium leading-snug">
@@ -1007,7 +1057,9 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                   <span>Email: {companyDisplayEmail}</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-slate-700 font-semibold leading-snug">
-                  <span>GSTIN: {companyDisplayGstin}</span>
+                  {companyDisplayGstin && <span>GSTIN: {companyDisplayGstin}</span>}
+                  {companyDisplayGstin && companyDisplayPan && <span className="mx-2">|</span>}
+                  {companyDisplayPan && <span>PAN: {companyDisplayPan}</span>}
                 </p>
               </div>
             </div>
@@ -1068,7 +1120,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           <div className="my-2 space-y-1 text-[13px] text-slate-800">
             <div className="flex items-baseline gap-1.5">
               <span className="font-bold text-slate-900 text-[13px] sm:text-sm shrink-0">
-                SUB:
+                SUBJECT:
               </span>
               <input
                 type="text"
@@ -1131,7 +1183,9 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 <tr className="bg-slate-100 text-slate-900 text-[11px] font-bold uppercase tracking-wider border-b border-[#FF7900]">
                   <th className="p-2 w-8 text-center border-r border-[#FF7900]">SR. NO.</th>
                   <th className="px-2.5 py-2 text-left border-r border-[#FF7900] min-w-[280px]">DESCRIPTION</th>
-                  <th className="p-1.5 w-16 text-center border-r border-[#FF7900]">IMAGE</th>
+                  {showImage && (
+                    <th className="p-1.5 w-16 text-center border-r border-[#FF7900]">IMAGE</th>
+                  )}
                   <th className="p-1.5 w-16 text-center border-r border-[#FF7900]">HSN/SAC CODE</th>
                   <th className="p-1.5 w-12 text-center border-r border-[#FF7900]">TAX (%)</th>
                   <th className="p-1.5 w-10 text-center border-r border-[#FF7900]">QTY</th>
@@ -1147,7 +1201,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 {(quotation.items || []).length === 0 ? (
                   <tr>
                     <td
-                      colSpan={showDiscount ? 10 : 9}
+                      colSpan={8 + (showImage ? 1 : 0) + (showDiscount ? 1 : 0)}
                       className="p-8 text-center text-slate-400"
                     >
                       No products added to this quotation.
@@ -1207,19 +1261,21 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                           </td>
 
                           {/* 3. Image */}
-                          <td className="p-2 align-middle text-center border-r border-[#FF7900]">
-                            <div className="h-20 w-20 flex items-center justify-center mx-auto overflow-hidden">
-                              {itemImg ? (
-                                <img
-                                  src={resolvedDataUrl || itemImg}
-                                  alt={item.itemName}
-                                  className="max-h-20 max-w-[80px] object-contain drop-shadow-xs"
-                                  crossOrigin="anonymous"
-                                  loading="eager"
-                                />
-                              ) : null}
-                            </div>
-                          </td>
+                          {showImage && (
+                            <td className="p-2 align-middle text-center border-r border-[#FF7900]">
+                              <div className="h-20 w-20 flex items-center justify-center mx-auto overflow-hidden">
+                                {itemImg ? (
+                                  <img
+                                    src={resolvedDataUrl || itemImg}
+                                    alt={item.itemName}
+                                    className="max-h-20 max-w-[80px] object-contain drop-shadow-xs"
+                                    crossOrigin="anonymous"
+                                    loading="eager"
+                                  />
+                                ) : null}
+                              </div>
+                            </td>
+                          )}
 
                           {/* 4. HSN Code */}
                           <td className="p-2.5 align-middle text-center text-[11px] text-slate-700 border-r border-[#FF7900]">
@@ -1297,20 +1353,22 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                                     </div>
                                   )}
                                 </td>
-                                <td className="p-2 align-middle text-center border-r border-slate-300">
-                                  <div className="h-14 w-14 flex items-center justify-center mx-auto overflow-hidden">
-                                    {accImg ? (
-                                      <img
-                                        src={resolvedAccDataUrl || accImg}
-                                        alt={acc.itemName}
-                                        className="max-h-14 max-w-[56px] object-contain"
-                                        crossOrigin="anonymous"
-                                      />
-                                    ) : (
-                                      <Package size={14} className="text-slate-300" />
-                                    )}
-                                  </div>
-                                </td>
+                                {showImage && (
+                                  <td className="p-2 align-middle text-center border-r border-slate-300">
+                                    <div className="h-14 w-14 flex items-center justify-center mx-auto overflow-hidden">
+                                      {accImg ? (
+                                        <img
+                                          src={resolvedAccDataUrl || accImg}
+                                          alt={acc.itemName}
+                                          className="max-h-14 max-w-[56px] object-contain"
+                                          crossOrigin="anonymous"
+                                        />
+                                      ) : (
+                                        <Package size={14} className="text-slate-300" />
+                                      )}
+                                    </div>
+                                  </td>
+                                )}
                                 <td className="p-2 align-middle text-center text-[10px] text-slate-600 border-r border-slate-300">
                                   {accHsn}
                                 </td>
@@ -1346,7 +1404,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
                 {(quotation.items || []).length > 0 && (
                   <tr className="bg-slate-50 font-bold border-t border-[#FF7900]">
                     <td
-                      colSpan={showDiscount ? 9 : 8}
+                      colSpan={7 + (showImage ? 1 : 0) + (showDiscount ? 1 : 0)}
                       className="p-2.5 text-right font-bold text-slate-800 border-r border-[#FF7900] uppercase tracking-wider text-xs"
                     >
                       SUB TOTAL
@@ -1361,7 +1419,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
           </div>
 
           {/* Amount in Words immediately below SUB TOTAL */}
-          <div className="shrink-0 -mx-4 sm:-mx-5 bg-white border-b border-[#FF7900] px-4 py-2 text-[13px] flex justify-end items-center text-right">
+          <div className="shrink-0 -mx-4 sm:-mx-5 !mt-0 border-b border-[#FF7900] px-4 py-2 text-[13px] flex justify-end items-center text-right">
             <span className="italic font-normal text-slate-700">
               {convertNumberToIndianWords(calculatedSubTotal)}
             </span>
@@ -1415,9 +1473,9 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
               className="w-full bg-transparent text-slate-700 font-medium text-xs sm:text-[13px] leading-relaxed outline-none resize-none border-none p-0"
               title="Closing Message"
             />
-            <div className="font-semibold text-slate-800 pt-1">Yours faithfully,</div>
+            <div className="font-semibold text-slate-800 pt-1">Yours Faithfully,</div>
             <div className="font-bold text-slate-900">
-              For {companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName}
+              For {companyName.toUpperCase().includes("ISQUARE") ? "ISquare Safety Equipments PVT.LTD" : companyName}
             </div>
 
             {/* Circular Blue Company Stamp */}
@@ -1432,16 +1490,19 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
             </div>
 
             {/* Centered Contact Note & Page Counter Pinned at Bottom */}
-            <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-1 mt-auto border-t border-[#FF7900] relative flex flex-col items-center justify-center gap-1">
-              <div className="space-y-0.5 text-center">
-                <p className="text-[11px] text-slate-500">
+            <div
+              className="-mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-1 mt-auto border-t border-[#FF7900] relative flex flex-col items-center justify-center gap-1"
+              style={{ fontFamily: "'Times New Roman', Times, serif" }}
+            >
+              <div className="space-y-0.5 text-center" style={{ fontFamily: "'Times New Roman', Times, serif" }}>
+                <p className="text-[11px] text-slate-500" style={{ fontFamily: "'Times New Roman', Times, serif" }}>
                   Note: If you need any clarification or further assistance please feel free to contact
                 </p>
-                <p className="text-[11px] text-slate-600">
+                <p className="text-[11px] text-slate-600" style={{ fontFamily: "'Times New Roman', Times, serif" }}>
                   {salesCoordinatorText}
                 </p>
               </div>
-              <div className="sm:absolute sm:right-5 sm:bottom-1 text-[10px] text-slate-500 font-medium">
+              <div className="sm:absolute sm:right-5 sm:bottom-1 text-[10px] text-slate-500 font-medium" style={{ fontFamily: "'Times New Roman', Times, serif" }}>
                 Page 1 of 1
               </div>
             </div>
@@ -1505,7 +1566,7 @@ export const QuotationPreviewModal: React.FC<QuotationPreviewModalProps> = ({
         @media print {
           @page {
             size: A4 portrait;
-            margin: 8mm;
+            margin: 4mm;
           }
           html, body {
             background: white !important;

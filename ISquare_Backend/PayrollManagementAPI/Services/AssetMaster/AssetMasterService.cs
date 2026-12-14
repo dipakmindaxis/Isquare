@@ -142,7 +142,9 @@ namespace PayrollManagementAPI.Services.AssetMaster
                 command.CommandText = "SELECT CAST(current_value AS int) + CASE WHEN is_called = 1 THEN 1 ELSE 0 END FROM sys.sequences WHERE name = 'AssetCodeSeq'";
                 command.Transaction = _context.Database.CurrentTransaction?.GetDbTransaction();
                 var scalar = await command.ExecuteScalarAsync();
-                int nextNumber = scalar != null && scalar != DBNull.Value ? Convert.ToInt32(scalar) : 1;
+                int nextNumber = scalar != null && scalar != DBNull.Value
+                    ? Convert.ToInt32(scalar)
+                    : await GetMaxExistingAssetCodeNumberAsync() + 1;
                 if (nextNumber <= 0)
                 {
                     nextNumber = 1;
@@ -504,11 +506,49 @@ namespace PayrollManagementAPI.Services.AssetMaster
 
             try
             {
-                await using var command = connection.CreateCommand();
-                command.CommandText = "SELECT NEXT VALUE FOR dbo.AssetCodeSeq";
-                command.Transaction = _context.Database.CurrentTransaction?.GetDbTransaction();
-                var scalar = await command.ExecuteScalarAsync();
-                return Convert.ToInt32(scalar);
+                var currentTransaction = _context.Database.CurrentTransaction?.GetDbTransaction();
+
+                await using (var checkCmd = connection.CreateCommand())
+                {
+                    checkCmd.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo.AssetCodeSeq', N'SO') IS NOT NULL THEN 1 ELSE 0 END";
+                    checkCmd.Transaction = currentTransaction;
+                    var existsScalar = await checkCmd.ExecuteScalarAsync();
+                    bool sequenceExists = existsScalar != null && existsScalar != DBNull.Value && Convert.ToInt32(existsScalar) == 1;
+
+                    if (sequenceExists)
+                    {
+                        await using var seqCmd = connection.CreateCommand();
+                        seqCmd.CommandText = "SELECT NEXT VALUE FOR dbo.AssetCodeSeq";
+                        seqCmd.Transaction = currentTransaction;
+                        var scalar = await seqCmd.ExecuteScalarAsync();
+                        return Convert.ToInt32(scalar);
+                    }
+                }
+
+                int nextNumber = await GetMaxExistingAssetCodeNumberAsync() + 1;
+                if (nextNumber <= 0)
+                {
+                    nextNumber = 1;
+                }
+
+                try
+                {
+                    await using var createCmd = connection.CreateCommand();
+                    createCmd.CommandText = $"IF OBJECT_ID(N'dbo.AssetCodeSeq', N'SO') IS NULL CREATE SEQUENCE dbo.AssetCodeSeq AS INT START WITH {nextNumber} INCREMENT BY 1;";
+                    createCmd.Transaction = currentTransaction;
+                    await createCmd.ExecuteNonQueryAsync();
+
+                    await using var seqCmd = connection.CreateCommand();
+                    seqCmd.CommandText = "SELECT NEXT VALUE FOR dbo.AssetCodeSeq";
+                    seqCmd.Transaction = currentTransaction;
+                    var scalar = await seqCmd.ExecuteScalarAsync();
+                    return Convert.ToInt32(scalar);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "dbo.AssetCodeSeq does not exist and could not be created; falling back to max AssetCode + 1.");
+                    return nextNumber;
+                }
             }
             finally
             {
@@ -517,6 +557,28 @@ namespace PayrollManagementAPI.Services.AssetMaster
                     await connection.CloseAsync();
                 }
             }
+        }
+
+        private async Task<int> GetMaxExistingAssetCodeNumberAsync()
+        {
+            var codes = await _context.Tbl_AssetMasters
+                .AsNoTracking()
+                .Select(a => a.AssetCode)
+                .ToListAsync();
+
+            int maxNumber = 0;
+            foreach (var code in codes)
+            {
+                if (!string.IsNullOrWhiteSpace(code) &&
+                    code.StartsWith("AST", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(code.Substring(3), out int parsed) &&
+                    parsed > maxNumber)
+                {
+                    maxNumber = parsed;
+                }
+            }
+
+            return maxNumber;
         }
 
         private static string FormatAssetCode(int sequenceNumber)

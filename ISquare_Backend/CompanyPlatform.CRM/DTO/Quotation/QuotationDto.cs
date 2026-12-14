@@ -57,5 +57,23 @@ namespace CompanyPlatform.CRM.DTO.Quotation
         public bool IsActive { get; set; }
 
         public bool IsDeleted { get; set; }
+
+        public int? DirectorId { get; set; }
+
+        public string? DirectorName { get; set; }
+
+        public int? SalesExecutiveId { get; set; }
+
+        public string? SalesExecutiveName { get; set; }
+    }
+
+    public class QuotationReferencePreviewDto
+    {
+        public string QuotationNumber { get; set; } = string.Empty;
+        public int DirectorId { get; set; }
+        public string DirectorName { get; set; } = string.Empty;
+        public string Prefix { get; set; } = string.Empty;
+        public int NextSequence { get; set; }
+        public int Year { get; set; }
     }
 }

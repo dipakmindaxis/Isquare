@@ -46,11 +46,11 @@ import {
 import { getEnquiries } from "../Pages/Enquiry/Services/EnquiryService";
 import {
   getEnquiryStatuses,
-  getSalesManagers,
   getBdeUsers,
 } from "../Pages/Enquiry/Services/EnquiryMasterDataService";
 import type { EnquiryDto, MasterItem } from "../Pages/Enquiry/Types/EnquiryTypes";
 import { quotationService, salesOrderService } from "../../Quotation/services/quotationService";
+import { getActiveQuotationStatuses, type QuotationStatusItem } from "../../Quotation/services/quotationStatusService";
 import type { Quotation, SalesOrder } from "../../Quotation/models/quotationModels";
 import { getAllTasks, isTaskCompletedStatus } from "../Pages/SalesActivities/Services/TaskService";
 import type { TaskItem } from "../Pages/SalesActivities/Types/TaskTypes";
@@ -241,8 +241,8 @@ const RSMDashboard: React.FC = () => {
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [enquiryStatusMasters, setEnquiryStatusMasters] = useState<MasterItem[]>([]);
+  const [quotationStatusMasters, setQuotationStatusMasters] = useState<QuotationStatusItem[]>([]);
   const [directorMasters, setDirectorMasters] = useState<any[]>([]);
-  const [salesManagerMasters, setSalesManagerMasters] = useState<MasterItem[]>([]);
   const [bdeUserMasters, setBdeUserMasters] = useState<MasterItem[]>([]);
   const [employeeMasters, setEmployeeMasters] = useState<any[]>([]);
 
@@ -323,9 +323,9 @@ const RSMDashboard: React.FC = () => {
           getAllTasks(),
           getEnquiryStatuses(),
           getDirectors(),
-          getSalesManagers(),
           getBdeUsers(),
           getEmployees(),
+          getActiveQuotationStatuses(),
         ]),
         new Promise((resolve) => setTimeout(resolve, 500)), // Smooth rotation feel
       ]);
@@ -338,9 +338,9 @@ const RSMDashboard: React.FC = () => {
         taskRes,
         enqStatusRes,
         dirRes,
-        mgrRes,
         bdeRes,
         empRes,
+        qStatusRes,
       ] = results;
 
       // Fail condition: if core entities completely failed
@@ -372,14 +372,14 @@ const RSMDashboard: React.FC = () => {
       if (dirRes.status === "fulfilled" && Array.isArray(dirRes.value)) {
         setDirectorMasters(dirRes.value);
       }
-      if (mgrRes.status === "fulfilled" && Array.isArray(mgrRes.value)) {
-        setSalesManagerMasters(mgrRes.value);
-      }
       if (bdeRes.status === "fulfilled" && Array.isArray(bdeRes.value)) {
         setBdeUserMasters(bdeRes.value);
       }
       if (empRes.status === "fulfilled" && Array.isArray(empRes.value)) {
         setEmployeeMasters(empRes.value);
+      }
+      if (qStatusRes.status === "fulfilled" && Array.isArray(qStatusRes.value)) {
+        setQuotationStatusMasters(qStatusRes.value);
       }
 
       // Success Toast (Design 3)
@@ -426,9 +426,9 @@ const RSMDashboard: React.FC = () => {
         taskRes,
         enqStatusRes,
         dirRes,
-        mgrRes,
         bdeRes,
         empRes,
+        qStatusRes,
       ] = await Promise.allSettled([
         getAllCustomers(),
         getEnquiries(),
@@ -437,9 +437,9 @@ const RSMDashboard: React.FC = () => {
         getAllTasks(),
         getEnquiryStatuses(),
         getDirectors(),
-        getSalesManagers(),
         getBdeUsers(),
         getEmployees(),
+        getActiveQuotationStatuses(),
       ]);
 
       if (custRes.status === "fulfilled" && Array.isArray(custRes.value)) {
@@ -463,14 +463,14 @@ const RSMDashboard: React.FC = () => {
       if (dirRes.status === "fulfilled" && Array.isArray(dirRes.value)) {
         setDirectorMasters(dirRes.value);
       }
-      if (mgrRes.status === "fulfilled" && Array.isArray(mgrRes.value)) {
-        setSalesManagerMasters(mgrRes.value);
-      }
       if (bdeRes.status === "fulfilled" && Array.isArray(bdeRes.value)) {
         setBdeUserMasters(bdeRes.value);
       }
       if (empRes.status === "fulfilled" && Array.isArray(empRes.value)) {
         setEmployeeMasters(empRes.value);
+      }
+      if (qStatusRes.status === "fulfilled" && Array.isArray(qStatusRes.value)) {
+        setQuotationStatusMasters(qStatusRes.value);
       }
     } catch (err: any) {
       console.error("CRM Dashboard API fetch error:", err);
@@ -512,24 +512,21 @@ const RSMDashboard: React.FC = () => {
         dirMap.get(key)!.id = id;
       }
     };
-    directorMasters.forEach((d: any) =>
-      addDir(
-        Number(d.directorId || d.id || 0) || undefined,
-        d.directorName || d.DirectorName || d.name || d.Name
-      )
-    );
-    salesManagerMasters.forEach((m) => addDir(m.id, m.name));
-    employeeMasters.forEach((emp: any) => {
+    directorMasters
+      .filter((d) => d.isActive !== false)
+      .forEach((d) =>
+        addDir(
+          Number(d.directorId || 0) || undefined,
+          d.directorName
+        )
+      );
+    employeeMasters.forEach((emp) => {
       if ((emp.designation || "").toLowerCase().includes("director")) {
         addDir(emp.id, emp.fullName);
       }
-      if (emp.reportingTo && emp.reportingToName) {
-        addDir(emp.reportingTo, emp.reportingToName);
-      }
     });
-    enquiries.forEach((e) => addDir(e.salesManagerId, e.salesManagerName));
     return Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [directorMasters, salesManagerMasters, employeeMasters, enquiries]);
+  }, [directorMasters, employeeMasters]);
 
   const selectedDirectorObj = useMemo(
     () => directorOptions.find((d) => d.key === selectedDirector) || null,
@@ -617,22 +614,13 @@ const RSMDashboard: React.FC = () => {
   }, [enquiryStatusMasters, enquiries]);
 
   const quotationStatusOptions = useMemo(() => {
-    const set = new Set<string>([
-      "Draft",
-      "Sent",
-      "UnderReview",
-      "Approved",
-      "Won",
-      "Lost",
-      "Cancelled",
-      "Revised",
-      "Expired",
-    ]);
-    quotations.forEach((q) => {
-      if (q.status?.trim()) set.add(q.status.trim());
+    const set = new Set<string>();
+    quotationStatusMasters.forEach((s) => {
+      const clean = s.quotationStatusName.trim();
+      if (clean) set.add(clean);
     });
     return Array.from(set);
-  }, [quotations]);
+  }, [quotationStatusMasters]);
 
   const enquiryQuotationStatuses = useMemo(() => {
     const latestMap = new Map<string, Quotation>();
@@ -673,12 +661,18 @@ const RSMDashboard: React.FC = () => {
       bdeUserName?: string | null
     ) => {
       if (selectedDirector) {
+        const hasExplicitDirector = Boolean(
+          (salesManagerName && salesManagerName.trim() && salesManagerName.trim() !== "-") ||
+          (salesManagerId && salesManagerId > 0)
+        );
         const dirNameMatch =
           (salesManagerName || "").trim().toLowerCase() === selectedDirector;
         const dirIdMatch =
           Boolean(selectedDirectorObj?.id) && salesManagerId === selectedDirectorObj?.id;
-        let suReportsToDir = false;
-        if (!dirNameMatch && !dirIdMatch) {
+        if (hasExplicitDirector) {
+          if (!dirNameMatch && !dirIdMatch) return false;
+        } else {
+          let suReportsToDir = false;
           const bdeKey = (bdeUserName || "").trim().toLowerCase();
           const suEntry = salesUserOptions.find(
             (u) => (bdeKey && u.key === bdeKey) || (bdeUserId && u.id === bdeUserId)
@@ -688,8 +682,8 @@ const RSMDashboard: React.FC = () => {
               suEntry.directorKey === selectedDirector ||
               Boolean(selectedDirectorObj?.id && suEntry.directorId === selectedDirectorObj.id);
           }
+          if (!suReportsToDir) return false;
         }
-        if (!dirNameMatch && !dirIdMatch && !suReportsToDir) return false;
       }
 
       if (selectedSalesUser) {
@@ -712,7 +706,7 @@ const RSMDashboard: React.FC = () => {
       if (
         selectedEnquiryStatus &&
         (e.enquiryStatusName || "").trim().toLowerCase() !==
-          selectedEnquiryStatus.trim().toLowerCase()
+        selectedEnquiryStatus.trim().toLowerCase()
       )
         return false;
       if (selectedQuotationStatus) {
@@ -781,7 +775,7 @@ const RSMDashboard: React.FC = () => {
         if (
           !linkedEnq ||
           (linkedEnq.enquiryStatusName || "").trim().toLowerCase() !==
-            selectedEnquiryStatus.trim().toLowerCase()
+          selectedEnquiryStatus.trim().toLowerCase()
         ) {
           return false;
         }
@@ -835,9 +829,9 @@ const RSMDashboard: React.FC = () => {
     const allowedQuotationIds = new Set(filteredQuotations.map((q) => q.quotationId));
     const hasExtraFilter = Boolean(
       selectedDirector ||
-        selectedSalesUser ||
-        selectedEnquiryStatus ||
-        selectedQuotationStatus
+      selectedSalesUser ||
+      selectedEnquiryStatus ||
+      selectedQuotationStatus
     );
     return salesOrders.filter((o) => {
       if (!isWithinRange(o.orderDate || o.createdAt, selectedRange, fromDate, toDate))
@@ -914,13 +908,13 @@ const RSMDashboard: React.FC = () => {
 
   const hasActiveFilters = Boolean(
     selectedRange !== "all" ||
-      fromDate ||
-      toDate ||
-      selectedDirector ||
-      selectedSalesUser ||
-      selectedCustomerId ||
-      selectedEnquiryStatus ||
-      selectedQuotationStatus
+    fromDate ||
+    toDate ||
+    selectedDirector ||
+    selectedSalesUser ||
+    selectedCustomerId ||
+    selectedEnquiryStatus ||
+    selectedQuotationStatus
   );
 
   const handleResetFilters = () => {
@@ -1361,11 +1355,10 @@ const RSMDashboard: React.FC = () => {
       {/* Toast Notification (Design 3: Progress Animation + Toast Notification) */}
       {toastNotification.show && (
         <div
-          className={`fixed top-20 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border transition-all duration-300 transform animate-in fade-in slide-in-from-top-2 ${
-            toastNotification.type === "success"
-              ? "bg-white border-emerald-200 text-gray-800 shadow-emerald-500/10"
-              : "bg-white border-red-200 text-gray-800 shadow-red-500/10"
-          }`}
+          className={`fixed top-20 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border transition-all duration-300 transform animate-in fade-in slide-in-from-top-2 ${toastNotification.type === "success"
+            ? "bg-white border-emerald-200 text-gray-800 shadow-emerald-500/10"
+            : "bg-white border-red-200 text-gray-800 shadow-red-500/10"
+            }`}
           role="status"
           aria-live="polite"
         >
@@ -1416,11 +1409,10 @@ const RSMDashboard: React.FC = () => {
               setToDate("");
               setSelectedRange((prev) => (prev === "3m" ? "all" : "3m"));
             }}
-            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
-              selectedRange === "3m"
-                ? "border-[#FF7900] bg-white text-[#FF7900] shadow-sm ring-1 ring-[#FF7900]/20"
-                : "border-gray-200 bg-white text-gray-600 hover:text-[#FF7900] hover:border-[#FF7900]"
-            }`}
+            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${selectedRange === "3m"
+              ? "border-[#FF7900] bg-white text-[#FF7900] shadow-sm ring-1 ring-[#FF7900]/20"
+              : "border-gray-200 bg-white text-gray-600 hover:text-[#FF7900] hover:border-[#FF7900]"
+              }`}
           >
             <Calendar size={14} className={selectedRange === "3m" ? "text-[#FF7900]" : "text-gray-400"} />
             <span>Last 3 Months</span>
@@ -1429,11 +1421,10 @@ const RSMDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsFiltersExpanded((prev) => !prev)}
-            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-2 shadow-2xs cursor-pointer ${
-              isFiltersExpanded || hasActiveFilters
-                ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
-                : "border-gray-200 bg-white text-gray-700 hover:border-[#FF7900]"
-            }`}
+            className={`px-3.5 py-2 border text-xs sm:text-sm font-semibold rounded-xl transition flex items-center gap-2 shadow-2xs cursor-pointer ${isFiltersExpanded || hasActiveFilters
+              ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
+              : "border-gray-200 bg-white text-gray-700 hover:border-[#FF7900]"
+              }`}
           >
             <Filter size={15} />
             <span>Filters</span>
@@ -1463,9 +1454,8 @@ const RSMDashboard: React.FC = () => {
               </span>
               <ChevronDown
                 size={15}
-                className={`text-gray-500 transition-transform ${
-                  isRangeDropdownOpen ? "rotate-180" : ""
-                }`}
+                className={`text-gray-500 transition-transform ${isRangeDropdownOpen ? "rotate-180" : ""
+                  }`}
               />
             </button>
 
@@ -1486,11 +1476,10 @@ const RSMDashboard: React.FC = () => {
                       }
                       setIsRangeDropdownOpen(false);
                     }}
-                    className={`w-full text-left px-3.5 py-2 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
-                      selectedRange === opt.id
-                        ? "bg-orange-50 text-[#FF7900] font-bold"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
+                    className={`w-full text-left px-3.5 py-2 text-xs font-medium transition flex items-center justify-between cursor-pointer ${selectedRange === opt.id
+                      ? "bg-orange-50 text-[#FF7900] font-bold"
+                      : "text-gray-700 hover:bg-gray-50"
+                      }`}
                   >
                     <span>{opt.label}</span>
                     {selectedRange === opt.id && (
@@ -2011,9 +2000,8 @@ const RSMDashboard: React.FC = () => {
                         </button>
                         <div className="min-w-0">
                           <p
-                            className={`text-xs font-bold text-[#00234a] truncate transition ${
-                              isChecked ? "line-through text-gray-400" : ""
-                            }`}
+                            className={`text-xs font-bold text-[#00234a] truncate transition ${isChecked ? "line-through text-gray-400" : ""
+                              }`}
                           >
                             {task.taskTitle || "Untitled Task"}
                           </p>

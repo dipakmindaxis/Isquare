@@ -27,6 +27,7 @@ import {
   deleteSalesActivity,
   getCustomerOptions,
   getEmployeeOptions,
+  getAllActivityTypes,
 } from "./Services/SalesActivityService";
 import { SalesActivityStatsCards } from "./Components/SalesActivityStatsCards";
 import { SalesActivityFilterBar } from "./Components/SalesActivityFilterBar";
@@ -37,6 +38,8 @@ import { ViewSalesActivityModal } from "./Components/ViewSalesActivityModal";
 import ConfirmationModal from "../../../../Components/Common/ConfirmationModal";
 import { FollowUpsMaster } from "../Sales/FollowUps/FollowUpsMaster";
 import { exportToExcel } from "../../../../Utils/exportToExcel";
+import { getCustomers } from "../Customer/Services/CustomerService";
+import { getEmployees } from "../Customer/Services/CustomerMasterDataService";
 import ActivityTypeMaster from "../Master/ActivityType/ActivityTypeMaster";
 import CustomerStatus from "../Master/CustomerStatus/CustomerStatus";
 import PriorityMaster from "../Master/Priority/PriorityMaster";
@@ -146,6 +149,11 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
   });
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [customerDirectorMap, setCustomerDirectorMap] = useState<Record<string, string>>({});
+  const [employeeDirectorMap, setEmployeeDirectorMap] = useState<Record<string, string>>({});
+  const [employeeNameDirectorMap, setEmployeeNameDirectorMap] = useState<Record<string, string>>({});
+  const [directorOptions, setDirectorOptions] = useState<{ key: string; name: string }[]>([]);
+  const [activityTypeOptions, setActivityTypeOptions] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Filter states
@@ -154,6 +162,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
   const [selectedStatus, setSelectedStatus] = useState<ActivityStatus | "All">("All");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | "All">("All");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | "All">("All");
+  const [selectedDirector, setSelectedDirector] = useState<string | "All">("All");
   const [activeTab, setActiveTab] = useState<
     "all" | "today" | "upcoming" | "overdue" | "completed"
   >("all");
@@ -173,7 +182,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [actData, statData, custData, empData] = await Promise.all([
+      const [actData, statData, custData, empData, fullCustomers, fullEmployees, rawActivityTypes] = await Promise.all([
         getSalesActivities({
           search: searchQuery,
           activityType: selectedType,
@@ -185,12 +194,81 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
         getActivitySummaryStats(),
         getCustomerOptions(),
         getEmployeeOptions(),
+        getCustomers().catch(() => []),
+        getEmployees().catch(() => []),
+        getAllActivityTypes().catch(() => []),
       ]);
+
+      const typeNamesMap = new Map<string, string>();
+      (Array.isArray(rawActivityTypes) ? rawActivityTypes : []).forEach((t) => {
+        if (t.isDeleted || t.isActive === false) return;
+        const name = (t.activityName || t.value || "").trim();
+        if (name && !typeNamesMap.has(name.toLowerCase())) {
+          typeNamesMap.set(name.toLowerCase(), name);
+        }
+      });
+      setActivityTypeOptions(
+        Array.from(typeNamesMap.values()).sort((a, b) => a.localeCompare(b))
+      );
 
       setActivities(actData);
       setStats(statData);
       setCustomers(custData);
       setEmployees(empData);
+
+      const cDirMap: Record<string, string> = {};
+      fullCustomers.forEach((c) => {
+        const cid = String(c.customerId || c.companyId || "");
+        if (cid && c.directorName) cDirMap[cid] = c.directorName;
+      });
+      setCustomerDirectorMap(cDirMap);
+
+      const empById = new Map<number, (typeof fullEmployees)[number]>();
+      const dirMap = new Map<string, { key: string; name: string }>();
+      fullEmployees.forEach((emp) => {
+        empById.set(emp.id, emp);
+        if ((emp.designation || "").toLowerCase().includes("director")) {
+          const name = (emp.fullName || "").trim();
+          if (name) {
+            const key = name.toLowerCase();
+            if (!dirMap.has(key)) dirMap.set(key, { key, name });
+          }
+        }
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      const eDirMap: Record<string, string> = {};
+      const eNameDirMap: Record<string, string> = {};
+      fullEmployees.forEach((emp) => {
+        const visited = new Set<number>();
+        let curr: (typeof fullEmployees)[number] | undefined = emp;
+        let resolvedDir = "";
+        for (let depth = 0; depth < 10 && curr; depth += 1) {
+          if (visited.has(curr.id)) break;
+          visited.add(curr.id);
+          if ((curr.designation || "").toLowerCase().includes("director")) {
+            resolvedDir = (curr.fullName || "").trim();
+            break;
+          }
+          if (curr.reportingTo && empById.has(curr.reportingTo)) {
+            curr = empById.get(curr.reportingTo);
+          } else {
+            if (curr.reportingToName) {
+              resolvedDir = curr.reportingToName.trim();
+            }
+            break;
+          }
+        }
+        if (resolvedDir) {
+          eDirMap[String(emp.id)] = resolvedDir;
+          const empNameKey = (emp.fullName || "").trim().toLowerCase();
+          if (empNameKey) eNameDirMap[empNameKey] = resolvedDir;
+        }
+      });
+      setEmployeeDirectorMap(eDirMap);
+      setEmployeeNameDirectorMap(eNameDirMap);
     } catch {
       toast.error("Failed to load sales activities.");
     } finally {
@@ -202,6 +280,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
     selectedStatus,
     selectedCustomerId,
     selectedEmployeeId,
+    selectedDirector,
     activeTab,
   ]);
 
@@ -258,6 +337,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
     selectedStatus,
     selectedCustomerId,
     selectedEmployeeId,
+    selectedDirector,
     activeTab,
   ]);
 
@@ -274,6 +354,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
     setSelectedStatus("All");
     setSelectedCustomerId("All");
     setSelectedEmployeeId("All");
+    setSelectedDirector("All");
     setActiveTab("all");
     setCurrentPage(1);
   };
@@ -321,17 +402,43 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
     }
   };
 
+  const resolveActivityDirectorName = useCallback(
+    (a: SalesActivity): string => {
+      if (a.customerId && customerDirectorMap[String(a.customerId)]) {
+        return customerDirectorMap[String(a.customerId)];
+      }
+      if (a.assignedEmployeeId && employeeDirectorMap[String(a.assignedEmployeeId)]) {
+        return employeeDirectorMap[String(a.assignedEmployeeId)];
+      }
+      const empNameKey = (a.assignedEmployeeName || "").trim().toLowerCase();
+      if (empNameKey && employeeNameDirectorMap[empNameKey]) {
+        return employeeNameDirectorMap[empNameKey];
+      }
+      return "-";
+    },
+    [customerDirectorMap, employeeDirectorMap, employeeNameDirectorMap]
+  );
+
+  const filteredActivities = useMemo(() => {
+    if (selectedDirector === "All") return activities;
+    return activities.filter(
+      (a) => resolveActivityDirectorName(a).trim().toLowerCase() === selectedDirector
+    );
+  }, [activities, selectedDirector, resolveActivityDirectorName]);
+
   const handleExportClick = () => {
-    if (!activities || activities.length === 0) {
+    if (!filteredActivities || filteredActivities.length === 0) {
       toast.info("No activities available to export.");
       return;
     }
-    const exportData = activities.map((a, idx) => ({
+
+    const exportData = filteredActivities.map((a, idx) => ({
       "Sr No": idx + 1,
       "Activity Code": a.activityCode,
       "Activity Type": a.activityType,
       Subject: a.subject,
       Customer: a.customerName,
+      "Director Name": resolveActivityDirectorName(a),
       "Contact Person": a.contactPerson,
       "Contact Phone": a.contactPhone || "-",
       "Email ID": a.contactEmail || "-",
@@ -520,6 +627,10 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
                 onCustomerChange={setSelectedCustomerId}
                 selectedEmployeeId={selectedEmployeeId}
                 onEmployeeChange={setSelectedEmployeeId}
+                selectedDirector={selectedDirector}
+                onDirectorChange={setSelectedDirector}
+                directorOptions={directorOptions}
+                activityTypes={activityTypeOptions}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 onResetFilters={handleResetFilters}
@@ -529,7 +640,7 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
 
               {/* Sales Activities Data Table without Related Link */}
               <SalesActivityTable
-                activities={activities}
+                activities={filteredActivities}
                 isLoading={isLoading}
                 currentPage={currentPage}
                 itemsPerPage={itemsPerPage}

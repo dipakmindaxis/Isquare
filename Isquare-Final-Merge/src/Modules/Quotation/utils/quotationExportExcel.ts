@@ -101,7 +101,8 @@ export async function exportQuotationToCustomerExcel(
   showDiscount?: boolean,
   companyProfile?: CompanyProfile | null,
   customer?: Customer | null,
-  masterProducts?: Product[]
+  masterProducts?: Product[],
+  showImage: boolean = true
 ): Promise<void> {
   // If uploaded customer quotation, download the original preserved file directly
   if (isCustomerFormatQuotation(quotation.quotationId, quotation)) {
@@ -116,21 +117,8 @@ export async function exportQuotationToCustomerExcel(
     quotation.quotationNumber ||
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
 
-  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived strictly from linked enquiry date)
-  const displayEnquiryDateRef = (() => {
-    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
-    if (!rawDate) return "2026-11-27";
-    const d = new Date(rawDate);
-    if (!isNaN(d.getTime())) {
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      return `${yyyy}-${mm}-${dd}`;
-    }
-    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
-    if (match) return match[0];
-    return String(rawDate).slice(0, 10);
-  })();
+  // Customer-Facing Reference Display: Director-wise Quotation Reference Number (e.g., IA/01/2026)
+  const displayEnquiryDateRef = qNum;
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "iSQUARE CRM";
@@ -160,18 +148,19 @@ export async function exportQuotationToCustomerExcel(
     { key: "spacer", width: 3 },      // Col A: Margin spacer
     { key: "sr", width: 8 },          // Col B: SR. NO.
     { key: "desc", width: 48 },        // Col C: DESCRIPTION (expanded for better breathing room)
-    { key: "img", width: 16 },         // Col D: IMAGE
-    { key: "hsn", width: 14 },         // Col E: HSN CODE
-    { key: "gst", width: 10 },         // Col F: GST (%)
-    { key: "qty", width: 8 },          // Col G: QTY
-    { key: "uom", width: 10 },         // Col H: UOM
-    { key: "rate", width: 16 },        // Col I: UNIT RATE (INR)
-    ...(effectiveShowDiscount ? [{ key: "disc", width: 14 }] : []), // Col J: DISCOUNT (%) if enabled
-    { key: "total", width: 18 },       // Col J or K: TOTAL AMOUNT (INR)
+    ...(showImage ? [{ key: "img", width: 16 }] : []), // Col D: IMAGE
+    { key: "hsn", width: 14 },         // HSN CODE
+    { key: "gst", width: 10 },         // GST (%)
+    { key: "qty", width: 8 },          // QTY
+    { key: "uom", width: 10 },         // UOM
+    { key: "rate", width: 16 },        // UNIT RATE (INR)
+    ...(effectiveShowDiscount ? [{ key: "disc", width: 14 }] : []), // DISCOUNT (%) if enabled
+    { key: "total", width: 18 },       // TOTAL AMOUNT (INR)
   ];
 
-  const lastColLetter = effectiveShowDiscount ? "K" : "J";
-  const subTotalEndColLetter = effectiveShowDiscount ? "J" : "I";
+  const colCount = worksheet.columns.length;
+  const lastColLetter = String.fromCharCode(64 + colCount);
+  const subTotalEndColLetter = String.fromCharCode(64 + colCount - 1);
 
   // Reusable border style
   const thinBorder: Partial<ExcelJS.Borders> = {
@@ -182,21 +171,22 @@ export async function exportQuotationToCustomerExcel(
   };
 
   // 1. Company Letterhead Header Card (Row 2) - Exactly matching user reference screenshot
-  worksheet.getRow(2).height = 105;
-  worksheet.mergeCells(`B2:${lastColLetter}2`);
-  const headerCell = worksheet.getCell("B2");
-
   const [quotationDefault, liveCompanyProfile] = await Promise.all([
     fetchQuotationDefaultSafe(),
     companyProfile ? Promise.resolve(companyProfile) : fetchCompanyProfileSafe(),
   ]);
   const headerInfo = resolveCompanyHeaderInfo(quotationDefault, liveCompanyProfile);
 
+  const addressWrapLines = Math.max(1, Math.ceil((headerInfo.companyAddress || "").length / 75));
+  worksheet.getRow(2).height = Math.max(95, 75 + addressWrapLines * 14);
+  worksheet.mergeCells(`B2:${lastColLetter}2`);
+  const headerCell = worksheet.getCell("B2");
+
   headerCell.value = {
     richText: [
       {
         font: { name: "Arial", size: 13, bold: true, color: { argb: "FF002B55" } },
-        text: `${headerInfo.companyName}\n`,
+        text: `${headerInfo.companyName.toUpperCase()}\n`,
       },
       {
         font: { name: "Arial", size: 9, bold: true, color: { argb: "FF102A50" } },
@@ -208,7 +198,12 @@ export async function exportQuotationToCustomerExcel(
       },
       {
         font: { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } },
-        text: `GSTIN: ${headerInfo.companyGstin}`,
+        text: [
+          headerInfo.companyGstin ? `GSTIN: ${headerInfo.companyGstin}` : "",
+          headerInfo.companyPan ? `PAN: ${headerInfo.companyPan}` : "",
+        ]
+          .filter(Boolean)
+          .join("  |  "),
       },
     ],
   };
@@ -232,8 +227,8 @@ export async function exportQuotationToCustomerExcel(
     });
     // Position company logo on the left of Row 2, vertically centered
     worksheet.addImage(logoId, {
-      tl: { col: 1.15, row: 1.2 },
-      ext: { width: 65, height: 50 },
+      tl: { col: 1.05, row: 1.15 },
+      ext: { width: 78, height: 60 },
     });
   } catch (err) {
     console.warn("Could not embed company logo in Excel:", err);
@@ -270,10 +265,24 @@ export async function exportQuotationToCustomerExcel(
     (quotation as any).customerName ||
     custDetails?.companyName ||
     "Customer";
-  const customerAddress =
-    custDetails?.billingAddress ||
-    custDetails?.address ||
-    "";
+  const customerAddress = (() => {
+    const qAddr = (quotation as Quotation & { customerAddress?: string }).customerAddress;
+    if (qAddr && qAddr.trim()) {
+      return qAddr.trim().replace(/Mumbai/gi, "Pune");
+    }
+    if (customer?.addresses && customer.addresses.length > 0) {
+      const primary = customer.addresses.find((a) => a.isPrimary) || customer.addresses[0];
+      const parts = [
+        primary.address,
+        primary.cityName,
+        primary.stateName ? `${primary.stateName} - ${primary.pincode || ""}` : primary.pincode,
+        "India",
+      ].filter(Boolean);
+      if (parts.length > 0) return parts.join(", ").replace(/Mumbai/gi, "Pune");
+    }
+    const fallbackAddr = custDetails?.billingAddress || custDetails?.address || "";
+    return fallbackAddr.trim().replace(/Mumbai/gi, "Pune");
+  })();
   const customerGstin =
     (quotation as any).customerGstin ||
     (custDetails as any)?.taxNumber ||
@@ -322,7 +331,8 @@ export async function exportQuotationToCustomerExcel(
   custRowIdx++;
 
   // Row: Customer Address
-  worksheet.getRow(custRowIdx).height = customerAddress ? 24 : 16;
+  const addrLinesCount = customerAddress ? Math.max(1, Math.ceil(customerAddress.length / 80)) : 1;
+  worksheet.getRow(custRowIdx).height = customerAddress ? Math.max(22, addrLinesCount * 15) : 16;
   worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
   const cAddrCell = worksheet.getCell(`B${custRowIdx}`);
   cAddrCell.value = customerAddress || "—";
@@ -400,8 +410,8 @@ export async function exportQuotationToCustomerExcel(
   worksheet.getRow(custRowIdx).height = 18;
   worksheet.mergeCells(`B${custRowIdx}:${lastColLetter}${custRowIdx}`);
   const subCell = worksheet.getCell(`B${custRowIdx}`);
-  const subjectVal = (quotation.subject || "").trim() || "Offer for PPP";
-  subCell.value = `SUB: ${subjectVal}`;
+  const subjectVal = (quotation.subject || "").trim();
+  subCell.value = `SUBJECT: ${subjectVal}`;
   subCell.font = { name: "Arial", size: 9, bold: true, color: { argb: "FF002B55" } };
   subCell.alignment = { vertical: "middle", horizontal: "left" };
   custRowIdx++;
@@ -447,7 +457,7 @@ export async function exportQuotationToCustomerExcel(
   const headers = [
     { key: "sr", title: "SR. NO." },
     { key: "desc", title: "DESCRIPTION" },
-    { key: "img", title: "IMAGE" },
+    ...(showImage ? [{ key: "img", title: "IMAGE" }] : []),
     { key: "hsn", title: "HSN/SAC CODE" },
     { key: "gst", title: "TAX (%)" },
     { key: "qty", title: "QTY" },
@@ -517,37 +527,39 @@ export async function exportQuotationToCustomerExcel(
     descCell.border = thinBorder;
 
     // IMAGE
-    const imgCell = row.getCell("img");
-    imgCell.border = thinBorder;
-    if (itemImgSrc) {
-      try {
-        const dataUrl = await loadImageAsDataUrl(itemImgSrc);
-        if (dataUrl) {
-          const parsed = parseDataUrl(dataUrl);
-          const pImgId = workbook.addImage({
-            base64: parsed.base64,
-            extension: parsed.extension,
-          });
-          const verticalOffsetFraction = Math.max(
-            0.05,
-            (calculatedHeight - 55) / (2 * calculatedHeight)
-          );
-          worksheet.addImage(pImgId, {
-            tl: { col: 3.18, row: currentRowIdx - 1 + verticalOffsetFraction },
-            ext: { width: 70, height: 70 },
-          });
-        } else {
+    if (showImage) {
+      const imgCell = row.getCell("img");
+      imgCell.border = thinBorder;
+      if (itemImgSrc) {
+        try {
+          const dataUrl = await loadImageAsDataUrl(itemImgSrc);
+          if (dataUrl) {
+            const parsed = parseDataUrl(dataUrl);
+            const pImgId = workbook.addImage({
+              base64: parsed.base64,
+              extension: parsed.extension,
+            });
+            const verticalOffsetFraction = Math.max(
+              0.05,
+              (calculatedHeight - 55) / (2 * calculatedHeight)
+            );
+            worksheet.addImage(pImgId, {
+              tl: { col: 3.18, row: currentRowIdx - 1 + verticalOffsetFraction },
+              ext: { width: 70, height: 70 },
+            });
+          } else {
+            imgCell.value = "—";
+            imgCell.alignment = { vertical: "middle", horizontal: "center" };
+          }
+        } catch (err) {
+          console.warn("Could not load product image for Excel:", err);
           imgCell.value = "—";
           imgCell.alignment = { vertical: "middle", horizontal: "center" };
         }
-      } catch (err) {
-        console.warn("Could not load product image for Excel:", err);
+      } else {
         imgCell.value = "—";
         imgCell.alignment = { vertical: "middle", horizontal: "center" };
       }
-    } else {
-      imgCell.value = "—";
-      imgCell.alignment = { vertical: "middle", horizontal: "center" };
     }
 
     // HSN CODE
@@ -635,36 +647,38 @@ export async function exportQuotationToCustomerExcel(
       aDescCell.font = { name: "Arial", size: 8, color: { argb: "FF102A50" } };
       aDescCell.border = thinBorder;
 
-      const aImgCell = aRow.getCell("img");
-      aImgCell.border = thinBorder;
-      if (accImgSrc) {
-        try {
-          const aDataUrl = await loadImageAsDataUrl(accImgSrc);
-          if (aDataUrl) {
-            const aParsed = parseDataUrl(aDataUrl);
-            const aImgId = workbook.addImage({
-              base64: aParsed.base64,
-              extension: aParsed.extension,
-            });
-            const accVerticalOffsetFraction = Math.max(
-              0.05,
-              (accHeight - 45) / (2 * accHeight)
-            );
-            worksheet.addImage(aImgId, {
-              tl: { col: 3.25, row: currentRowIdx - 1 + accVerticalOffsetFraction },
-              ext: { width: 55, height: 55 },
-            });
-          } else {
+      if (showImage) {
+        const aImgCell = aRow.getCell("img");
+        aImgCell.border = thinBorder;
+        if (accImgSrc) {
+          try {
+            const aDataUrl = await loadImageAsDataUrl(accImgSrc);
+            if (aDataUrl) {
+              const aParsed = parseDataUrl(aDataUrl);
+              const aImgId = workbook.addImage({
+                base64: aParsed.base64,
+                extension: aParsed.extension,
+              });
+              const accVerticalOffsetFraction = Math.max(
+                0.05,
+                (accHeight - 45) / (2 * accHeight)
+              );
+              worksheet.addImage(aImgId, {
+                tl: { col: 3.25, row: currentRowIdx - 1 + accVerticalOffsetFraction },
+                ext: { width: 55, height: 55 },
+              });
+            } else {
+              aImgCell.value = "—";
+              aImgCell.alignment = { vertical: "middle", horizontal: "center" };
+            }
+          } catch {
             aImgCell.value = "—";
             aImgCell.alignment = { vertical: "middle", horizontal: "center" };
           }
-        } catch {
+        } else {
           aImgCell.value = "—";
           aImgCell.alignment = { vertical: "middle", horizontal: "center" };
         }
-      } else {
-        aImgCell.value = "—";
-        aImgCell.alignment = { vertical: "middle", horizontal: "center" };
       }
 
       const aHsnCell = aRow.getCell("hsn");
@@ -846,7 +860,7 @@ export async function exportQuotationToCustomerExcel(
   currentRowIdx++;
 
   worksheet.getRow(currentRowIdx).height = 18;
-  worksheet.getCell(`B${currentRowIdx}`).value = "Yours faithfully,";
+  worksheet.getCell(`B${currentRowIdx}`).value = "Yours Faithfully,";
   worksheet.getCell(`B${currentRowIdx}`).font = { name: "Arial", size: 8.5, bold: true, color: { argb: "FF102A50" } };
   currentRowIdx++;
 
@@ -901,7 +915,7 @@ export async function exportQuotationToCustomerExcel(
   const noteCell = worksheet.getCell(`B${currentRowIdx}`);
   noteCell.value =
     `Note: If you need any clarification or further assistance please feel free to contact\r\n${salesCoordinatorText}`;
-  noteCell.font = { name: "Arial", size: 8.5, color: { argb: "FF64748B" } };
+  noteCell.font = { name: "Times New Roman", size: 8.5, color: { argb: "FF64748B" } };
   noteCell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
 
   // Set repeating headers for print

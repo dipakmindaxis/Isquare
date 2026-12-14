@@ -329,7 +329,6 @@ export const QuotationDetails: React.FC = () => {
             existingOrder.salesOrderNumber || `#${existingOrder.salesOrderId}`
           }.`,
         );
-        navigate(`/rsm/sales-orders/${existingOrder.salesOrderId}`);
         return;
       }
 
@@ -352,7 +351,6 @@ export const QuotationDetails: React.FC = () => {
           toast.error(
             "Sales Order creation succeeded, but its ID could not be confirmed. Check Sales Orders before retrying.",
           );
-          navigate("/rsm/sales-orders");
           return;
         }
       }
@@ -360,7 +358,6 @@ export const QuotationDetails: React.FC = () => {
         toast.error(
           "Sales Order creation succeeded, but the API did not return its ID and the order could not be found. Check Sales Orders before retrying.",
         );
-        navigate("/rsm/sales-orders");
         return;
       }
       toast.success(
@@ -368,7 +365,6 @@ export const QuotationDetails: React.FC = () => {
           order.salesOrderNumber || `#${order.salesOrderId}`
         } generated successfully`,
       );
-      navigate(`/rsm/sales-orders/${order.salesOrderId}`);
     } catch (e) {
       console.error("Failed to convert quotation to sales order:", e);
       const errorData = axios.isAxiosError(e) ? e.response?.data : null;

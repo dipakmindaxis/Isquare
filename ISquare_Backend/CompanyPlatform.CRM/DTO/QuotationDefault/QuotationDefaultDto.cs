@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CompanyPlatform.CRM.DTO.Quotation
 {
@@ -22,21 +22,30 @@ namespace CompanyPlatform.CRM.DTO.Quotation
 
         public string? StandardTermsAndConditions { get; set; }
 
+        [StringLength(200)]
         public string? CompanyName { get; set; }
 
+        [StringLength(30)]
         public string? GSTNumber { get; set; }
 
+        [StringLength(500)]
         public string? CompanyAddress { get; set; }
 
+        [StringLength(500)]
         public string? CompanyLogoPath { get; set; }
 
-        public string? BankName { get; set; }
+        [StringLength(30)]
+        public string? ContactNumber1 { get; set; }
 
-        public string? AccountNumber { get; set; }
+        [StringLength(30)]
+        public string? ContactNumber2 { get; set; }
 
-        public string? IFSCCode { get; set; }
+        [StringLength(150)]
+        [EmailAddress(ErrorMessage = "Invalid email format.")]
+        public string? Email { get; set; }
 
-        public string? AccountHolderName { get; set; }
+        [StringLength(20)]
+        public string? PANNumber { get; set; }
 
         public bool IsActive { get; set; }
 

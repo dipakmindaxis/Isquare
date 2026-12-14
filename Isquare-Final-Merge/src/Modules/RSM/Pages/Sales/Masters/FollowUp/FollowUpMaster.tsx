@@ -34,6 +34,7 @@ import {
   type FollowUp,
 } from "./Services/FollowUpService";
 import { getAllCustomers, type Customer } from "../../../Customer/Services/CustomerService";
+import { getEmployees } from "../../../Customer/Services/CustomerMasterDataService";
 
 interface CustomerOption {
   value: number;
@@ -51,6 +52,8 @@ export const FollowUpMaster: React.FC = () => {
   // Filters
   const [filterText, setFilterText] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("All");
+  const [selectedDirector, setSelectedDirector] = useState("All");
+  const [directorOptions, setDirectorOptions] = useState<{ key: string; name: string }[]>([]);
 
   // View modal
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
@@ -77,10 +80,24 @@ export const FollowUpMaster: React.FC = () => {
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [followUpsData, customersData] = await Promise.all([
+      const [followUpsData, customersData, employeesData] = await Promise.all([
         getAllFollowUps(),
         getAllCustomers(),
+        getEmployees().catch(() => []),
       ]);
+      const dirMap = new Map<string, { key: string; name: string }>();
+      employeesData.forEach((emp) => {
+        if ((emp.designation || "").toLowerCase().includes("director")) {
+          const name = (emp.fullName || "").trim();
+          if (name) {
+            const key = name.toLowerCase();
+            if (!dirMap.has(key)) dirMap.set(key, { key, name });
+          }
+        }
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
       const list = Array.isArray(followUpsData)
         ? followUpsData
         : (followUpsData as any)?.data || [];
@@ -239,9 +256,18 @@ export const FollowUpMaster: React.FC = () => {
     }
   };
 
+  const getDirectorName = useCallback(
+    (customerId: number): string => {
+      const found = customers.find((c) => c.customerId === customerId || c.companyId === customerId);
+      return found?.directorName?.trim() || "-";
+    },
+    [customers]
+  );
+
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       const custName = getCustomerName(item.customerId).toLowerCase();
+      const dirName = getDirectorName(item.customerId).toLowerCase();
       const remarks = (item.remarks || "").toLowerCase();
       const search = filterText.toLowerCase();
       const matchSearch = custName.includes(search) || remarks.includes(search) || String(item.followUpId).includes(search);
@@ -249,12 +275,14 @@ export const FollowUpMaster: React.FC = () => {
         selectedStatus === "All" ||
         (selectedStatus === "Active" && item.isActive) ||
         (selectedStatus === "Inactive" && !item.isActive);
-      return matchSearch && matchStatus;
+      const matchDirector =
+        selectedDirector === "All" || dirName === selectedDirector;
+      return matchSearch && matchStatus && matchDirector;
     });
-  }, [items, filterText, selectedStatus, getCustomerName]);
+  }, [items, filterText, selectedStatus, selectedDirector, getCustomerName, getDirectorName]);
 
   const handleExport = () => {
-    if (items.length === 0) {
+    if (filteredItems.length === 0) {
       toast.info("No data available to export.");
       return;
     }
@@ -262,6 +290,7 @@ export const FollowUpMaster: React.FC = () => {
       ID: item.followUpId,
       "Customer Name": getCustomerName(item.customerId),
       "Customer ID": item.customerId,
+      "Director Name": getDirectorName(item.customerId),
       "Follow-Up Date": item.followUpDate ? item.followUpDate.split("T")[0] : "-",
       "Next Follow-Up Date": item.nextFollowUpDate ? item.nextFollowUpDate.split("T")[0] : "-",
       Remarks: item.remarks || "-",
@@ -589,7 +618,24 @@ export const FollowUpMaster: React.FC = () => {
                 />
               </div>
 
-              <div className="flex w-full items-center justify-end gap-3 md:w-auto">
+              <div className="flex flex-wrap w-full items-center justify-end gap-3 md:w-auto">
+                <div className="relative">
+                  <select
+                    className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#F37021]"
+                    value={selectedDirector}
+                    onChange={(e) => setSelectedDirector(e.target.value)}
+                    aria-label="Filter by Director"
+                  >
+                    <option value="All">All Directors</option>
+                    {directorOptions.map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                </div>
+
                 <div className="relative">
                   <select
                     className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#F37021]"

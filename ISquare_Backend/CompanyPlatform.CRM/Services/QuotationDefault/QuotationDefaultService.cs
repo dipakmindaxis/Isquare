@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.Core.Repository;
@@ -32,14 +33,28 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 QuotationValidity = item.QuotationValidity,
                 StandardTermsAndConditions =
                     item.StandardTermsAndConditions,
-                CompanyName = item.CompanyName,
-                GSTNumber = item.GSTNumber,
-                CompanyAddress = item.CompanyAddress,
+                CompanyName = string.IsNullOrWhiteSpace(item.CompanyName)
+                    ? "ISQUARE SAFETY EQUIPMENTS PRIVATE LIMITED"
+                    : item.CompanyName,
+                GSTNumber = string.IsNullOrWhiteSpace(item.GSTNumber)
+                    ? "27AAFCI1067H1ZM"
+                    : item.GSTNumber,
+                CompanyAddress = string.IsNullOrWhiteSpace(item.CompanyAddress)
+                    ? "Sr. No. 434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune – 411034, Maharashtra, India."
+                    : item.CompanyAddress,
                 CompanyLogoPath = item.CompanyLogoPath,
-                BankName = item.BankName,
-                AccountNumber = item.AccountNumber,
-                IFSCCode = item.IFSCCode,
-                AccountHolderName = item.AccountHolderName,
+                ContactNumber1 = string.IsNullOrWhiteSpace(item.ContactNumber1)
+                    ? "8484879312"
+                    : item.ContactNumber1,
+                ContactNumber2 = string.IsNullOrWhiteSpace(item.ContactNumber2)
+                    ? "8484879313"
+                    : item.ContactNumber2,
+                Email = string.IsNullOrWhiteSpace(item.Email)
+                    ? "sales@isquaresafety.com"
+                    : item.Email,
+                PANNumber = string.IsNullOrWhiteSpace(item.PANNumber)
+                    ? "AAFCI1067H"
+                    : item.PANNumber,
                 IsActive = item.IsActive,
                 IsDeleted = item.IsDeleted
             };
@@ -100,14 +115,14 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 QuotationValidity = dto.QuotationValidity,
                 StandardTermsAndConditions =
                     dto.StandardTermsAndConditions,
-                CompanyName = dto.CompanyName,
-                GSTNumber = dto.GSTNumber,
-                CompanyAddress = dto.CompanyAddress,
-                CompanyLogoPath = dto.CompanyLogoPath,
-                BankName = dto.BankName,
-                AccountNumber = dto.AccountNumber,
-                IFSCCode = dto.IFSCCode,
-                AccountHolderName = dto.AccountHolderName,
+                CompanyName = dto.CompanyName?.Trim(),
+                GSTNumber = dto.GSTNumber?.Trim().ToUpperInvariant(),
+                CompanyAddress = dto.CompanyAddress?.Trim(),
+                CompanyLogoPath = dto.CompanyLogoPath?.Trim(),
+                ContactNumber1 = dto.ContactNumber1?.Trim(),
+                ContactNumber2 = dto.ContactNumber2?.Trim(),
+                Email = dto.Email?.Trim(),
+                PANNumber = dto.PANNumber?.Trim().ToUpperInvariant(),
                 IsActive = true,
                 IsDeleted = false,
                 CreatedAt = DateTime.UtcNow
@@ -138,14 +153,14 @@ namespace CompanyPlatform.CRM.Services.Quotation
             item.QuotationValidity = dto.QuotationValidity;
             item.StandardTermsAndConditions =
                 dto.StandardTermsAndConditions;
-            item.CompanyName = dto.CompanyName;
-            item.GSTNumber = dto.GSTNumber;
-            item.CompanyAddress = dto.CompanyAddress;
-            item.CompanyLogoPath = dto.CompanyLogoPath;
-            item.BankName = dto.BankName;
-            item.AccountNumber = dto.AccountNumber;
-            item.IFSCCode = dto.IFSCCode;
-            item.AccountHolderName = dto.AccountHolderName;
+            item.CompanyName = dto.CompanyName?.Trim();
+            item.GSTNumber = dto.GSTNumber?.Trim().ToUpperInvariant();
+            item.CompanyAddress = dto.CompanyAddress?.Trim();
+            item.CompanyLogoPath = dto.CompanyLogoPath?.Trim();
+            item.ContactNumber1 = dto.ContactNumber1?.Trim();
+            item.ContactNumber2 = dto.ContactNumber2?.Trim();
+            item.Email = dto.Email?.Trim();
+            item.PANNumber = dto.PANNumber?.Trim().ToUpperInvariant();
             item.IsActive = dto.IsActive;
             item.UpdatedAt = DateTime.UtcNow;
 
@@ -194,6 +209,36 @@ namespace CompanyPlatform.CRM.Services.Quotation
             {
                 throw new ArgumentException(
                     "PaymentTermId must be a valid positive ID.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.Email) &&
+                !Regex.IsMatch(dto.Email.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+            {
+                throw new ArgumentException("Invalid company email format.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.ContactNumber1) &&
+                !Regex.IsMatch(dto.ContactNumber1.Trim(), @"^\+?[0-9\s\-]{7,20}$"))
+            {
+                throw new ArgumentException("Invalid Contact Number 1 format.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.ContactNumber2) &&
+                !Regex.IsMatch(dto.ContactNumber2.Trim(), @"^\+?[0-9\s\-]{7,20}$"))
+            {
+                throw new ArgumentException("Invalid Contact Number 2 format.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.GSTNumber) &&
+                !Regex.IsMatch(dto.GSTNumber.Trim().ToUpperInvariant(), @"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"))
+            {
+                throw new ArgumentException("Invalid GSTIN Number format (e.g., 27AAFCI1067H1ZM).");
+            }
+
+            if (!string.IsNullOrWhiteSpace(dto.PANNumber) &&
+                !Regex.IsMatch(dto.PANNumber.Trim().ToUpperInvariant(), @"^[A-Z]{5}[0-9]{4}[A-Z]{1}$"))
+            {
+                throw new ArgumentException("Invalid PAN Number format (e.g., AAFCI1067H).");
             }
         }
     }

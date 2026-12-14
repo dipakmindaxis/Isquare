@@ -19,6 +19,10 @@ interface SalesActivityFilterBarProps {
   onCustomerChange: (value: string | "All") => void;
   selectedEmployeeId: string | "All";
   onEmployeeChange: (value: string | "All") => void;
+  selectedDirector: string | "All";
+  onDirectorChange: (value: string | "All") => void;
+  directorOptions: { key: string; name: string }[];
+  activityTypes: string[];
   activeTab: "all" | "today" | "upcoming" | "overdue" | "completed";
   onTabChange: (tab: "all" | "today" | "upcoming" | "overdue" | "completed") => void;
   onResetFilters: () => void;
@@ -33,40 +37,33 @@ export const SalesActivityFilterBar: React.FC<SalesActivityFilterBarProps> = ({
   onTypeChange,
   selectedCustomerId,
   onCustomerChange,
+  selectedDirector,
+  onDirectorChange,
+  directorOptions,
+  activityTypes,
   activeTab,
   onTabChange,
   customers,
 }) => {
-  const activityTypes: ActivityType[] = [
-    "Phone Call",
-    "Email",
-    "WhatsApp Follow-up",
-    "Customer Visit",
-    "Online Meeting",
-    "Site Survey",
-    "Product Demonstration",
-    "Sample Submitted",
-    "Discussion Notes",
-  ];
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.04)] p-4 md:p-5 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 sm:gap-4">
+    <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.04)] p-4 flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-3">
       {/* Search Input matching EmployeeMaster */}
-      <div className="relative w-full md:w-80">
+      <div className="relative w-full xl:w-64 shrink-0">
         <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search by subject, customer, code, employee, notes..."
-          className="w-full pl-9 pr-4 py-2 border border-slate-200 bg-slate-50 rounded-xl text-sm text-slate-700 shadow-sm outline-none transition focus:border-[#153E63] focus:bg-white"
+          placeholder="Search subject, customer, code..."
+          className="w-full pl-9 pr-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-sm text-slate-700 shadow-sm outline-none transition focus:border-[#153E63] focus:bg-white"
         />
       </div>
 
       {/* Filter Controls matching EmployeeMaster */}
-      <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 w-full md:w-auto">
+      <div className="flex flex-wrap xl:flex-nowrap items-center justify-between sm:justify-end gap-2 w-full xl:w-auto">
         {/* Activity Type Dropdown */}
-        <div className="min-w-[160px]">
+        <div className="min-w-[145px] max-w-[165px]">
           <SearchableSelect
             value={selectedType}
             onChange={(val) => onTypeChange((val as ActivityType) || "All")}
@@ -80,8 +77,23 @@ export const SalesActivityFilterBar: React.FC<SalesActivityFilterBarProps> = ({
           />
         </div>
 
+        {/* Director Dropdown */}
+        <div className="min-w-[135px] max-w-[160px]">
+          <SearchableSelect
+            value={selectedDirector}
+            onChange={(val) => onDirectorChange(String(val || "All"))}
+            options={[
+              { value: "All", label: "All Directors" },
+              ...directorOptions.map((d) => ({ value: d.key, label: d.name })),
+            ]}
+            placeholder="All Directors"
+            isClearable={false}
+            minHeight="34px"
+          />
+        </div>
+
         {/* Customer Dropdown */}
-        <div className="min-w-[170px] max-w-[220px]">
+        <div className="min-w-[145px] max-w-[175px]">
           <SearchableSelect
             value={selectedCustomerId}
             onChange={(val) => onCustomerChange(String(val || "All"))}

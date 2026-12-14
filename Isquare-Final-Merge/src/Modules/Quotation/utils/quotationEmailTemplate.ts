@@ -9,7 +9,6 @@ import {
   quotationChargeService,
   companyProfileService,
   productService,
-  generateEnquiryDateQuotationNumber,
 } from "../services/quotationService";
 import {
   calculateItemTotals,
@@ -144,8 +143,8 @@ export async function buildQuotationEmailHtml(
         const targetName = (quotation as any).contactPerson || "";
         contactRecord = targetName
           ? contacts.find(
-              (c) => (c.fullName || "").trim().toLowerCase() === targetName.trim().toLowerCase()
-            ) || contacts[0]
+            (c) => (c.fullName || "").trim().toLowerCase() === targetName.trim().toLowerCase()
+          ) || contacts[0]
           : contacts[0];
       }
     } catch {
@@ -204,21 +203,7 @@ export async function buildQuotationEmailHtml(
     quotation.quotationNumber ||
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
 
-  const displayEnquiryDateRef = (() => {
-    const rawDate = quotation.enquiryDate || quotation.quotationDate;
-    if (!rawDate) return quotationNumber;
-    if (typeof rawDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
-      return rawDate.slice(0, 10);
-    }
-    const parsed = new Date(rawDate);
-    if (!isNaN(parsed.getTime())) {
-      const yyyy = parsed.getFullYear();
-      const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-      const dd = String(parsed.getDate()).padStart(2, "0");
-      return `${yyyy}-${mm}-${dd}`;
-    }
-    return generateEnquiryDateQuotationNumber(quotation.enquiryDate) || quotationNumber;
-  })();
+  const displayEnquiryDateRef = quotationNumber;
 
   const resolvedHeader = resolveCompanyHeaderInfo(quotationDefault, companyProfile);
   const companyName = resolvedHeader.companyName;
@@ -226,6 +211,7 @@ export async function buildQuotationEmailHtml(
   const companyPhone = resolvedHeader.companyPhone;
   const companyEmail = resolvedHeader.companyEmail;
   const companyGstin = resolvedHeader.companyGstin;
+  const companyPan = resolvedHeader.companyPan;
 
   const customerGstin =
     quotation.customerGstin ||
@@ -235,7 +221,7 @@ export async function buildQuotationEmailHtml(
     (customer as any)?.gstNo ||
     "";
 
-  const subjectText = (quotation.subject || "").trim() || "Offer for PPP";
+  const subjectText = (quotation.subject || "").trim();
   const greetingText = (quotation.greeting || "").trim() || "Dear Sir/Madam,";
   const introText =
     (quotation.introduction || "").trim() ||
@@ -304,17 +290,17 @@ export async function buildQuotationEmailHtml(
   const termsList: string[] =
     quotation.termsAndConditions && quotation.termsAndConditions.trim()
       ? quotation.termsAndConditions
-          .split(/\r?\n/)
-          .map((l) => l.replace(/^\d+[\.\)]\s*/, "").replace(/Mumbai/gi, "Pune").trim())
-          .filter(Boolean)
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^\d+[\.\)]\s*/, "").replace(/Mumbai/gi, "Pune").trim())
+        .filter(Boolean)
       : [
-          "Delivery Schedule: 1–2 Weeks",
-          "Payment Terms: 100% Against Proforma Invoice",
-          "Freight: Extra at Actual",
-          "Transit Insurance: In Your Scope",
-          "Offer Validity: 30 Days",
-          "Taxes: Extra at Actual",
-        ];
+        "Delivery Schedule: 1–2 Weeks",
+        "Payment Terms: 100% Against Proforma Invoice",
+        "Freight: Extra at Actual",
+        "Transit Insurance: In Your Scope",
+        "Offer Validity: 30 Days",
+        "Taxes: Extra at Actual",
+      ];
 
   const calculatedSubTotal = (() => {
     const itemsSum = (quotation.items || []).reduce((acc, item) => {
@@ -394,11 +380,10 @@ export async function buildQuotationEmailHtml(
           <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;font-weight:600;color:#0f172a;vertical-align:middle;">${item.quantity}</td>
           <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${escapeHtml(item.unitName || "Nos")}</td>
           <td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#1e293b;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(item.rate)}</td>
-          ${
-            showDiscount
-              ? `<td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${item.discountPercentage}%</td>`
-              : ""
-          }
+          ${showDiscount
+          ? `<td style="padding:10px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;text-align:center;font-size:12px;color:#334155;vertical-align:middle;">${item.discountPercentage}%</td>`
+          : ""
+        }
           <td style="padding:10px 10px;border-bottom:1px solid #FF7900;text-align:right;font-size:12px;font-weight:700;color:#0f172a;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(calc.lineTotal)}</td>
         </tr>`;
 
@@ -435,11 +420,10 @@ export async function buildQuotationEmailHtml(
             <td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;font-weight:600;color:#1e293b;vertical-align:middle;">${acc.quantity}</td>
             <td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#475569;vertical-align:middle;">${escapeHtml(acc.unitName || "Nos")}</td>
             <td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#1e293b;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(acc.rate)}</td>
-            ${
-              showDiscount
-                ? `<td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#475569;vertical-align:middle;">${acc.discountPercentage}%</td>`
-                : ""
-            }
+            ${showDiscount
+            ? `<td style="padding:8px 6px;border-bottom:1px solid #cbd5e1;border-right:1px solid #cbd5e1;text-align:center;font-size:11px;color:#475569;vertical-align:middle;">${acc.discountPercentage}%</td>`
+            : ""
+          }
             <td style="padding:8px 10px;border-bottom:1px solid #cbd5e1;text-align:right;font-size:11px;font-weight:700;color:#1e293b;vertical-align:middle;white-space:nowrap;">${formatCurrencyINR(aCalc.lineTotal)}</td>
           </tr>`;
       }
@@ -481,8 +465,8 @@ export async function buildQuotationEmailHtml(
 
   const customNoteHtml =
     options.customMessage &&
-    options.customMessage.trim() &&
-    !options.customMessage.toLowerCase().includes("using the link below")
+      options.customMessage.trim() &&
+      !options.customMessage.toLowerCase().includes("using the link below")
       ? `<div style="margin:0 0 14px;padding:10px 14px;background-color:#ffffff;border:1px solid #D6E0EC;border-radius:8px;color:#102A50;font-size:12px;line-height:1.5;">${escapeHtml(options.customMessage.trim()).replace(/\n/g, "<br/>")}</div>`
       : "";
 
@@ -526,7 +510,12 @@ export async function buildQuotationEmailHtml(
                                   Contact: ${escapeHtml(companyPhone)} &nbsp;|&nbsp; Email: ${escapeHtml(companyEmail)}
                                 </div>
                                 <div style="font-size:12.5px;font-weight:700;color:#334155;margin-top:2px;line-height:1.35;">
-                                  GSTIN: ${escapeHtml(companyGstin)}
+                                  ${[
+      companyGstin ? `GSTIN: ${escapeHtml(companyGstin)}` : "",
+      companyPan ? `PAN: ${escapeHtml(companyPan)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" &nbsp;|&nbsp; ")}
                                 </div>
                               </td>
                             </tr>
@@ -566,7 +555,7 @@ export async function buildQuotationEmailHtml(
 
                     <!-- 4. Subject, Greeting, Ref & Introduction -->
                     <div style="padding:12px 16px 10px;font-size:13px;color:#1e293b;line-height:1.45;">
-                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">SUB: ${escapeHtml(subjectText)}</div>
+                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">SUBJECT: ${escapeHtml(subjectText)}</div>
                       <div style="font-weight:700;color:#0f172a;font-size:13.5px;margin-top:3px;">${escapeHtml(greetingText)}</div>
                       <div style="font-weight:700;color:#1e293b;margin-top:3px;">${escapeHtml(enquiryRefLine)}</div>
                       <div style="color:#475569;margin-top:3px;">${escapeHtml(introText)}</div>
@@ -584,11 +573,10 @@ export async function buildQuotationEmailHtml(
                           <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:38px;">QTY</th>
                           <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:42px;">UOM</th>
                           <th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:82px;">UNIT RATE<br/>(INR)</th>
-                          ${
-                            showDiscount
-                              ? `<th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:60px;">DISCOUNT<br/>(%)</th>`
-                              : ""
-                          }
+                          ${showDiscount
+      ? `<th style="padding:8px 6px;border-bottom:1px solid #FF7900;border-right:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:center;width:60px;">DISCOUNT<br/>(%)</th>`
+      : ""
+    }
                           <th style="padding:8px 10px;border-bottom:1px solid #FF7900;font-size:11px;font-weight:700;text-transform:uppercase;text-align:right;width:98px;">TOTAL AMOUNT<br/>(INR)</th>
                         </tr>
                       </thead>
@@ -610,8 +598,8 @@ export async function buildQuotationEmailHtml(
                     <!-- 7. Closing & Stamp -->
                     <div style="padding:8px 16px 12px;font-size:13px;color:#334155;line-height:1.5;">
                       <div>${escapeHtml(closingMsg)}</div>
-                      <div style="font-weight:600;color:#1e293b;margin-top:8px;">Yours faithfully,</div>
-                      <div style="font-weight:700;color:#0f172a;">For ${escapeHtml(companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName)}</div>
+                      <div style="font-weight:600;color:#1e293b;margin-top:8px;">Yours Faithfully,</div>
+                      <div style="font-weight:700;color:#0f172a;">For ${escapeHtml(companyName.toUpperCase().includes("ISQUARE") ? "ISquare Safety Equipments PVT.LTD" : companyName)}</div>
                       <div style="margin-top:8px;">
                         <img src="${ISQUARE_SEAL_BASE64}" alt="iSQUARE Company Stamp" style="width:86px;height:86px;display:block;object-fit:contain;" />
                       </div>
@@ -620,9 +608,9 @@ export async function buildQuotationEmailHtml(
                     <!-- 8. Contact Note & Page Counter -->
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #FF7900;">
                       <tr>
-                        <td align="center" style="padding:10px 16px 6px;font-size:11.5px;color:#475569;">
-                          <div>Note: If you need any clarification or further assistance please feel free to contact</div>
-                          <div style="margin-top:2px;color:#334155;">${escapeHtml(salesCoordinatorText)}</div>
+                        <td align="center" style="padding:10px 16px 6px;font-family:'Times New Roman',Times,serif;font-size:11.5px;color:#475569;">
+                          <div style="font-family:'Times New Roman',Times,serif;">Note: If you need any clarification or further assistance please feel free to contact</div>
+                          <div style="margin-top:2px;font-family:'Times New Roman',Times,serif;color:#334155;">${escapeHtml(salesCoordinatorText)}</div>
                         </td>
                       </tr>
                       <tr>

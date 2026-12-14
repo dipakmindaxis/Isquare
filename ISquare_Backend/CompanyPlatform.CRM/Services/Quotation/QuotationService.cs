@@ -1,4 +1,8 @@
+using System.Data;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using CompanyPlatform.Core.Data;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.CRM.Services.Notification;
@@ -14,6 +18,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
 {
     public class QuotationService : IQuotationService
     {
+        private readonly ApplicationDBContext _context;
         private readonly IRepositories<QuotationModel> _repository;
         private readonly IRepositories<EnquiryModel> _enquiryRepository;
         private readonly IRepositories<CompanyModel> _companyRepository;
@@ -23,7 +28,12 @@ namespace CompanyPlatform.CRM.Services.Quotation
         private readonly INotificationHelper _notificationHelper;
         private readonly ILogger<QuotationService> _logger;
 
+        // NOTE: Annual sequence reset policy is isolated here pending client confirmation.
+        // True = sequence resets per calendar year (IA/01/2026, IA/01/2027); False = continuous across years.
+        private const bool ResetSequenceAnnually = true;
+
         public QuotationService(
+            ApplicationDBContext context,
             IRepositories<QuotationModel> repository,
             IRepositories<EnquiryModel> enquiryRepository,
             IRepositories<CompanyModel> companyRepository,
@@ -33,6 +43,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
             INotificationHelper notificationHelper,
             ILogger<QuotationService> logger)
         {
+            _context = context;
             _repository = repository;
             _enquiryRepository = enquiryRepository;
             _companyRepository = companyRepository;
@@ -43,42 +54,284 @@ namespace CompanyPlatform.CRM.Services.Quotation
             _logger = logger;
         }
 
-        // GENERATE QUOTATION NUMBER
-        private async Task<string> GenerateNextQuotationNumberAsync()
+        private static string GetEmployeeFullName(EmployeeModel emp)
         {
-            var quotations = await _repository.GetAll();
+            return string.Join(" ", new[] { emp.FirstName, emp.LastName }
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim()));
+        }
 
-            int year = DateTime.UtcNow.Year;
-            int maxNumber = 0;
+        private static string BuildDirectorPrefix(EmployeeModel director)
+        {
+            var first = (director.FirstName ?? string.Empty).Trim();
+            var last = (director.LastName ?? string.Empty).Trim();
 
-            string prefix = $"QT-{year}-";
-
-            foreach (var quotation in quotations)
+            if (!string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(last))
             {
-                if (string.IsNullOrWhiteSpace(quotation.QuotationNumber))
-                    continue;
+                return $"{char.ToUpperInvariant(first[0])}{char.ToUpperInvariant(last[0])}";
+            }
 
-                var number = quotation.QuotationNumber.Trim();
+            var combined = $"{first} {last}".Trim();
+            var tokens = combined.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length >= 2)
+            {
+                return $"{char.ToUpperInvariant(tokens[0][0])}{char.ToUpperInvariant(tokens[1][0])}";
+            }
 
-                if (number.StartsWith(
-                    prefix,
-                    StringComparison.OrdinalIgnoreCase))
+            if (combined.Length >= 2)
+            {
+                return combined.Substring(0, 2).ToUpperInvariant();
+            }
+
+            if (combined.Length == 1)
+            {
+                return combined.ToUpperInvariant();
+            }
+
+            throw new ArgumentException($"Director employee #{director.ID} does not have a valid name for quotation prefix generation.");
+        }
+
+        private static EmployeeModel? WalkUpToDirector(
+            int startEmployeeId,
+            Dictionary<int, EmployeeModel> empById,
+            HashSet<int> knownDirectorIds)
+        {
+            var visited = new HashSet<int>();
+            int? currentId = startEmployeeId;
+            EmployeeModel? lastSeen = null;
+
+            for (int depth = 0; depth < 10 && currentId.HasValue && currentId.Value > 0; depth++)
+            {
+                if (!visited.Add(currentId.Value))
+                    break;
+
+                if (!empById.TryGetValue(currentId.Value, out var emp))
+                    break;
+
+                lastSeen = emp;
+                var designationName = emp.Designation?.DesignationName ?? string.Empty;
+                var levelName = emp.Level?.LevelName ?? string.Empty;
+                if (knownDirectorIds.Contains(emp.ID) ||
+                    designationName.Contains("Director", StringComparison.OrdinalIgnoreCase) ||
+                    levelName.Contains("Director", StringComparison.OrdinalIgnoreCase))
                 {
-                    var numberPart = number.Substring(prefix.Length);
+                    return emp;
+                }
 
-                    if (int.TryParse(numberPart, out int currentNumber))
-                    {
-                        if (currentNumber > maxNumber)
-                            maxNumber = currentNumber;
-                    }
+                currentId = emp.ReportingTo;
+            }
+
+            return lastSeen != null && (!lastSeen.ReportingTo.HasValue || lastSeen.ReportingTo.Value <= 0)
+                ? lastSeen
+                : null;
+        }
+
+        private async Task<(EmployeeModel? Director, EmployeeModel? SalesExec)> ResolveDirectorAndSalesExecAsync(
+            int customerId,
+            int? enquiryId,
+            string? userIdOrEmpId = null)
+        {
+            var employees = await _context.Tbl_Employee
+                .Include(e => e.Designation)
+                .Include(e => e.Level)
+                .Where(e => !e.IsDeleted)
+                .ToListAsync();
+
+            var empById = employees.ToDictionary(e => e.ID);
+            var bdeUsers = await _context.BDEUsers.Where(b => !b.IsDeleted).ToListAsync();
+            var bdeById = bdeUsers.ToDictionary(b => b.ID);
+
+            var knownDirectorIds = new HashSet<int>();
+            foreach (var b in bdeUsers)
+            {
+                if (b.DirectorEmployeeId.HasValue && b.DirectorEmployeeId.Value > 0)
+                    knownDirectorIds.Add(b.DirectorEmployeeId.Value);
+            }
+            foreach (var emp in employees)
+            {
+                var dName = emp.Designation?.DesignationName ?? string.Empty;
+                var lName = emp.Level?.LevelName ?? string.Empty;
+                if (dName.Contains("Director", StringComparison.OrdinalIgnoreCase) ||
+                    lName.Contains("Director", StringComparison.OrdinalIgnoreCase))
+                {
+                    knownDirectorIds.Add(emp.ID);
                 }
             }
 
-            return $"{prefix}{maxNumber + 1:D3}";
+            EmployeeModel? FindEmployeeByIdOrName(int? id, string? name)
+            {
+                if (id.HasValue && id.Value > 0 && empById.TryGetValue(id.Value, out var byId))
+                    return byId;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    var target = name.Trim();
+                    return employees.FirstOrDefault(e =>
+                        GetEmployeeFullName(e).Equals(target, StringComparison.OrdinalIgnoreCase));
+                }
+                return null;
+            }
+
+            EmployeeModel? ResolveBdeEmployee(int? bdeUserId, string? bdeUserName, out int? bdeDirectorEmpId)
+            {
+                bdeDirectorEmpId = null;
+                if (bdeUserId.HasValue && bdeUserId.Value > 0 && bdeById.TryGetValue(bdeUserId.Value, out var bde))
+                {
+                    if (string.IsNullOrWhiteSpace(bdeUserName) ||
+                        bde.Value.Trim().Equals(bdeUserName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        bdeDirectorEmpId = bde.DirectorEmployeeId;
+                        if (!string.IsNullOrWhiteSpace(bde.Code))
+                        {
+                            var byCode = employees.FirstOrDefault(e =>
+                                e.EmployeeCode.Trim().Equals(bde.Code.Trim(), StringComparison.OrdinalIgnoreCase));
+                            if (byCode != null) return byCode;
+                        }
+                        var byName = employees.FirstOrDefault(e =>
+                            GetEmployeeFullName(e).Equals(bde.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (byName != null) return byName;
+                    }
+                }
+                return FindEmployeeByIdOrName(bdeUserId, bdeUserName);
+            }
+
+            EnquiryModel? enquiry = null;
+            if (enquiryId.HasValue && enquiryId.Value > 0)
+            {
+                enquiry = await _context.Enquiries.FirstOrDefaultAsync(e => e.EnquiryId == enquiryId.Value && !e.IsDeleted);
+            }
+
+            CompanyModel? company = null;
+            if (customerId > 0)
+            {
+                company = await _context.Companies.FirstOrDefaultAsync(c => c.CompanyId == customerId && !c.IsDeleted);
+            }
+
+            EmployeeModel? resolvedDirector = null;
+            EmployeeModel? resolvedSalesExec = null;
+
+            if (enquiry != null)
+            {
+                resolvedSalesExec = ResolveBdeEmployee(enquiry.BDEUserId, enquiry.BDEUserName, out var enqBdeDirId);
+                var enqDirector = FindEmployeeByIdOrName(enquiry.SalesManagerId, enquiry.SalesManagerName);
+
+                if (enqDirector != null)
+                {
+                    resolvedDirector = knownDirectorIds.Contains(enqDirector.ID)
+                        ? enqDirector
+                        : WalkUpToDirector(enqDirector.ID, empById, knownDirectorIds) ?? enqDirector;
+                }
+                else if (enqBdeDirId.HasValue && empById.TryGetValue(enqBdeDirId.Value, out var bdeDirEmp))
+                {
+                    resolvedDirector = bdeDirEmp;
+                }
+                else if (resolvedSalesExec != null)
+                {
+                    resolvedDirector = WalkUpToDirector(resolvedSalesExec.ID, empById, knownDirectorIds);
+                }
+            }
+
+            if (resolvedDirector == null && company != null)
+            {
+                var compExec = ResolveBdeEmployee(company.BDEUserId, null, out var compBdeDirId);
+                resolvedSalesExec ??= compExec;
+
+                var compDirector = FindEmployeeByIdOrName(company.DirectorId, null)
+                    ?? FindEmployeeByIdOrName(company.SalesManagerId, null);
+
+                if (compDirector != null)
+                {
+                    resolvedDirector = knownDirectorIds.Contains(compDirector.ID)
+                        ? compDirector
+                        : WalkUpToDirector(compDirector.ID, empById, knownDirectorIds) ?? compDirector;
+                }
+                else if (compBdeDirId.HasValue && empById.TryGetValue(compBdeDirId.Value, out var compBdeDirEmp))
+                {
+                    resolvedDirector = compBdeDirEmp;
+                }
+                else if (compExec != null)
+                {
+                    resolvedDirector = WalkUpToDirector(compExec.ID, empById, knownDirectorIds);
+                }
+            }
+
+            if (resolvedDirector == null && !string.IsNullOrWhiteSpace(userIdOrEmpId))
+            {
+                EmployeeModel? actor = null;
+                if (int.TryParse(userIdOrEmpId, out var empIdVal))
+                {
+                    empById.TryGetValue(empIdVal, out actor);
+                }
+                actor ??= employees.FirstOrDefault(e =>
+                    !string.IsNullOrWhiteSpace(e.UserId) &&
+                    e.UserId.Equals(userIdOrEmpId, StringComparison.OrdinalIgnoreCase));
+
+                if (actor != null)
+                {
+                    resolvedSalesExec ??= actor;
+                    resolvedDirector = WalkUpToDirector(actor.ID, empById, knownDirectorIds);
+                }
+            }
+
+            return (resolvedDirector, resolvedSalesExec);
+        }
+
+        private async Task<int> ComputeMaxIssuedSequenceAsync(string prefix, int year)
+        {
+            var pattern = new Regex($"^{Regex.Escape(prefix)}/(\\d+)/{year}$", RegexOptions.IgnoreCase);
+            var existingNumbers = await _context.Quotations
+                .IgnoreQueryFilters()
+                .Where(q => q.QuotationNumber != null && q.QuotationNumber.StartsWith($"{prefix}/"))
+                .Select(q => q.QuotationNumber)
+                .ToListAsync();
+
+            int maxNum = 0;
+            foreach (var num in existingNumbers)
+            {
+                if (string.IsNullOrWhiteSpace(num)) continue;
+                var match = pattern.Match(num.Trim());
+                if (match.Success && int.TryParse(match.Groups[1].Value, out int parsed) && parsed > maxNum)
+                {
+                    maxNum = parsed;
+                }
+            }
+            return maxNum;
+        }
+
+        public async Task<QuotationReferencePreviewDto> PreviewQuotationReferenceAsync(
+            int customerId,
+            int? enquiryId,
+            string? userId = null)
+        {
+            var (director, _) = await ResolveDirectorAndSalesExecAsync(customerId, enquiryId, userId);
+            if (director == null)
+            {
+                throw new ArgumentException("Assigned Director could not be determined for this Customer/Enquiry.");
+            }
+
+            string prefix = BuildDirectorPrefix(director);
+            int year = DateTime.UtcNow.Year;
+
+            int maxIssued = await ComputeMaxIssuedSequenceAsync(prefix, year);
+            int nextSeq = maxIssued + 1;
+
+            return new QuotationReferencePreviewDto
+            {
+                QuotationNumber = $"{prefix}/{nextSeq:D2}/{year}",
+                DirectorId = director.ID,
+                DirectorName = GetEmployeeFullName(director),
+                Prefix = prefix,
+                NextSequence = nextSeq,
+                Year = year
+            };
         }
 
         // DTO MAPPING
-        private static QuotationDto MapToDto(QuotationModel quotation)
+        private static QuotationDto MapToDto(
+            QuotationModel quotation,
+            int? directorId = null,
+            string? directorName = null,
+            int? salesExecId = null,
+            string? salesExecName = null)
         {
             return new QuotationDto
             {
@@ -103,11 +356,15 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 Warranty = quotation.Warranty,
                 ValidUntil = quotation.ValidUntil,
                 TermsAndConditions = quotation.TermsAndConditions,
-                Subject = !string.IsNullOrWhiteSpace(quotation.Subject) ? quotation.Subject : "Offer for PPP",
+                Subject = quotation.Subject ?? string.Empty,
                 Greeting = !string.IsNullOrWhiteSpace(quotation.Greeting) ? quotation.Greeting : "Dear Sir/Madam,",
                 Introduction = !string.IsNullOrWhiteSpace(quotation.Introduction) ? quotation.Introduction : "We take pleasure in submitting our competitive offer for your requirement.",
                 IsActive = quotation.IsActive,
-                IsDeleted = quotation.IsDeleted
+                IsDeleted = quotation.IsDeleted,
+                DirectorId = directorId,
+                DirectorName = directorName,
+                SalesExecutiveId = salesExecId,
+                SalesExecutiveName = salesExecName
             };
         }
 
@@ -117,13 +374,108 @@ namespace CompanyPlatform.CRM.Services.Quotation
         {
             _logger.LogInformation("Fetching active quotations.");
 
-            var quotations = await _repository.GetAll();
-
-            return quotations
+            var quotations = (await _repository.GetAll())
                 .Where(x => !x.IsDeleted)
                 .OrderByDescending(x => x.CreatedAt)
-                .Select(MapToDto)
                 .ToList();
+
+            var enquiries = (await _enquiryRepository.GetAll())
+                .Where(e => !e.IsDeleted)
+                .ToDictionary(e => e.EnquiryId);
+            var companies = (await _companyRepository.GetAll())
+                .Where(c => !c.IsDeleted)
+                .ToDictionary(c => c.CompanyId);
+            var employees = (await _context.Tbl_Employee
+                .Include(e => e.Designation)
+                .Include(e => e.Level)
+                .Where(e => !e.IsDeleted)
+                .ToListAsync())
+                .ToDictionary(e => e.ID);
+            var bdeUsers = (await _bdeUserRepository.GetAll())
+                .Where(b => !b.IsDeleted)
+                .ToDictionary(b => b.ID);
+
+            var knownDirectorIds = new HashSet<int>();
+            foreach (var b in bdeUsers.Values)
+            {
+                if (b.DirectorEmployeeId.HasValue && b.DirectorEmployeeId.Value > 0)
+                    knownDirectorIds.Add(b.DirectorEmployeeId.Value);
+            }
+            foreach (var emp in employees.Values)
+            {
+                var dName = emp.Designation?.DesignationName ?? string.Empty;
+                var lName = emp.Level?.LevelName ?? string.Empty;
+                if (dName.Contains("Director", StringComparison.OrdinalIgnoreCase) ||
+                    lName.Contains("Director", StringComparison.OrdinalIgnoreCase))
+                {
+                    knownDirectorIds.Add(emp.ID);
+                }
+            }
+
+            EmployeeModel? FindEmp(int? id, string? name)
+            {
+                if (id.HasValue && id.Value > 0 && employees.TryGetValue(id.Value, out var emp))
+                    return emp;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    var t = name.Trim();
+                    return employees.Values.FirstOrDefault(e =>
+                        GetEmployeeFullName(e).Equals(t, StringComparison.OrdinalIgnoreCase));
+                }
+                return null;
+            }
+
+            var result = new List<QuotationDto>(quotations.Count);
+            foreach (var q in quotations)
+            {
+                EmployeeModel? dir = null;
+                EmployeeModel? exec = null;
+
+                if (q.EnquiryId.HasValue && enquiries.TryGetValue(q.EnquiryId.Value, out var enq))
+                {
+                    if (enq.BDEUserId.HasValue && bdeUsers.TryGetValue(enq.BDEUserId.Value, out var bde))
+                    {
+                        exec = FindEmp(null, bde.Value);
+                        if (bde.DirectorEmployeeId.HasValue && employees.TryGetValue(bde.DirectorEmployeeId.Value, out var bDir))
+                            dir = bDir;
+                    }
+                    exec ??= FindEmp(enq.BDEUserId, enq.BDEUserName);
+                    var enqDir = FindEmp(enq.SalesManagerId, enq.SalesManagerName);
+                    if (enqDir != null)
+                        dir = knownDirectorIds.Contains(enqDir.ID)
+                            ? enqDir
+                            : WalkUpToDirector(enqDir.ID, employees, knownDirectorIds) ?? enqDir;
+                    else if (dir == null && exec != null)
+                        dir = WalkUpToDirector(exec.ID, employees, knownDirectorIds);
+                }
+
+                if (dir == null && companies.TryGetValue(q.CustomerId, out var comp))
+                {
+                    if (comp.BDEUserId.HasValue && bdeUsers.TryGetValue(comp.BDEUserId.Value, out var bde))
+                    {
+                        exec ??= FindEmp(null, bde.Value);
+                        if (bde.DirectorEmployeeId.HasValue && employees.TryGetValue(bde.DirectorEmployeeId.Value, out var bDir))
+                            dir = bDir;
+                    }
+                    exec ??= FindEmp(comp.BDEUserId, null);
+                    var cDir = FindEmp(comp.DirectorId, null) ?? FindEmp(comp.SalesManagerId, null);
+                    if (cDir != null)
+                        dir = knownDirectorIds.Contains(cDir.ID)
+                            ? cDir
+                            : WalkUpToDirector(cDir.ID, employees, knownDirectorIds) ?? cDir;
+                    else if (dir == null && exec != null)
+                        dir = WalkUpToDirector(exec.ID, employees, knownDirectorIds);
+                }
+
+                result.Add(MapToDto(
+                    q,
+                    dir?.ID,
+                    dir != null ? GetEmployeeFullName(dir) : null,
+                    exec?.ID,
+                    exec != null ? GetEmployeeFullName(exec) : null));
+            }
+
+            return result;
         }
 
         // GET BY ID
@@ -137,55 +489,101 @@ namespace CompanyPlatform.CRM.Services.Quotation
             if (quotation == null || quotation.IsDeleted)
                 return null;
 
-            return MapToDto(quotation);
+            var (dir, exec) = await ResolveDirectorAndSalesExecAsync(
+                quotation.CustomerId,
+                quotation.EnquiryId,
+                quotation.CreatedBy);
+
+            return MapToDto(
+                quotation,
+                dir?.ID,
+                dir != null ? GetEmployeeFullName(dir) : null,
+                exec?.ID,
+                exec != null ? GetEmployeeFullName(exec) : null);
         }
 
         // CREATE
         public async Task<QuotationDto> CreateQuotationAsync(
-            QuotationDto dto)
+            QuotationDto dto,
+            string? createdByUserId = null)
         {
             _logger.LogInformation(
                 "Creating quotation for Customer ID: {CustomerId}",
                 dto.CustomerId);
 
-            var quotationNumber =
-                await GenerateNextQuotationNumberAsync();
+            var (director, salesExec) = await ResolveDirectorAndSalesExecAsync(
+                dto.CustomerId,
+                dto.EnquiryId,
+                createdByUserId);
 
-            var quotation = new QuotationModel
+            if (director == null)
             {
-                QuotationNumber = quotationNumber,
-                CustomerId = dto.CustomerId,
-                EnquiryId = dto.EnquiryId,
-                QuotationDate = DateTime.UtcNow,
-                RevisionNumber = 0,
-                Status = "Draft",
-                ApprovalStatus = "NotRequired",
+                throw new ArgumentException(
+                    "Assigned Director could not be determined for this Customer/Enquiry. Please assign a Director before creating a quotation.");
+            }
 
-                Subtotal = dto.Subtotal,
-                DiscountAmount = dto.DiscountAmount,
-                TaxableAmount = dto.TaxableAmount,
-                TaxAmount = dto.TaxAmount,
+            string prefix = BuildDirectorPrefix(director);
+            var quotationDate = dto.QuotationDate ?? DateTime.UtcNow;
+            int year = quotationDate.Year;
+            int sequenceYear = ResetSequenceAnnually ? year : 0;
 
-                FreightCharges = dto.FreightCharges,
-                InstallationCharges = dto.InstallationCharges,
-                OtherCharges = dto.OtherCharges,
-                GrandTotal = dto.GrandTotal,
+            QuotationModel quotation;
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            try
+            {
+                var lockResource = $"QuotationSeq_{prefix}_{sequenceYear}";
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"EXEC sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000");
 
-                DeliveryPeriod = dto.DeliveryPeriod,
-                PaymentTermId = dto.PaymentTermId,
-                Warranty = dto.Warranty,
-                ValidUntil = dto.ValidUntil,
-                TermsAndConditions = dto.TermsAndConditions,
-                Subject = !string.IsNullOrWhiteSpace(dto.Subject) ? dto.Subject : "Offer for PPP",
-                Greeting = !string.IsNullOrWhiteSpace(dto.Greeting) ? dto.Greeting : "Dear Sir/Madam,",
-                Introduction = !string.IsNullOrWhiteSpace(dto.Introduction) ? dto.Introduction : "We take pleasure in submitting our competitive offer for your requirement.",
+                int maxIssued = await ComputeMaxIssuedSequenceAsync(prefix, year);
+                int nextSeq = maxIssued + 1;
 
-                IsActive = true,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow
-            };
+                string quotationNumber = $"{prefix}/{nextSeq:D2}/{year}";
 
-            await _repository.Create(quotation);
+                quotation = new QuotationModel
+                {
+                    QuotationNumber = quotationNumber,
+                    CustomerId = dto.CustomerId,
+                    EnquiryId = dto.EnquiryId,
+                    QuotationDate = quotationDate,
+                    RevisionNumber = 0,
+                    Status = "Draft",
+                    ApprovalStatus = "NotRequired",
+
+                    Subtotal = dto.Subtotal,
+                    DiscountAmount = dto.DiscountAmount,
+                    TaxableAmount = dto.TaxableAmount,
+                    TaxAmount = dto.TaxAmount,
+
+                    FreightCharges = dto.FreightCharges,
+                    InstallationCharges = dto.InstallationCharges,
+                    OtherCharges = dto.OtherCharges,
+                    GrandTotal = dto.GrandTotal,
+
+                    DeliveryPeriod = dto.DeliveryPeriod,
+                    PaymentTermId = dto.PaymentTermId,
+                    Warranty = dto.Warranty,
+                    ValidUntil = dto.ValidUntil,
+                    TermsAndConditions = dto.TermsAndConditions,
+                    Subject = dto.Subject ?? string.Empty,
+                    Greeting = !string.IsNullOrWhiteSpace(dto.Greeting) ? dto.Greeting : "Dear Sir/Madam,",
+                    Introduction = !string.IsNullOrWhiteSpace(dto.Introduction) ? dto.Introduction : "We take pleasure in submitting our competitive offer for your requirement.",
+                    CreatedBy = createdByUserId,
+
+                    IsActive = true,
+                    IsDeleted = false,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                await _context.Quotations.AddAsync(quotation);
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
 
             if (quotation.EnquiryId.HasValue && quotation.EnquiryId.Value > 0)
             {
@@ -194,7 +592,12 @@ namespace CompanyPlatform.CRM.Services.Quotation
 
             await NotifyQuotationCreatedAsync(quotation);
 
-            return MapToDto(quotation);
+            return MapToDto(
+                quotation,
+                director.ID,
+                GetEmployeeFullName(director),
+                salesExec?.ID,
+                salesExec != null ? GetEmployeeFullName(salesExec) : null);
         }
 
         private async Task NotifyQuotationCreatedAsync(QuotationModel quotation)
@@ -323,8 +726,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
             // Update status if provided and valid, otherwise preserve current status.
             if (!string.IsNullOrWhiteSpace(dto.Status))
             {
-                ValidateStatus(dto.Status);
-                quotation.Status = NormalizeStatus(dto.Status);
+                quotation.Status = await ValidateAndNormalizeStatusAsync(dto.Status);
             }
 
             quotation.CustomerId = dto.CustomerId;
@@ -367,18 +769,18 @@ namespace CompanyPlatform.CRM.Services.Quotation
             if (string.IsNullOrWhiteSpace(status))
                 throw new ArgumentException("Status is required.");
 
-            ValidateStatus(status);
+            var normalizedStatus = await ValidateAndNormalizeStatusAsync(status);
 
             _logger.LogInformation(
                 "Updating status of quotation with ID: {QuotationId} to {Status}",
-                id, status);
+                id, normalizedStatus);
 
             var quotation = await _repository.GetByIdAsync(id);
 
             if (quotation == null || quotation.IsDeleted)
                 return null;
 
-            quotation.Status = NormalizeStatus(status);
+            quotation.Status = normalizedStatus;
             quotation.UpdatedAt = DateTime.UtcNow;
 
             await _repository.Update(quotation);
@@ -400,16 +802,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 "Expired"
             };
 
-        private static void ValidateStatus(string status)
-        {
-            if (!ValidStatuses.Contains(status.Trim()))
-            {
-                throw new ArgumentException(
-                    $"Invalid status '{status}'. Allowed statuses are: {string.Join(", ", ValidStatuses)}.");
-            }
-        }
-
-        private static string NormalizeStatus(string status)
+        private async Task<string> ValidateAndNormalizeStatusAsync(string status)
         {
             var trimmed = status.Trim();
             foreach (var valid in ValidStatuses)
@@ -417,7 +810,21 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 if (valid.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
                     return valid;
             }
-            return trimmed;
+
+            var dbStatuses = await _context.QuotationStatuses
+                .Where(s => s.QuotationStatusIsActive && !s.QuotationStatusIsDeleted)
+                .Select(s => s.QuotationStatusName)
+                .ToListAsync();
+
+            var matchedDb = dbStatuses.FirstOrDefault(s => s.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+            if (matchedDb != null)
+            {
+                return matchedDb;
+            }
+
+            var allowed = ValidStatuses.Union(dbStatuses, StringComparer.OrdinalIgnoreCase);
+            throw new ArgumentException(
+                $"Invalid status '{status}'. Allowed statuses are: {string.Join(", ", allowed)}.");
         }
 
         // DELETE - SOFT DELETE

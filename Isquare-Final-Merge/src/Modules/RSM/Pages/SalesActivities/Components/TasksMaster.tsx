@@ -38,6 +38,8 @@ import { ViewTaskModal } from "./ViewTaskModal";
 import { listingTableStyles } from "../../../../../Components/Common/listingTableStyles";
 import { actionButtonStyles } from "../../../../../Components/Common/buttonStyles";
 import LogoLoader from "../../../../../Components/Common/LogoLoader";
+import { getCustomers } from "../../Customer/Services/CustomerService";
+import { getEmployees } from "../../Customer/Services/CustomerMasterDataService";
 import { exportToExcel } from "../../../../../Utils/exportToExcel";
 
 export interface TasksMasterProps {
@@ -90,6 +92,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
   const [search, setSearch] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const [selectedPriorityId, setSelectedPriorityId] = useState<string>("All");
+  const [selectedDirector, setSelectedDirector] = useState<string>("All");
+  const [directorOptions, setDirectorOptions] = useState<{ key: string; name: string }[]>([]);
+  const [employeeDirectorMap, setEmployeeDirectorMap] = useState<Record<string, string>>({});
+  const [companyDirectorMap, setCompanyDirectorMap] = useState<Record<string, string>>({});
 
   // Dropdowns
   const [priorities, setPriorities] = useState<PriorityOptionItem[]>([]);
@@ -117,11 +123,61 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
   const loadTasks = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [data, prioList, statusList] = await Promise.all([
+      const [data, prioList, statusList, empList, custList] = await Promise.all([
         getAllTasks(),
         getPrioritiesWithFallback(),
         getAllTaskStatuses(),
+        getEmployees().catch(() => []),
+        getCustomers().catch(() => []),
       ]);
+
+      const empById = new Map<number, (typeof empList)[number]>();
+      const dirMap = new Map<string, { key: string; name: string }>();
+      empList.forEach((emp) => {
+        empById.set(emp.id, emp);
+        if ((emp.designation || "").toLowerCase().includes("director")) {
+          const name = (emp.fullName || "").trim();
+          if (name) {
+            const key = name.toLowerCase();
+            if (!dirMap.has(key)) dirMap.set(key, { key, name });
+          }
+        }
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      const eDirMap: Record<string, string> = {};
+      empList.forEach((emp) => {
+        const visited = new Set<number>();
+        let curr: (typeof empList)[number] | undefined = emp;
+        for (let depth = 0; depth < 10 && curr; depth += 1) {
+          if (visited.has(curr.id)) break;
+          visited.add(curr.id);
+          if ((curr.designation || "").toLowerCase().includes("director")) {
+            eDirMap[String(emp.id)] = (curr.fullName || "").trim();
+            break;
+          }
+          if (curr.reportingTo && empById.has(curr.reportingTo)) {
+            curr = empById.get(curr.reportingTo);
+          } else {
+            if (curr.reportingToName) {
+              eDirMap[String(emp.id)] = curr.reportingToName.trim();
+            }
+            break;
+          }
+        }
+      });
+      setEmployeeDirectorMap(eDirMap);
+
+      const cDirMap: Record<string, string> = {};
+      custList.forEach((c) => {
+        const cName = (c.companyName || c.customerName || "").trim().toLowerCase();
+        if (cName && c.directorName) {
+          cDirMap[cName] = c.directorName.trim();
+        }
+      });
+      setCompanyDirectorMap(cDirMap);
 
       setTasks(data);
       setStats(getTaskSummaryStats(data));
@@ -226,7 +282,24 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
     return "bg-slate-50 text-slate-600 border-slate-200";
   };
 
-  // Filter tasks based on search, status, and priority
+  const resolveTaskDirectorName = useCallback(
+    (t: TaskItem): string => {
+      if (t.assignedTo && employeeDirectorMap[String(t.assignedTo)]) {
+        return employeeDirectorMap[String(t.assignedTo)];
+      }
+      if (t.assignedBy && employeeDirectorMap[String(t.assignedBy)]) {
+        return employeeDirectorMap[String(t.assignedBy)];
+      }
+      const cName = (t.companyName || "").trim().toLowerCase();
+      if (cName && companyDirectorMap[cName]) {
+        return companyDirectorMap[cName];
+      }
+      return "-";
+    },
+    [employeeDirectorMap, companyDirectorMap]
+  );
+
+  // Filter tasks based on search, status, priority, and director
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       // 1. Search filter
@@ -261,9 +334,16 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
         return taskStatus === filter || (isDone && (filter.includes("complat") || filter.includes("complet")));
       }
 
+      // 4. Director filter
+      if (selectedDirector && selectedDirector !== "All") {
+        if (resolveTaskDirectorName(t).trim().toLowerCase() !== selectedDirector) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [tasks, search, selectedPriorityId, statusFilter]);
+  }, [tasks, search, selectedPriorityId, statusFilter, selectedDirector, resolveTaskDirectorName]);
 
   const handleExportClick = () => {
     if (!filteredTasks || filteredTasks.length === 0) {
@@ -274,6 +354,7 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
     const dataToExport = filteredTasks.map((t, index) => ({
       "Sr. No.": index + 1,
       "Company Name": t.companyName || "I-Square Safety Equipments Pvt. Ltd.",
+      "Director Name": resolveTaskDirectorName(t),
       "Task Title": t.taskTitle,
       "Description": t.description || "-",
       "Assigned By": formatEmployeeDisplayName(t.assignedByName),
@@ -673,6 +754,26 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
               </div>
 
               <div className="flex flex-wrap w-full items-center justify-end gap-3 md:w-auto">
+                <div className="w-40">
+                  <SearchableSelect
+                    value={selectedDirector}
+                    onChange={(val) =>
+                      setSelectedDirector(val ? String(val) : "All")
+                    }
+                    options={[
+                      { value: "All", label: "All Directors" },
+                      ...directorOptions.map((d) => ({
+                        value: d.key,
+                        label: d.name,
+                      })),
+                    ]}
+                    placeholder="All Directors"
+                    isClearable={false}
+                    minHeight="40px"
+                    className="text-sm text-slate-700"
+                  />
+                </div>
+
                 <div className="w-40">
                   <SearchableSelect
                     value={selectedPriorityId}
