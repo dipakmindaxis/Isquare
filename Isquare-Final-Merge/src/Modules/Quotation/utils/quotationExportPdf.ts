@@ -27,6 +27,7 @@ export interface ExportPdfOptions {
   contactEmail?: string;
   customerAddress?: string;
   masterProducts?: Product[];
+  showImage?: boolean;
 }
 
 type CustomerPdfDetails = Customer & {
@@ -146,14 +147,8 @@ export function findProductFromMaster(item: any, products: Product[]): Product |
 }
 
 export function getItemImageSource(item: any, products: Product[]): string | null {
-  const direct =
-    item.customImageUrl ||
-    item.imageUrl ||
-    item.image ||
-    item.productImage ||
-    item.productImagePath;
-  if (direct && typeof direct === "string" && direct.trim()) {
-    const resolved = resolveImageUrl(direct) || direct;
+  if (item.customImageUrl && typeof item.customImageUrl === "string" && item.customImageUrl.trim()) {
+    const resolved = resolveImageUrl(item.customImageUrl) || item.customImageUrl;
     if (resolved) return resolved;
   }
 
@@ -168,6 +163,16 @@ export function getItemImageSource(item: any, products: Product[]): string | nul
       const resolved = resolveImageUrl(matchRaw) || matchRaw;
       if (resolved) return resolved;
     }
+  }
+
+  const direct =
+    item.imageUrl ||
+    item.image ||
+    item.productImage ||
+    item.productImagePath;
+  if (direct && typeof direct === "string" && direct.trim()) {
+    const resolved = resolveImageUrl(direct) || direct;
+    if (resolved) return resolved;
   }
 
   try {
@@ -344,15 +349,17 @@ async function generateProgrammaticPdf(
   options?: ExportPdfOptions,
   returnBase64: boolean = false
 ): Promise<{ fileName: string; base64: string } | void> {
-  // 1. Resolve Master Products for fallback images & HSN
-  let masterProducts: Product[] = options?.masterProducts || [];
-  if (masterProducts.length === 0) {
-    try {
-      masterProducts = await productService.getAll();
-    } catch {
-      masterProducts = [];
-    }
-  }
+  // 1. Resolve Master Products, Company Details, Employee Hierarchy & Linked Enquiry in parallel
+  const [masterProducts, quotationDefault, liveCompanyProfile, employees, linkedEnquiry] =
+    await Promise.all([
+      options?.masterProducts && options.masterProducts.length > 0
+        ? Promise.resolve(options.masterProducts)
+        : productService.getAll().catch(() => [] as Product[]),
+      fetchQuotationDefaultSafe(),
+      companyProfile ? Promise.resolve(companyProfile) : fetchCompanyProfileSafe(),
+      fetchEmployeeHierarchy(),
+      fetchEnquiryByIdSafe(quotation.enquiryId),
+    ]);
 
   const doc = new jsPDF({
     orientation: "portrait",
@@ -371,21 +378,8 @@ async function generateProgrammaticPdf(
     `QT-2026-${String(quotation.quotationId || 1).padStart(3, "0")}`;
   const quotationDate = formatProposalDate(quotation.quotationDate);
 
-  // Customer-Facing Reference Display: Ref: YYYY-MM-DD (derived from linked enquiry date)
-  const displayEnquiryDateRef = (() => {
-    const rawDate = quotation.enquiryDate || (quotation as any)?.enquiryDate || quotation.quotationDate;
-    if (!rawDate) return "2026-11-27";
-    const d = new Date(rawDate);
-    if (!isNaN(d.getTime())) {
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, "0");
-      const dd = String(d.getDate()).padStart(2, "0");
-      return `${yyyy}-${mm}-${dd}`;
-    }
-    const match = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
-    if (match) return match[0];
-    return String(rawDate).slice(0, 10);
-  })();
+  // Customer-Facing Reference Display: Director-wise Quotation Reference Number (e.g., IA/01/2026)
+  const displayEnquiryDateRef = quotationNumber;
 
   doc.setProperties({
     title: `${quotationNumber} Customer Quotation`,
@@ -394,49 +388,129 @@ async function generateProgrammaticPdf(
   });
 
   // 2. Company Details Resolution (Quotation Defaults -> Company Profile -> fallback)
-  const [quotationDefault, liveCompanyProfile] = await Promise.all([
-    fetchQuotationDefaultSafe(),
-    companyProfile ? Promise.resolve(companyProfile) : fetchCompanyProfileSafe(),
-  ]);
   const headerInfo = resolveCompanyHeaderInfo(quotationDefault, liveCompanyProfile);
   const companyName = headerInfo.companyName;
 
-  // 3. Centered Corporate Header with Larger Logo Close to Centered Company Details (No Vertical Line)
-  const logoW = 30;
-  const logoH = 22.5;
-  const detailsBlockW = 115;
-  const gapBetweenLogoAndText = 5;
-  const totalHeaderW = logoW + gapBetweenLogoAndText + detailsBlockW;
-  const headerStartX = (pageWidth - totalHeaderW) / 2;
+  // 3. Dynamic Two-Column Corporate Header (Logo on Left, Balanced Company Info on Right)
+  const logoX = OUTER_BORDER_MARGIN + 3;
+  const maxLogoW = 35;
+  const maxLogoH = 26;
+  let renderedLogoW = maxLogoW;
+  let renderedLogoH = maxLogoH;
+  try {
+    const imgProps = doc.getImageProperties(ISQUARE_LOGO_BASE64);
+    if (imgProps.width > 0 && imgProps.height > 0) {
+      const scale = Math.min(maxLogoW / imgProps.width, maxLogoH / imgProps.height);
+      renderedLogoW = imgProps.width * scale;
+      renderedLogoH = imgProps.height * scale;
+    }
+  } catch {
+    // fallback to maxLogoW / maxLogoH
+  }
+
+  const gapBetweenLogoAndText = 2.5;
+  const detailsStartX = logoX + renderedLogoW + gapBetweenLogoAndText;
+  const detailsEndX = pageWidth - OUTER_BORDER_MARGIN - 11;
+  const detailsMaxW = Math.max(80, detailsEndX - detailsStartX);
+  const headerDetailsCenterX = detailsStartX + detailsMaxW / 2;
+
+  const upperCompanyName = companyName.toUpperCase();
+  // Measure and fit Company Name (auto-scale down to 12.5pt before wrapping if needed)
+  doc.setFont("times", "bold");
+  let nameFontSize = 16;
+  doc.setFontSize(nameFontSize);
+  while (nameFontSize > 12.5 && doc.getTextWidth(upperCompanyName) > detailsMaxW) {
+    nameFontSize -= 0.5;
+    doc.setFontSize(nameFontSize);
+  }
+  const nameLines: string[] = doc.splitTextToSize(upperCompanyName, detailsMaxW);
+  const nameLineHeight = nameFontSize * 0.3528 * 1.15;
+
+  // Measure Address (auto-scale down to 8.0pt so single-line addresses stay on one line), Contact + Email, and GSTIN/PAN
+  doc.setFont("times", "normal");
+  let addrFontSize = 9.2;
+  doc.setFontSize(addrFontSize);
+  while (addrFontSize > 8.0 && headerInfo.companyAddress && doc.getTextWidth(headerInfo.companyAddress) > detailsMaxW) {
+    addrFontSize -= 0.2;
+    doc.setFontSize(addrFontSize);
+  }
+  const addrMaxW = detailsMaxW;
+  const addrLines: string[] = headerInfo.companyAddress
+    ? doc.splitTextToSize(headerInfo.companyAddress, addrMaxW)
+    : [];
+  const phoneText = headerInfo.companyPhone ? `Contact: ${headerInfo.companyPhone}` : "";
+  const emailText = headerInfo.companyEmail ? `Email: ${headerInfo.companyEmail}` : "";
+  const combinedContactEmail = [phoneText, emailText].filter(Boolean).join("   |   ");
+  const contactLines: string[] = combinedContactEmail
+    ? doc.getTextWidth(combinedContactEmail) <= addrMaxW
+      ? [combinedContactEmail]
+      : [phoneText, emailText].filter(Boolean)
+    : [];
+  const taxLineParts = [
+    headerInfo.companyGstin ? `GSTIN: ${headerInfo.companyGstin}` : "",
+    headerInfo.companyPan ? `PAN: ${headerInfo.companyPan}` : "",
+  ].filter(Boolean);
+  const taxText = taxLineParts.join("   |   ");
+  const taxLines: string[] = taxText ? doc.splitTextToSize(taxText, addrMaxW) : [];
+
+  const detailLineStep = 4.0;
+  const nameBlockH = (nameLines.length - 1) * nameLineHeight;
+  const totalSubLines = addrLines.length + contactLines.length + taxLines.length;
+  const textVisualH =
+    4.0 + nameBlockH + (totalSubLines > 0 ? 4.6 + (totalSubLines - 1) * detailLineStep : 0);
+  const minHeaderH = renderedLogoH + 5.0;
+  const headerBoxH = Math.max(minHeaderH, textVisualH + 8.0);
+  const headerDividerY = OUTER_BORDER_MARGIN + headerBoxH;
+  const logoTopY = OUTER_BORDER_MARGIN + (headerBoxH - renderedLogoH) / 2;
+  let textCursorY = OUTER_BORDER_MARGIN + (headerBoxH - textVisualH) / 2 + 4.0;
+
+  // Draw Company Name
+  doc.setFont("times", "bold");
+  doc.setFontSize(nameFontSize);
+  doc.setTextColor(15, 23, 42);
+  nameLines.forEach((line, idx) => {
+    doc.text(line, headerDetailsCenterX, textCursorY, { align: "center" });
+    if (idx < nameLines.length - 1) {
+      textCursorY += nameLineHeight;
+    }
+  });
+  textCursorY += 4.6;
+
+  // Draw Address
+  doc.setFont("times", "normal");
+  doc.setFontSize(addrFontSize);
+  doc.setTextColor(30, 41, 59);
+  addrLines.forEach((line) => {
+    doc.text(line, headerDetailsCenterX, textCursorY, { align: "center" });
+    textCursorY += detailLineStep;
+  });
+
+  // Draw Contact & Email
+  doc.setFontSize(9.2);
+  contactLines.forEach((line) => {
+    doc.text(line, headerDetailsCenterX, textCursorY, { align: "center" });
+    textCursorY += detailLineStep;
+  });
+
+  // Draw GSTIN | PAN
+  if (taxLines.length > 0) {
+    doc.setFont("times", "bold");
+    doc.setFontSize(9.2);
+    doc.setTextColor(15, 23, 42);
+    taxLines.forEach((line) => {
+      doc.text(line, headerDetailsCenterX, textCursorY, { align: "center" });
+      textCursorY += detailLineStep;
+    });
+  }
 
   try {
-    doc.addImage(ISQUARE_LOGO_BASE64, "JPEG", headerStartX, 5.5, logoW, logoH);
-  } catch (err) {
+    doc.addImage(ISQUARE_LOGO_BASE64, "JPEG", logoX, logoTopY, renderedLogoW, renderedLogoH);
+  } catch {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
     doc.setTextColor(15, 23, 42);
-    doc.text("ISQUARE SAFETY", headerStartX, 15);
+    doc.text("ISQUARE SAFETY", logoX, logoTopY + renderedLogoH / 2);
   }
-
-  const headerDetailsCenterX = headerStartX + logoW + gapBetweenLogoAndText + detailsBlockW / 2;
-  doc.setFont("times", "bold");
-  doc.setFontSize(17.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(headerInfo.companyName, headerDetailsCenterX, 11.5, { align: "center" });
-
-  doc.setFont("times", "normal");
-  doc.setFontSize(9.5);
-  doc.setTextColor(30, 41, 59);
-  doc.text(
-    headerInfo.companyAddress,
-    headerDetailsCenterX,
-    16.5,
-    { align: "center", maxWidth: 122 }
-  );
-  doc.text(`Contact: ${headerInfo.companyPhone}   |   Email: ${headerInfo.companyEmail}`, headerDetailsCenterX, 20.8, { align: "center" });
-  doc.setFont("times", "bold");
-  doc.setTextColor(15, 23, 42);
-  doc.text(`GSTIN: ${headerInfo.companyGstin}`, headerDetailsCenterX, 25.1, { align: "center" });
 
   // Slightly softer orange borders & lines for PDF
   const BORDER_ORANGE: [number, number, number] = [251, 146, 60];
@@ -447,27 +521,29 @@ async function generateProgrammaticPdf(
   const outerRightX = pageWidth - OUTER_BORDER_MARGIN;
   doc.setDrawColor(...BORDER_ORANGE);
   doc.setLineWidth(0.26);
-  doc.line(outerLeftX, 29.5, outerRightX, 29.5);
+  doc.line(outerLeftX, headerDividerY, outerRightX, headerDividerY);
 
   // 4. Quotation Reference & Date Row (Bold Ref: & Date: labels)
+  const refRowY = headerDividerY + 5.5;
   doc.setFont("times", "bold");
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text("Ref:", PAGE_MARGIN, 35);
-  doc.text(displayEnquiryDateRef, PAGE_MARGIN + 10, 35);
+  doc.text("Ref:", PAGE_MARGIN, refRowY);
+  doc.text(displayEnquiryDateRef, PAGE_MARGIN + 10, refRowY);
 
   doc.setFont("times", "bold");
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text("Date:", rightX - 28, 35);
-  doc.text(quotationDate, rightX, 35, { align: "right" });
+  doc.text("Date:", rightX - 28, refRowY);
+  doc.text(quotationDate, rightX, refRowY, { align: "right" });
 
+  const refDividerY = refRowY + 3.5;
   doc.setDrawColor(...SOFT_ORANGE);
   doc.setLineWidth(0.28);
-  doc.line(outerLeftX, 38.5, outerRightX, 38.5);
+  doc.line(outerLeftX, refDividerY, outerRightX, refDividerY);
 
   // 5. Customer Information Block
-  const infoTop = 41;
+  const infoTop = refDividerY + 2.5;
 
   // Resolve Customer Name
   const customerName =
@@ -606,7 +682,7 @@ async function generateProgrammaticPdf(
 
   // 6. Subject, Greeting & Introduction (Clean text format)
   const subY = dividerAfterCustY + 6;
-  const subjectText = (quotation.subject || "").trim() || "Offer for PPP";
+  const subjectText = (quotation.subject || "").trim();
   const greetingText = (quotation.greeting || "").trim() || "Dear Sir/Madam,";
   const introText =
     (quotation.introduction || "").trim() ||
@@ -615,11 +691,11 @@ async function generateProgrammaticPdf(
   const enquiryDate = quotation.enquiryDate || "";
   const enquiryInfoText = `Ref: ${enquiryType} DT: ${enquiryDate ? formatProposalDate(enquiryDate) : quotationDate}`;
 
-  // SUB: Offer for PPP
+  // SUBJECT: Offer for PPP
   doc.setFont("times", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`SUB: ${subjectText}`, PAGE_MARGIN, subY);
+  doc.text(`SUBJECT: ${subjectText}`, PAGE_MARGIN, subY);
 
   // Greeting
   doc.setFont("times", "bold");
@@ -641,10 +717,12 @@ async function generateProgrammaticPdf(
 
   // 7. Product Table with Orange Header (#FF7900) & Professional Theme
   const tableStartY = subY + 18;
+  const showImage = options?.showImage !== false;
+
   const headers = [
     "SR. NO.",
     "DESCRIPTION",
-    "IMAGE",
+    ...(showImage ? ["IMAGE"] : []),
     "HSN/SAC CODE",
     "TAX (%)",
     "QTY",
@@ -685,7 +763,7 @@ async function generateProgrammaticPdf(
     rows.push([
       String(index + 1),
       descText,
-      "", // Clean empty string - image drawn in didDrawCell
+      ...(showImage ? [""] : []), // Clean empty string - image drawn in didDrawCell
       hsnCode,
       `${item.gstRate}%`,
       String(item.quantity),
@@ -724,7 +802,7 @@ async function generateProgrammaticPdf(
       rows.push([
         "↳",
         accDescText,
-        "",
+        ...(showImage ? [""] : []),
         accHsn,
         `${accessory.gstRate}%`,
         String(accessory.quantity),
@@ -762,7 +840,7 @@ async function generateProgrammaticPdf(
     rows.push([
       {
         content: "SUB TOTAL",
-        colSpan: showDiscount ? 9 : 8,
+        colSpan: 7 + (showImage ? 1 : 0) + (showDiscount ? 1 : 0),
         styles: {
           halign: "right",
           fontStyle: "bold",
@@ -801,12 +879,21 @@ async function generateProgrammaticPdf(
 
   // Column widths definition flush to outer border (wider Description column; QTY/UOM never wrap)
   const tableWidth = outerRightX - outerLeftX;
-  const fixedWidths = showDiscount
-    ? [11, 17, 18, 12, 10, 11, 20, 15, 23]
-    : [11, 18, 19, 13, 11, 12, 22, 25];
+  const fixedWidths = showImage
+    ? showDiscount
+      ? [11, 17, 18, 12, 10, 11, 20, 15, 23]
+      : [11, 18, 19, 13, 11, 12, 22, 25]
+    : showDiscount
+      ? [11, 18, 12, 10, 11, 20, 15, 23]
+      : [11, 19, 13, 11, 12, 22, 25];
   const productColumnWidth = tableWidth - fixedWidths.reduce((sum, width) => sum + width, 0);
   const columnWidths = [fixedWidths[0], productColumnWidth, ...fixedWidths.slice(1)];
-  const rateColumnIndex = 7;
+  const hsnColIndex = showImage ? 3 : 2;
+  const gstColIndex = hsnColIndex + 1;
+  const qtyColIndex = hsnColIndex + 2;
+  const uomColIndex = hsnColIndex + 3;
+  const rateColumnIndex = hsnColIndex + 4;
+  const discountColumnIndex = rateColumnIndex + 1;
   const totalColumnIndex = headers.length - 1;
 
   autoTable(doc, {
@@ -815,7 +902,7 @@ async function generateProgrammaticPdf(
     head: [headers],
     body: rows.length
       ? rows
-      : [["1", "No products added to this quotation.", "", "", "", "", "", "", ...(showDiscount ? [""] : []), ""]],
+      : [["1", "No products added to this quotation.", ...(showImage ? [""] : []), "", "", "", "", "", ...(showDiscount ? [""] : []), ""]],
     theme: "grid",
     showHead: "everyPage",
     headStyles: {
@@ -851,19 +938,19 @@ async function generateProgrammaticPdf(
         cellPadding: { top: 2.6, right: 4.5, bottom: 8, left: 5.2 },
         textColor: [15, 23, 42],
       },
-      2: { cellWidth: columnWidths[2], halign: "center" },
-      3: { cellWidth: columnWidths[3], halign: "center" },
-      4: { cellWidth: columnWidths[4], halign: "center", fontStyle: "bold", textColor: [37, 99, 235] }, // GST (%) in blue
-      5: { cellWidth: columnWidths[5], halign: "center" }, // Qty
-      6: { cellWidth: columnWidths[6], halign: "center" }, // UOM
-      7: { cellWidth: columnWidths[7], halign: "right" },  // Rate (INR)
+      ...(showImage ? { 2: { cellWidth: columnWidths[2], halign: "center" as const } } : {}),
+      [hsnColIndex]: { cellWidth: columnWidths[hsnColIndex], halign: "center" as const },
+      [gstColIndex]: { cellWidth: columnWidths[gstColIndex], halign: "center" as const, fontStyle: "bold" as const, textColor: [37, 99, 235] as [number, number, number] },
+      [qtyColIndex]: { cellWidth: columnWidths[qtyColIndex], halign: "center" as const },
+      [uomColIndex]: { cellWidth: columnWidths[uomColIndex], halign: "center" as const },
+      [rateColumnIndex]: { cellWidth: columnWidths[rateColumnIndex], halign: "right" as const },
       ...(showDiscount
         ? {
-          8: { cellWidth: columnWidths[8], halign: "center" as const }, // Discount (%)
-          9: { cellWidth: columnWidths[9], halign: "right" as const, fontStyle: "bold" as const }, // Total (INR)
+          [discountColumnIndex]: { cellWidth: columnWidths[discountColumnIndex], halign: "center" as const },
+          [totalColumnIndex]: { cellWidth: columnWidths[totalColumnIndex], halign: "right" as const, fontStyle: "bold" as const },
         }
         : {
-          8: { cellWidth: columnWidths[8], halign: "right" as const, fontStyle: "bold" as const }, // Total (INR)
+          [totalColumnIndex]: { cellWidth: columnWidths[totalColumnIndex], halign: "right" as const, fontStyle: "bold" as const },
         }),
     },
     didParseCell: (data) => {
@@ -958,7 +1045,7 @@ async function generateProgrammaticPdf(
         return;
       }
       // Draw image in cell
-      if (data.section === "body" && data.column.index === 2) {
+      if (showImage && data.section === "body" && data.column.index === 2) {
         const imageData = embeddedImages[data.row.index];
         if (imageData) {
           data.cell.text = [];
@@ -1058,9 +1145,9 @@ async function generateProgrammaticPdf(
     termY += 4.6;
   });
 
-  // 9. Closing Section & Official Stamp (keep Closing + Stamp + Contact Note together)
+  // 9. Closing Section & Official Stamp (keep Closing + Stamp together)
   let closingY = termY + 3.5;
-  if (closingY + 46 > pageHeight - 10) {
+  if (closingY + 30 > pageHeight - 18) {
     doc.addPage();
     closingY = PAGE_MARGIN + 5;
   }
@@ -1083,9 +1170,9 @@ async function generateProgrammaticPdf(
   doc.setFont("times", "bold");
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text("Yours faithfully,", PAGE_MARGIN, closingY);
+  doc.text("Yours Faithfully,", PAGE_MARGIN, closingY);
   doc.setTextColor(15, 23, 42);
-  doc.text(`For ${companyName.toUpperCase().includes("ISQUARE") ? "iSquare Safety Equipments PVT.LTD" : companyName}`, PAGE_MARGIN, closingY + 4.5);
+  doc.text(`For ${companyName.toUpperCase().includes("ISQUARE") ? "ISquare Safety Equipments PVT.LTD" : companyName}`, PAGE_MARGIN, closingY + 4.5);
 
   // Circular Blue Company Stamp
   try {
@@ -1094,11 +1181,7 @@ async function generateProgrammaticPdf(
     console.warn("Could not embed stamp in signatory area:", err);
   }
 
-  // 10. Centered Contact Note & Divider Placed Directly Below Company Stamp
-  const [employees, linkedEnquiry] = await Promise.all([
-    fetchEmployeeHierarchy(),
-    fetchEnquiryByIdSafe(quotation.enquiryId),
-  ]);
+  // 10. Resolve Contact Note for Every Page Footer
   const salesCoordinatorText = resolveSalesCoordinatorDisplay(
     quotation,
     customer,
@@ -1107,34 +1190,37 @@ async function generateProgrammaticPdf(
     linkedEnquiry
   );
 
-  const footerDividerY = closingY + 27.5;
-  const noteY = footerDividerY + 4.2;
-  doc.setDrawColor(...BORDER_ORANGE);
-  doc.setLineWidth(0.3);
-  doc.line(outerLeftX, footerDividerY, outerRightX, footerDividerY);
-
-  doc.setFont("times", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(51, 65, 85);
-  doc.text(
-    "Note: If you need any clarification or further assistance please feel free to contact",
-    pageWidth / 2,
-    noteY,
-    { align: "center" }
-  );
-  doc.text(salesCoordinatorText, pageWidth / 2, noteY + 4.2, { align: "center" });
-
-  // 11. Softened Orange Page Outer Border & Dynamic Page Numbering ("Page X of Y")
+  // 11. Pinned Bottom Contact Note, Divider, Softened Orange Page Outer Border & Page Numbering on Every Page
   const totalPages = doc.getNumberOfPages();
+  const pinnedFooterDividerY = pageHeight - 16.5;
+  const pinnedNoteY = pageHeight - 12.2;
   for (let page = 1; page <= totalPages; page += 1) {
     doc.setPage(page);
+
+    if (page === totalPages) {
+      doc.setDrawColor(...BORDER_ORANGE);
+      doc.setLineWidth(0.3);
+      doc.line(outerLeftX, pinnedFooterDividerY, outerRightX, pinnedFooterDividerY);
+
+      doc.setFont("times", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        "Note: If you need any clarification or further assistance please feel free to contact",
+        pageWidth / 2,
+        pinnedNoteY,
+        { align: "center" }
+      );
+      doc.text(salesCoordinatorText, pageWidth / 2, pinnedNoteY + 4.0, { align: "center" });
+    }
+
     doc.setDrawColor(...BORDER_ORANGE);
     doc.setLineWidth(0.4);
     doc.rect(outerLeftX, OUTER_BORDER_MARGIN, outerRightX - outerLeftX, pageHeight - OUTER_BORDER_MARGIN * 2);
     doc.setFont("times", "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
-    doc.text(`Page ${page} of ${totalPages}`, rightX, pageHeight - 6.5, {
+    doc.text(`Page ${page} of ${totalPages}`, rightX, pageHeight - 6.0, {
       align: "right",
     });
   }

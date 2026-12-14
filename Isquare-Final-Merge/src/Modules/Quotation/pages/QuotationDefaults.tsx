@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import axios from "axios";
 import { Save, RefreshCw, Sliders } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -30,15 +31,17 @@ export const QuotationDefaults: React.FC = () => {
       "6. Taxes: Extra at Actual",
     ].join("\n")
   );
-  const [companyName, setCompanyName] = useState<string>("ISQUARE Technologies");
-  const [gstNumber, setGstNumber] = useState<string>("27AAAAA0000A1Z5");
-  const [companyAddress, setCompanyAddress] = useState<string>(
-    "Plot 14, Electronic Zone, MIDC, Mahape, Navi Mumbai"
+  const [companyName, setCompanyName] = useState<string>(
+    "ISQUARE SAFETY EQUIPMENTS PRIVATE LIMITED"
   );
-  const [bankName, setBankName] = useState<string>("HDFC Bank Ltd");
-  const [accountNumber, setAccountNumber] = useState<string>("50200012345678");
-  const [ifscCode, setIfscCode] = useState<string>("HDFC0000123");
-  const [accountHolderName, setAccountHolderName] = useState<string>("ISQUARE Technologies Pvt Ltd");
+  const [companyAddress, setCompanyAddress] = useState<string>(
+    "Sr. No. 434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune – 411034, Maharashtra, India."
+  );
+  const [contactNumber1, setContactNumber1] = useState<string>("8484879312");
+  const [contactNumber2, setContactNumber2] = useState<string>("8484879313");
+  const [email, setEmail] = useState<string>("sales@isquaresafety.com");
+  const [gstNumber, setGstNumber] = useState<string>("27AAFCI1067H1ZM");
+  const [panNumber, setPanNumber] = useState<string>("AAFCI1067H");
 
   const loadData = async () => {
     setIsLoading(true);
@@ -57,13 +60,18 @@ export const QuotationDefaults: React.FC = () => {
         if (defaultsData.standardWarranty) setStandardWarranty(defaultsData.standardWarranty);
         if (defaultsData.quotationValidity) setQuotationValidity(defaultsData.quotationValidity);
         if (defaultsData.standardTermsAndConditions) setStandardTermsAndConditions(defaultsData.standardTermsAndConditions);
-        if (defaultsData.companyName) setCompanyName(defaultsData.companyName);
-        if (defaultsData.gstNumber) setGstNumber(defaultsData.gstNumber);
-        if (defaultsData.companyAddress) setCompanyAddress(defaultsData.companyAddress);
-        if (defaultsData.bankName) setBankName(defaultsData.bankName);
-        if (defaultsData.accountNumber) setAccountNumber(defaultsData.accountNumber);
-        if (defaultsData.ifscCode) setIfscCode(defaultsData.ifscCode);
-        if (defaultsData.accountHolderName) setAccountHolderName(defaultsData.accountHolderName);
+        setCompanyName(
+          defaultsData.companyName?.trim() || "ISQUARE SAFETY EQUIPMENTS PRIVATE LIMITED"
+        );
+        setCompanyAddress(
+          defaultsData.companyAddress?.trim() ||
+            "Sr. No. 434/4A, Office B1/13, Goyal Residency B, Kasarwadi, Pune – 411034, Maharashtra, India."
+        );
+        setContactNumber1(defaultsData.contactNumber1?.trim() || "8484879312");
+        setContactNumber2(defaultsData.contactNumber2?.trim() || "8484879313");
+        setEmail(defaultsData.email?.trim() || "sales@isquaresafety.com");
+        setGstNumber(defaultsData.gstNumber?.trim() || "27AAFCI1067H1ZM");
+        setPanNumber(defaultsData.panNumber?.trim() || "AAFCI1067H");
       } else if (terms.length > 0) {
         setPaymentTermId(terms[0].paymentTermId);
       }
@@ -81,6 +89,41 @@ export const QuotationDefaults: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const trimmedEmail = email.trim();
+    const trimmedContact1 = contactNumber1.trim();
+    const trimmedContact2 = contactNumber2.trim();
+    const trimmedGst = gstNumber.trim().toUpperCase();
+    const trimmedPan = panNumber.trim().toUpperCase();
+
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      toast.error("Please enter a valid Email ID.");
+      return;
+    }
+
+    if (trimmedContact1 && !/^\+?[0-9\s-]{7,20}$/.test(trimmedContact1)) {
+      toast.error("Please enter a valid Contact Number 1.");
+      return;
+    }
+
+    if (trimmedContact2 && !/^\+?[0-9\s-]{7,20}$/.test(trimmedContact2)) {
+      toast.error("Please enter a valid Contact Number 2.");
+      return;
+    }
+
+    if (
+      trimmedGst &&
+      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(trimmedGst)
+    ) {
+      toast.error("Please enter a valid 15-character GSTIN Number.");
+      return;
+    }
+
+    if (trimmedPan && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(trimmedPan)) {
+      toast.error("Please enter a valid 10-character PAN Number (e.g. AAFCI1067H).");
+      return;
+    }
+
     setIsSaving(true);
     try {
       const payload: Partial<QuotationDefault> = {
@@ -89,19 +132,24 @@ export const QuotationDefaults: React.FC = () => {
         standardWarranty,
         quotationValidity,
         standardTermsAndConditions,
-        companyName,
-        gstNumber,
-        companyAddress,
-        bankName,
-        accountNumber,
-        ifscCode,
-        accountHolderName,
+        companyName: companyName.trim(),
+        companyAddress: companyAddress.trim(),
+        contactNumber1: trimmedContact1,
+        contactNumber2: trimmedContact2,
+        email: trimmedEmail,
+        gstNumber: trimmedGst,
+        panNumber: trimmedPan,
         isActive: true,
         isDeleted: false,
       };
 
       if (defaults && defaults.quotationDefaultId > 0) {
         await quotationDefaultService.update(defaults.quotationDefaultId, {
+          ...payload,
+          quotationDefaultId: defaults.quotationDefaultId,
+        });
+        setDefaults({
+          ...defaults,
           ...payload,
           quotationDefaultId: defaults.quotationDefaultId,
         });
@@ -112,7 +160,13 @@ export const QuotationDefaults: React.FC = () => {
         toast.success("Quotation defaults saved successfully");
       }
     } catch (err) {
-      toast.error("Failed to save quotation defaults to database");
+      const message = axios.isAxiosError<{ message?: string; Message?: string; title?: string }>(err)
+        ? err.response?.data?.message ||
+          err.response?.data?.Message ||
+          err.response?.data?.title ||
+          "Failed to save quotation defaults to database"
+        : "Failed to save quotation defaults to database";
+      toast.error(message);
     } finally {
       setIsSaving(false);
     }
@@ -229,14 +283,14 @@ export const QuotationDefaults: React.FC = () => {
             </div>
           </div>
 
-          {/* Company & Bank Defaults Section */}
+          {/* Default Company Information Section */}
           <div className="space-y-5 rounded-xl border border-gray-200 bg-white p-5 sm:p-6 shadow-xs">
             <div className="border-b border-gray-200 pb-3 flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-widest bg-orange-50 text-[#FF7900] border border-[#FF7900]/20">
                 Section 2
               </span>
               <h3 className="text-sm font-extrabold uppercase tracking-widest text-[#FF7900]">
-                Default Company Identification &amp; Bank Remittance
+                Default Company Information
               </h3>
             </div>
 
@@ -249,6 +303,64 @@ export const QuotationDefaults: React.FC = () => {
                   type="text"
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="Enter company name"
+                  maxLength={200}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                  Company Address
+                </label>
+                <input
+                  type="text"
+                  value={companyAddress}
+                  onChange={(e) => setCompanyAddress(e.target.value)}
+                  placeholder="Enter full company address"
+                  maxLength={500}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                  Contact Number 1
+                </label>
+                <input
+                  type="text"
+                  value={contactNumber1}
+                  onChange={(e) => setContactNumber1(e.target.value)}
+                  placeholder="e.g. +91 8484879312"
+                  maxLength={30}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                  Contact Number 2
+                </label>
+                <input
+                  type="text"
+                  value={contactNumber2}
+                  onChange={(e) => setContactNumber2(e.target.value)}
+                  placeholder="e.g. +91 8484879313"
+                  maxLength={30}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                  Email ID
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="e.g. sales@isquaresafety.com"
+                  maxLength={150}
                   className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
                 />
               </div>
@@ -260,69 +372,23 @@ export const QuotationDefaults: React.FC = () => {
                 <input
                   type="text"
                   value={gstNumber}
-                  onChange={(e) => setGstNumber(e.target.value)}
+                  onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+                  placeholder="e.g. 27AAFCI1067H1ZM"
+                  maxLength={15}
                   className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
                 />
               </div>
 
               <div>
                 <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-                  Company Address
+                  PAN Number
                 </label>
                 <input
                   type="text"
-                  value={companyAddress}
-                  onChange={(e) => setCompanyAddress(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
-              <div>
-                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-                  Bank Name
-                </label>
-                <input
-                  type="text"
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-                  Account Holder Name
-                </label>
-                <input
-                  type="text"
-                  value={accountHolderName}
-                  onChange={(e) => setAccountHolderName(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-                  Account Number
-                </label>
-                <input
-                  type="text"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-                  IFSC Code
-                </label>
-                <input
-                  type="text"
-                  value={ifscCode}
-                  onChange={(e) => setIfscCode(e.target.value)}
+                  value={panNumber}
+                  onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                  placeholder="e.g. AAFCI1067H"
+                  maxLength={10}
                   className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
                 />
               </div>

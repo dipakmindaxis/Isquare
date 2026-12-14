@@ -484,19 +484,31 @@ export const getSalesActivities = async (
   }
 
   if (filters.activityType && filters.activityType !== "All") {
-    items = items.filter((a) => a.activityType === filters.activityType);
+    const targetType = filters.activityType.trim().toLowerCase();
+    items = items.filter(
+      (a) =>
+        (a.activityType || "").trim().toLowerCase() === targetType ||
+        (a.activitySubType || "").trim().toLowerCase() === targetType
+    );
   }
 
   if (filters.status && filters.status !== "All") {
-    items = items.filter((a) => a.status === filters.status);
+    const targetStatus = filters.status.trim().toLowerCase();
+    items = items.filter(
+      (a) => (a.status || "").trim().toLowerCase() === targetStatus
+    );
   }
 
   if (filters.assignedEmployeeId && filters.assignedEmployeeId !== "All") {
-    items = items.filter((a) => a.assignedEmployeeId === filters.assignedEmployeeId);
+    items = items.filter(
+      (a) => String(a.assignedEmployeeId || "") === String(filters.assignedEmployeeId)
+    );
   }
 
   if (filters.customerId && filters.customerId !== "All") {
-    items = items.filter((a) => a.customerId === filters.customerId);
+    items = items.filter(
+      (a) => String(a.customerId || "") === String(filters.customerId)
+    );
   }
 
   if (filters.tabFilter && filters.tabFilter !== "all") {

@@ -402,8 +402,8 @@ export const FollowUpMaster: React.FC<FollowUpMasterProps> = ({ isTab = false })
   }, [items, filterText, selectedStatus, getCompanyName, getUserName, getStatusName, getPriority]);
 
   const handleExport = () => {
-    if (items.length === 0) {
-      toast.info("No data available to export.");
+    if (filteredItems.length === 0) {
+      toast.warning("No matching follow-up records available to export.");
       return;
     }
     const exportData = filteredItems.map((item) => ({

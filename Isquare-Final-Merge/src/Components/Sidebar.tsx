@@ -27,8 +27,14 @@ import {
   Paperclip,
   History,
   CalendarOff,
+  Calendar,
+  CalendarCheck,
   ClipboardCheck,
   Laptop,
+  Scale,
+  Landmark,
+  Percent,
+  Wallet,
 } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import ISquareLogo, { ISquareIcon } from "./Common/ISquareLogo";
@@ -101,6 +107,66 @@ const masterMenu: MenuItem = {
       label: "Asset Master",
       to: "/masters/assets",
       formName: "AssetMaster",
+    },
+    {
+      icon: <Receipt />,
+      label: "Expense Type Master",
+      to: "/masters/expense-types",
+      formName: "ExpenseType",
+    },
+    {
+      icon: <Layers />,
+      label: "Salary Component Master",
+      to: "/masters/salary-components",
+      formName: "SalaryComponent",
+    },
+    {
+      icon: <Scale />,
+      label: "Statutory Master",
+      to: "/masters/statutory",
+      formName: "StatutorySetting",
+    },
+    {
+      icon: <Landmark />,
+      label: "Professional Tax Master",
+      to: "/masters/professional-tax",
+      formName: "ProfessionalTaxSlab",
+    },
+    {
+      icon: <Percent />,
+      label: "Income Tax Slab Master",
+      to: "/masters/income-tax-slabs",
+      formName: "IncomeTaxSlab",
+    },
+    {
+      icon: <Wallet />,
+      label: "Loan Master",
+      to: "/masters/loan-master",
+      formName: "LoanMaster",
+    },
+    {
+      icon: <Calendar />,
+      label: "Holiday Master",
+      to: "/masters/holidays",
+      formName: "HolidayMaster",
+    },
+    {
+      icon: <Sliders />,
+      label: "Salary Setting",
+      to: "/masters/salary-settings",
+      formName: "SalarySettingPercentage",
+    },
+    {
+      icon: <ShieldCheck />,
+      label: "Employee Statutory",
+      to: "/masters/employee-statutory",
+      formName: "EmployeeStatutory",
+    },
+    {
+      icon: <CalendarCheck />,
+      label: "Leave Allocation",
+      to: "/masters/leave-allocation",
+      formName: "LeaveAllocation",
     },
     {
       icon: <Flag />,
@@ -233,6 +299,11 @@ export const rsmMenuConfig: MenuItem[] = [
             icon: <Package />,
             label: "PRODUCT MASTER",
             to: "/rsm/products",
+          },
+          {
+            icon: <CheckCircle2 />,
+            label: "QUOTATION STATUS",
+            to: "/rsm/quotation-status",
           },
         ],
       },

@@ -29,9 +29,9 @@ import { toast } from "sonner";
 import apiClient from "../../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../../API/apiConfig";
 import { getEnquiries, getEnquiryById, deleteEnquiry } from "./Services/EnquiryService";
+import { getActiveQuotationStatuses } from "../../../Quotation/services/quotationStatusService";
 import {
   getEnquiryStatuses,
-  getSalesManagers,
   getBdeUsers,
 } from "./Services/EnquiryMasterDataService";
 import { getCustomers } from "../Customer/Services/CustomerService";
@@ -171,7 +171,11 @@ const isCompletedEnquiry = (e: EnquiryDto): boolean => {
   );
 };
 
-const isPendingEnquiry = (e: EnquiryDto): boolean => !isCompletedEnquiry(e);
+const isPendingEnquiry = (e: EnquiryDto): boolean => {
+  const statusText = (e.enquiryStatusName || "").trim().toLowerCase();
+  const stageText = (e.enquiryStageName || "").trim().toLowerCase();
+  return statusText.includes("pending") || stageText.includes("pending");
+};
 
 const EnquiryMaster: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -184,17 +188,7 @@ const EnquiryMaster: React.FC = () => {
     { key: string; id?: number; name: string; directorKey?: string; directorId?: number }[]
   >([]);
   const [enquiryQuotationStatuses, setEnquiryQuotationStatuses] = useState<Record<number, string[]>>({});
-  const [quotationStatusOptions, setQuotationStatusOptions] = useState<string[]>([
-    "Draft",
-    "Sent",
-    "UnderReview",
-    "Approved",
-    "Won",
-    "Lost",
-    "Cancelled",
-    "Revised",
-    "Expired",
-  ]);
+  const [quotationStatusOptions, setQuotationStatusOptions] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Filter States
@@ -234,22 +228,22 @@ const EnquiryMaster: React.FC = () => {
         data,
         custList,
         statusesRes,
-        managersRes,
         bdesRes,
         directorsRes,
         employeesRes,
         quotationsRes,
+        quotationStatusesRes,
       ] = await Promise.all([
         getEnquiries(),
         getCustomers().catch(() => []),
         getEnquiryStatuses().catch(() => []),
-        getSalesManagers().catch(() => []),
         getBdeUsers().catch(() => []),
         getDirectors().catch(() => []),
         getEmployees().catch(() => []),
         apiClient
           .get<RawQuotationLookupItem[] | WrappedQuotationsResponse>(API_ENDPOINTS.Quotations)
           .catch(() => ({ data: [] as RawQuotationLookupItem[] })),
+        getActiveQuotationStatuses().catch(() => []),
       ]);
 
       const enquiryList = Array.isArray(data) ? data : [];
@@ -309,23 +303,18 @@ const EnquiryMaster: React.FC = () => {
         }
       };
 
-      (directorsRes || []).forEach((d: DirectorItem) =>
-        addDirector(
-          Number(d.directorId || 0) || undefined,
-          d.directorName
-        )
-      );
-      (managersRes || []).forEach((m: MasterItem) => addDirector(m.id, m.name));
+      (directorsRes || [])
+        .filter((d: DirectorItem) => d.isActive)
+        .forEach((d: DirectorItem) =>
+          addDirector(
+            Number(d.directorId || 0) || undefined,
+            d.directorName
+          )
+        );
       (employeesRes || []).forEach((emp) => {
         if ((emp.designation || "").toLowerCase().includes("director")) {
           addDirector(emp.id, emp.fullName);
         }
-        if (emp.reportingTo && emp.reportingToName) {
-          addDirector(emp.reportingTo, emp.reportingToName);
-        }
-      });
-      enquiryList.forEach((e) => {
-        addDirector(e.salesManagerId, e.salesManagerName);
       });
       setDirectorOptions(
         Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
@@ -399,21 +388,14 @@ const EnquiryMaster: React.FC = () => {
       });
 
       const eqStatusMap: Record<number, string[]> = {};
-      const discoveredStatuses = new Set<string>([
-        "Draft",
-        "Sent",
-        "UnderReview",
-        "Approved",
-        "Won",
-        "Lost",
-        "Cancelled",
-        "Revised",
-        "Expired",
-      ]);
+      const discoveredStatuses = new Set<string>(
+        (quotationStatusesRes || [])
+          .map((s) => s.quotationStatusName.trim())
+          .filter(Boolean),
+      );
       latestQuotationMap.forEach((q) => {
         const eid = Number(q.enquiryId ?? q.EnquiryId ?? 0);
         const st = String(q.status ?? q.Status ?? "").trim();
-        if (st) discoveredStatuses.add(st);
         if (eid > 0 && st) {
           if (!eqStatusMap[eid]) eqStatusMap[eid] = [];
           if (!eqStatusMap[eid].some((x) => x.toLowerCase() === st.toLowerCase())) {
@@ -658,12 +640,18 @@ const EnquiryMaster: React.FC = () => {
 
       const matchesDirector = (() => {
         if (!selectedDirector) return true;
+        const hasExplicitDirector = Boolean(
+          (e.salesManagerName && e.salesManagerName.trim() && e.salesManagerName.trim() !== "-") ||
+            (e.salesManagerId && e.salesManagerId > 0)
+        );
         const dirNameMatch =
           (e.salesManagerName || "").trim().toLowerCase() === selectedDirector;
         const dirIdMatch =
           Boolean(selectedDirectorObj?.id) &&
           e.salesManagerId === selectedDirectorObj?.id;
-        if (dirNameMatch || dirIdMatch) return true;
+        if (hasExplicitDirector) {
+          return dirNameMatch || dirIdMatch;
+        }
         const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
         const suEntry = salesUserOptions.find(
           (u) =>
@@ -746,6 +734,21 @@ const EnquiryMaster: React.FC = () => {
     }
   };
 
+  const resolveEnquiryDirectorName = (e: EnquiryDto): string => {
+    if (e.salesManagerName && e.salesManagerName.trim()) {
+      return e.salesManagerName.trim();
+    }
+    const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
+    const suEntry = salesUserOptions.find(
+      (u) => (bdeKey && u.key === bdeKey) || (e.bdeUserId && u.id === e.bdeUserId),
+    );
+    if (suEntry?.directorKey) {
+      const dirObj = directorOptions.find((d) => d.key === suEntry.directorKey);
+      return dirObj?.name || suEntry.directorKey;
+    }
+    return "-";
+  };
+
   const handleExportClick = () => {
     if (filteredEnquiries.length === 0) {
       toast.warning("No enquiry data available to export.");
@@ -755,6 +758,8 @@ const EnquiryMaster: React.FC = () => {
       "Enquiry No": e.enquiryNumber || "-",
       "Date": e.enquiryDate ? e.enquiryDate.substring(0, 10) : "-",
       "Company Name": getDisplayCompanyName(e),
+      "Director Name": resolveEnquiryDirectorName(e),
+      "Sales Executive": e.bdeUserName || "-",
       "Subject": e.requirementSubject || "-",
       "Value": e.expectedOrderValue || 0,
       "Status": e.enquiryStatusName || "-",
@@ -1075,7 +1080,36 @@ const EnquiryMaster: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Action Buttons: Filters Toggle, Search, Reset */}
+                  {/* Always-visible Director Filter matching Quotation Module */}
+                  <div className="w-full sm:w-48 shrink-0">
+                    <SearchableSelect
+                      value={selectedDirector}
+                      onChange={(selected) => {
+                        const newDir = selected ? String(selected) : "";
+                        setSelectedDirector(newDir);
+                        if (newDir && selectedSalesUser) {
+                          const dirObj = directorOptions.find((d) => d.key === newDir);
+                          const suStillValid = salesUserOptions.some(
+                            (u) =>
+                              u.key === selectedSalesUser &&
+                              (u.directorKey === newDir ||
+                                (dirObj?.id && u.directorId === dirObj.id))
+                          );
+                          if (!suStillValid) setSelectedSalesUser("");
+                        }
+                        setResetPaginationToggle((p) => !p);
+                      }}
+                      options={directorOptions.map((d) => ({
+                        value: d.key,
+                        label: d.name,
+                      }))}
+                      placeholder="All Directors"
+                      minHeight="38px"
+                      className="text-sm text-slate-700"
+                    />
+                  </div>
+
+                  {/* Action Buttons: Filters Toggle, Reset */}
                   <div className="flex items-center gap-2 self-end lg:self-auto shrink-0">
                     <button
                       type="button"
@@ -1092,15 +1126,6 @@ const EnquiryMaster: React.FC = () => {
                       {hasActiveFilters && (
                         <span className="w-2 h-2 rounded-full bg-[#FF7900]" />
                       )}
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="rounded-lg bg-[#00234a] hover:bg-[#FF7900] px-4 py-2 text-sm font-semibold text-white shadow-sm transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
-                    >
-                      <FaSearch size={12} />
-                      <span>Search</span>
                     </button>
 
                     <button
@@ -1218,39 +1243,6 @@ const EnquiryMaster: React.FC = () => {
                         value={toDate}
                         onChange={(e) => handleToDateChange(e.target.value)}
                         className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500] bg-white"
-                      />
-                    </div>
-
-                    {/* Director */}
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1 flex items-center gap-1.5">
-                        <UserCheck className="w-3.5 h-3.5 text-gray-400" />
-                        <span>Director</span>
-                      </label>
-                      <SearchableSelect
-                        value={selectedDirector}
-                        onChange={(selected) => {
-                          const newDir = selected ? String(selected) : "";
-                          setSelectedDirector(newDir);
-                          if (newDir && selectedSalesUser) {
-                            const dirObj = directorOptions.find((d) => d.key === newDir);
-                            const suStillValid = salesUserOptions.some(
-                              (u) =>
-                                u.key === selectedSalesUser &&
-                                (u.directorKey === newDir ||
-                                  (dirObj?.id && u.directorId === dirObj.id))
-                            );
-                            if (!suStillValid) setSelectedSalesUser("");
-                          }
-                          setResetPaginationToggle((p) => !p);
-                        }}
-                        options={directorOptions.map((d) => ({
-                          value: d.key,
-                          label: d.name,
-                        }))}
-                        placeholder="All Directors"
-                        minHeight="38px"
-                        className="text-sm text-slate-700"
                       />
                     </div>
 

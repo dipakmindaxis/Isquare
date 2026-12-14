@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Navigate } from "react-router-dom";
 import { History, RefreshCw } from "lucide-react";
+import { FaFileExcel } from "react-icons/fa";
 import { toast } from "sonner";
+import { exportToExcel } from "../../../../Utils/exportToExcel";
 import { useAuth } from "../../../../hooks/useAuth";
 import {
   getAuditLogs,
@@ -52,6 +54,7 @@ export const AuditLogPage: React.FC = () => {
   const [selectedSrNo, setSelectedSrNo] = useState<number | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   /**
    * Fetch paginated audit log activities.
@@ -205,6 +208,65 @@ export const AuditLogPage: React.FC = () => {
     fetchSummary(filters);
   };
 
+  const handleExportExcel = async () => {
+    setIsExporting(true);
+    try {
+      const firstBatch = await getAuditLogs({
+        ...filters,
+        page: 1,
+        pageSize: Math.max(totalCount, 1000),
+      });
+      const allLogs: AuditLogItem[] = [...(firstBatch.items || [])];
+      if ((firstBatch.totalPages || 1) > 1) {
+        for (let p = 2; p <= firstBatch.totalPages; p += 1) {
+          const nextBatch = await getAuditLogs({
+            ...filters,
+            page: p,
+            pageSize: firstBatch.pageSize,
+          });
+          if (nextBatch.items?.length) {
+            allLogs.push(...nextBatch.items);
+          }
+        }
+      }
+
+      if (allLogs.length === 0) {
+        toast.warning("No matching audit log records available to export.");
+        return;
+      }
+
+      const exportData = allLogs.map((item, idx) => ({
+        "Sr. No.": idx + 1,
+        "Date & Time": item.auditDate
+          ? new Date(item.auditDate).toLocaleString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: true,
+            })
+          : "-",
+        Employee: item.employeeName || item.createdByEmployeeName || "System",
+        "User ID": item.userId ?? 0,
+        Action: item.action || "-",
+        "Module / Table": item.tableName || item.entityName || "-",
+        "Record ID": item.recordId ?? "-",
+        "Company ID": item.companyId ?? 0,
+        Description: item.description || "-",
+      }));
+
+      const dateStr = new Date().toISOString().slice(0, 10);
+      exportToExcel(exportData, `Audit_Log_Export_${dateStr}`, "AuditLogs");
+      toast.success(`Exported ${allLogs.length} audit log records to Excel.`);
+    } catch {
+      toast.error("Failed to export audit logs.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
@@ -234,6 +296,17 @@ export const AuditLogPage: React.FC = () => {
 
           {/* Top Actions */}
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={isExporting || isLoadingLogs}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-600/30 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-50 cursor-pointer disabled:opacity-50"
+              title="Export filtered audit logs to Excel"
+            >
+              <FaFileExcel size={15} />
+              <span>{isExporting ? "Exporting..." : "Export"}</span>
+            </button>
+
             <button
               type="button"
               onClick={handleManualRefresh}

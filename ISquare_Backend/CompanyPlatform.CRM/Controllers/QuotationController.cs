@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.CRM.Services.Quotation;
 using Microsoft.AspNetCore.Authorization;
@@ -53,6 +54,29 @@ namespace CompanyPlatform.CRM.Controllers
             return Ok(quotation);
         }
 
+        // GET: api/quotation/preview-reference?customerId=1&enquiryId=2
+        [HttpGet("preview-reference")]
+        public async Task<IActionResult> PreviewReference(
+            [FromQuery] int customerId,
+            [FromQuery] int? enquiryId = null)
+        {
+            if (customerId <= 0 && (!enquiryId.HasValue || enquiryId.Value <= 0))
+            {
+                return BadRequest(new { Message = "CustomerId or EnquiryId is required." });
+            }
+
+            try
+            {
+                var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var preview = await _quotationService.PreviewQuotationReferenceAsync(customerId, enquiryId, userId);
+                return Ok(preview);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { Message = ex.Message });
+            }
+        }
+
         // POST: api/quotation
         [HttpPost]
         public async Task<IActionResult> Create(
@@ -61,11 +85,20 @@ namespace CompanyPlatform.CRM.Controllers
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var createdQuotation =
-                await _quotationService.CreateQuotationAsync(
-                    quotationDto);
+            try
+            {
+                var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var createdQuotation =
+                    await _quotationService.CreateQuotationAsync(
+                        quotationDto,
+                        userId);
 
-            return Ok(createdQuotation);
+                return Ok(createdQuotation);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { Message = ex.Message });
+            }
         }
 
         // PUT: api/quotation/1

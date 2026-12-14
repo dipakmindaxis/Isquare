@@ -40,7 +40,20 @@ export interface Quotation {
   salesCoordinatorPhone?: string | null;
   quotationOwnerName?: string | null;
   quotationOwnerPhone?: string | null;
+  directorId?: number | null;
+  directorName?: string | null;
+  salesExecutiveId?: number | null;
+  salesExecutiveName?: string | null;
   termsMap?: Record<string, string>;
+}
+
+export interface QuotationReferencePreview {
+  quotationNumber: string;
+  directorId: number;
+  directorName: string;
+  prefix: string;
+  nextSequence: number;
+  year: number;
 }
 
 export interface QuotationItem {
@@ -174,10 +187,10 @@ export interface QuotationDefault {
   gstNumber?: string | null;
   companyAddress?: string | null;
   companyLogoPath?: string | null;
-  bankName?: string | null;
-  accountNumber?: string | null;
-  ifscCode?: string | null;
-  accountHolderName?: string | null;
+  contactNumber1?: string | null;
+  contactNumber2?: string | null;
+  email?: string | null;
+  panNumber?: string | null;
   isActive: boolean;
   isDeleted: boolean;
 }

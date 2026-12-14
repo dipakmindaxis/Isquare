@@ -251,9 +251,6 @@ const AssetMaster: React.FC = () => {
                 <th className="px-5 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-white border-r border-[#e06800]">
                   Status
                 </th>
-                <th className="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-white border-r border-[#e06800]">
-                  Allocated To
-                </th>
                 <th className="px-5 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-white">
                   Actions
                 </th>
@@ -262,7 +259,7 @@ const AssetMaster: React.FC = () => {
             <tbody className="divide-y divide-slate-100 bg-white">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-12">
+                  <td colSpan={7} className="text-center py-12">
                     <Loader2 className="animate-spin inline-block text-[#153E63] mr-2" />{" "}
                     <span className="text-slate-500 font-medium">
                       Loading assets...
@@ -271,7 +268,7 @@ const AssetMaster: React.FC = () => {
                 </tr>
               ) : paginatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-12 text-slate-500">
+                  <td colSpan={7} className="text-center py-12 text-slate-500">
                     No assets found.
                   </td>
                 </tr>
@@ -308,11 +305,6 @@ const AssetMaster: React.FC = () => {
                         >
                           {item.assetStatus}
                         </span>
-                      </td>
-                      <td className="px-5 py-4 text-slate-700 border-r border-slate-100">
-                        {item.currentAllocation
-                          ? `${item.currentAllocation.employeeName} (${item.currentAllocation.employeeCode})`
-                          : "-"}
                       </td>
                       <td className="px-5 py-4 text-right">
                         <div className="flex justify-end items-center gap-3.5">

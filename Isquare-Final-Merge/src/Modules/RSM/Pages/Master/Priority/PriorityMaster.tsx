@@ -227,8 +227,8 @@ export const PriorityMaster: React.FC<PriorityMasterProps> = ({ isTab = false })
   }, [filteredItems, currentPage, itemsPerPage]);
 
   const handleExport = () => {
-    if (items.length === 0) {
-      toast.info("No data available to export.");
+    if (filteredItems.length === 0) {
+      toast.warning("No matching priority records available to export.");
       return;
     }
     const exportData = filteredItems.map((item) => ({

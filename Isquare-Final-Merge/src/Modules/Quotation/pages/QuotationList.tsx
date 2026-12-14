@@ -34,7 +34,12 @@ import type {
   QuotationCustomerResponseDto,
   SalesOrder,
 } from "../models/quotationModels";
-import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
+import type { Customer, DirectorItem, EmployeeSelectItem } from "../../RSM/Pages/Customer/Types/CustomerTypes";
+import type { EnquiryDto, MasterItem } from "../../RSM/Pages/Enquiry/Types/EnquiryTypes";
+import { getEnquiries } from "../../RSM/Pages/Enquiry/Services/EnquiryService";
+import { getBdeUsers } from "../../RSM/Pages/Enquiry/Services/EnquiryMasterDataService";
+import { getDirectors, getEmployees } from "../../RSM/Pages/Customer/Services/CustomerMasterDataService";
+import { getActiveQuotationStatuses, type QuotationStatusItem } from "../services/quotationStatusService";
 import { formatINR, getEffectiveApprovalStatus } from "../utils/quotationCalculations";
 import QuotationStatusBadge from "../components/QuotationStatusBadge";
 import ConfirmationModal from "../../../Components/Common/ConfirmationModal";
@@ -52,11 +57,16 @@ export const QuotationList: React.FC = () => {
   const [approvals, setApprovals] = useState<QuotationApproval[]>([]);
   const [customerResponses, setCustomerResponses] = useState<QuotationCustomerResponseDto[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [enquiries, setEnquiries] = useState<EnquiryDto[]>([]);
+  const [directors, setDirectors] = useState<DirectorItem[]>([]);
+  const [bdeUsers, setBdeUsers] = useState<MasterItem[]>([]);
+  const [employees, setEmployees] = useState<EmployeeSelectItem[]>([]);
+  const [quotationStatusMaster, setQuotationStatusMaster] = useState<QuotationStatusItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const resolveCustomerName = (q: Quotation): string => {
     const match = customers.find(
-      (c) => Number(c.customerId || (c as any).companyId) === Number(q.customerId)
+      (c) => Number(c.customerId || c.companyId || 0) === Number(q.customerId)
     );
     if (match?.companyName) {
       return match.companyName;
@@ -66,7 +76,6 @@ export const QuotationList: React.FC = () => {
     }
     return (
       match?.customerName ||
-      (match as any)?.clientName ||
       q.customerName ||
       `Customer #${q.customerId}`
     );
@@ -87,6 +96,13 @@ export const QuotationList: React.FC = () => {
   // Filters & Search
   const [searchText, setSearchText] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
+  const [approvalFilter, setApprovalFilter] = useState<string>("All");
+  const [selectedDirector, setSelectedDirector] = useState<string>("");
+  const [selectedSalesUser, setSelectedSalesUser] = useState<string>("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -127,16 +143,36 @@ export const QuotationList: React.FC = () => {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [quotes, allApprovals, custs, allResponses] = await Promise.all([
+      const [
+        quotes,
+        allApprovals,
+        custs,
+        allResponses,
+        enqs,
+        dirs,
+        bdes,
+        emps,
+        qStatuses,
+      ] = await Promise.all([
         quotationService.getAll(),
         quotationApprovalService.getAll(),
         masterDataService.getCustomers(),
         quotationService.getAllCustomerResponses().catch(() => []),
+        getEnquiries().catch(() => []),
+        getDirectors().catch(() => []),
+        getBdeUsers().catch(() => []),
+        getEmployees().catch(() => []),
+        getActiveQuotationStatuses().catch(() => []),
       ]);
       setQuotations(quotes);
       setApprovals(allApprovals);
       setCustomers(custs);
       setCustomerResponses(allResponses);
+      setEnquiries(Array.isArray(enqs) ? enqs : []);
+      setDirectors(Array.isArray(dirs) ? dirs : []);
+      setBdeUsers(Array.isArray(bdes) ? bdes : []);
+      setEmployees(Array.isArray(emps) ? emps : []);
+      setQuotationStatusMaster(Array.isArray(qStatuses) ? qStatuses : []);
     } catch (e) {
       console.error("Failed to load quotations:", e);
       toast.error("Failed to fetch quotations from API");
@@ -149,24 +185,285 @@ export const QuotationList: React.FC = () => {
     fetchData();
   }, []);
 
+  const enquiryMap = useMemo(() => {
+    const m = new Map<number, EnquiryDto>();
+    enquiries.forEach((e) => m.set(e.enquiryId, e));
+    return m;
+  }, [enquiries]);
+
+  const customerMap = useMemo(() => {
+    const m = new Map<number, Customer>();
+    customers.forEach((c) => {
+      const cid = Number(c.customerId || c.companyId || 0);
+      if (cid > 0) m.set(cid, c);
+    });
+    return m;
+  }, [customers]);
+
+  const directorOptions = useMemo(() => {
+    const map = new Map<string, { key: string; id: number | null; name: string }>();
+    const addDir = (id: number | null | undefined, name: string | null | undefined) => {
+      const clean = (name || "").trim();
+      if (!clean || clean === "-") return;
+      const key = clean.toLowerCase();
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, { key, id: id && id > 0 ? id : null, name: clean });
+      } else if (id && id > 0 && !existing.id) {
+        existing.id = id;
+      }
+    };
+    directors
+      .filter((d) => d.isActive)
+      .forEach((d) => addDir(Number(d.directorId || 0) || null, d.directorName));
+    employees.forEach((emp) => {
+      if ((emp.designation || "").toLowerCase().includes("director")) {
+        addDir(emp.id, emp.fullName);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [directors, employees]);
+
+  const salesUserOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; id: number | null; name: string; directorKey: string | null; directorId: number | null }
+    >();
+    const addSu = (
+      id: number | null | undefined,
+      name: string | null | undefined,
+      dirId: number | null | undefined,
+      dirName: string | null | undefined,
+    ) => {
+      const clean = (name || "").trim();
+      if (!clean || clean === "-") return;
+      const key = clean.toLowerCase();
+      const dirClean = (dirName || "").trim();
+      const dirKey = dirClean && dirClean !== "-" ? dirClean.toLowerCase() : null;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          id: id && id > 0 ? id : null,
+          name: clean,
+          directorKey: dirKey,
+          directorId: dirId && dirId > 0 ? dirId : null,
+        });
+      } else {
+        if (id && id > 0 && !existing.id) existing.id = id;
+        if (dirKey && !existing.directorKey) existing.directorKey = dirKey;
+        if (dirId && dirId > 0 && !existing.directorId) existing.directorId = dirId;
+      }
+    };
+    employees.forEach((emp) =>
+      addSu(emp.id, emp.fullName, emp.reportingTo, emp.reportingToName),
+    );
+    bdeUsers.forEach((b) => addSu(b.id, b.name, null, null));
+    enquiries.forEach((e) =>
+      addSu(e.bdeUserId, e.bdeUserName, e.salesManagerId, e.salesManagerName),
+    );
+    quotations.forEach((q) =>
+      addSu(q.salesExecutiveId, q.salesExecutiveName, q.directorId, q.directorName),
+    );
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [employees, bdeUsers, enquiries, quotations]);
+
+  const selectedDirectorObj = useMemo(
+    () => directorOptions.find((d) => d.key === selectedDirector) || null,
+    [directorOptions, selectedDirector],
+  );
+
+  const filteredSalesUserOptions = useMemo(() => {
+    if (!selectedDirector) return salesUserOptions;
+    return salesUserOptions.filter((u) => {
+      if (u.directorKey && u.directorKey === selectedDirector) return true;
+      if (selectedDirectorObj?.id && u.directorId && u.directorId === selectedDirectorObj.id) {
+        return true;
+      }
+      return false;
+    });
+  }, [salesUserOptions, selectedDirector, selectedDirectorObj]);
+
+  const resolveSalesExecName = (q: Quotation): string => {
+    if (q.salesExecutiveName && q.salesExecutiveName.trim()) {
+      return q.salesExecutiveName.trim();
+    }
+    const enq = q.enquiryId ? enquiryMap.get(Number(q.enquiryId)) : null;
+    if (enq?.bdeUserName && enq.bdeUserName.trim()) {
+      return enq.bdeUserName.trim();
+    }
+    const cust = q.customerId ? customerMap.get(Number(q.customerId)) : null;
+    if (cust?.bdeUserName && cust.bdeUserName.trim()) {
+      return cust.bdeUserName.trim();
+    }
+    return "-";
+  };
+
+  const resolveDirectorInfo = (
+    q: Quotation,
+  ): { id: number | null; name: string } => {
+    if (q.directorName && q.directorName.trim()) {
+      return { id: q.directorId ?? null, name: q.directorName.trim() };
+    }
+    const enq = q.enquiryId ? enquiryMap.get(Number(q.enquiryId)) : null;
+    if (enq?.salesManagerName && enq.salesManagerName.trim()) {
+      return { id: enq.salesManagerId ?? null, name: enq.salesManagerName.trim() };
+    }
+    const cust = q.customerId ? customerMap.get(Number(q.customerId)) : null;
+    if (cust?.directorName && cust.directorName.trim()) {
+      return { id: cust.directorId ?? null, name: cust.directorName.trim() };
+    }
+    const execName = resolveSalesExecName(q).toLowerCase();
+    if (execName && execName !== "-") {
+      const su = salesUserOptions.find((u) => u.key === execName);
+      if (su?.directorKey) {
+        const dirObj = directorOptions.find((d) => d.key === su.directorKey);
+        return { id: su.directorId ?? dirObj?.id ?? null, name: dirObj?.name || su.directorKey };
+      }
+    }
+    return { id: q.directorId ?? null, name: "-" };
+  };
+
+  const customerOptions = useMemo(() => {
+    return customers
+      .map((c) => ({
+        value: String(c.customerId || c.companyId || 0),
+        label: c.companyName || c.customerName || `Customer #${c.customerId}`,
+      }))
+      .filter((opt) => opt.value !== "0")
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [customers]);
+
+  const statusFilterOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    quotationStatusMaster.forEach((s) => {
+      const clean = s.quotationStatusName.trim();
+      if (clean && !names.has(clean.toLowerCase())) {
+        names.set(clean.toLowerCase(), clean);
+      }
+    });
+    return [
+      { value: "All", label: "All Statuses" },
+      ...Array.from(names.values()).map((n) => ({ value: n, label: n })),
+    ];
+  }, [quotationStatusMaster]);
+
+  const handleResetFilters = () => {
+    setSearchText("");
+    setStatusFilter("All");
+    setApprovalFilter("All");
+    setSelectedDirector("");
+    setSelectedSalesUser("");
+    setSelectedCustomerId("");
+    setFromDate("");
+    setToDate("");
+    setCurrentPage(1);
+  };
+
   // Filtered List
   const filteredQuotations = useMemo(() => {
+    const searchLower = searchText.toLowerCase().trim();
+    const fromBoundary = fromDate ? new Date(`${fromDate}T00:00:00`) : null;
+    const toBoundary = toDate ? new Date(`${toDate}T23:59:59.999`) : null;
+
     return quotations.filter((q) => {
       const qNum = (q.quotationNumber || `QT-${q.quotationId}`).toLowerCase();
       const custName = resolveCustomerName(q).toLowerCase();
       const enq = resolveEnquiryRef(q).toLowerCase();
-      const matchesSearch =
-        qNum.includes(searchText.toLowerCase()) ||
-        custName.includes(searchText.toLowerCase()) ||
-        enq.includes(searchText.toLowerCase());
+      const dirInfo = resolveDirectorInfo(q);
+      const dirNameLower = dirInfo.name.toLowerCase();
+      const execName = resolveSalesExecName(q);
+      const execNameLower = execName.toLowerCase();
 
+      const matchesSearch =
+        !searchLower ||
+        qNum.includes(searchLower) ||
+        custName.includes(searchLower) ||
+        enq.includes(searchLower) ||
+        dirNameLower.includes(searchLower) ||
+        execNameLower.includes(searchLower);
+
+      const filterLower = statusFilter.toLowerCase();
+      const emailRespLower = resolveEmailResponseStatus(q.quotationId).toLowerCase();
       const matchesStatus =
         statusFilter === "All" ||
-        (q.status || "").toLowerCase() === statusFilter.toLowerCase();
+        (q.status || "").toLowerCase() === filterLower ||
+        emailRespLower === filterLower;
 
-      return matchesSearch && matchesStatus;
+      const effApproval = getEffectiveApprovalStatus(q, approvals);
+      const matchesApproval =
+        approvalFilter === "All" ||
+        effApproval.toLowerCase() === approvalFilter.toLowerCase();
+
+      const matchesCustomer =
+        !selectedCustomerId || String(q.customerId) === selectedCustomerId;
+
+      const matchesDirector = (() => {
+        if (!selectedDirector) return true;
+        const hasExplicitDirector =
+          (dirInfo.name !== "-" && dirInfo.name.trim() !== "") ||
+          Boolean(dirInfo.id && dirInfo.id > 0);
+        if (hasExplicitDirector) {
+          if (dirNameLower === selectedDirector) return true;
+          if (selectedDirectorObj?.id && dirInfo.id === selectedDirectorObj.id) {
+            return true;
+          }
+          return false;
+        }
+        const su = salesUserOptions.find((u) => u.key === execNameLower);
+        if (su) {
+          if (su.directorKey === selectedDirector) return true;
+          if (selectedDirectorObj?.id && su.directorId === selectedDirectorObj.id) {
+            return true;
+          }
+        }
+        return false;
+      })();
+
+      const matchesSalesUser =
+        !selectedSalesUser ||
+        execNameLower === selectedSalesUser ||
+        dirNameLower === selectedSalesUser;
+
+      let matchesDate = true;
+      if (fromBoundary || toBoundary) {
+        const recDate = q.quotationDate ? new Date(q.quotationDate) : null;
+        if (!recDate || Number.isNaN(recDate.getTime())) {
+          matchesDate = false;
+        } else {
+          if (fromBoundary && recDate < fromBoundary) matchesDate = false;
+          if (toBoundary && recDate > toBoundary) matchesDate = false;
+        }
+      }
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesApproval &&
+        matchesCustomer &&
+        matchesDirector &&
+        matchesSalesUser &&
+        matchesDate
+      );
     });
-  }, [quotations, customers, searchText, statusFilter]);
+  }, [
+    quotations,
+    customers,
+    approvals,
+    searchText,
+    statusFilter,
+    approvalFilter,
+    selectedCustomerId,
+    selectedDirector,
+    selectedDirectorObj,
+    selectedSalesUser,
+    fromDate,
+    toDate,
+    enquiryMap,
+    customerMap,
+    salesUserOptions,
+    directorOptions,
+  ]);
 
   // Paginated List
   const totalPages = Math.ceil(filteredQuotations.length / itemsPerPage) || 1;
@@ -231,7 +528,6 @@ export const QuotationList: React.FC = () => {
             existingOrder.salesOrderNumber || `#${existingOrder.salesOrderId}`
           }.`,
         );
-        navigate(`/rsm/sales-orders/${existingOrder.salesOrderId}`);
         return;
       }
 
@@ -256,7 +552,7 @@ export const QuotationList: React.FC = () => {
           toast.error(
             "Sales Order creation succeeded, but its ID could not be confirmed. Check Sales Orders before retrying.",
           );
-          navigate("/rsm/sales-orders");
+          fetchData();
           return;
         }
       }
@@ -264,7 +560,7 @@ export const QuotationList: React.FC = () => {
         toast.error(
           "Sales Order creation succeeded, but the API did not return its ID and the order could not be found. Check Sales Orders before retrying.",
         );
-        navigate("/rsm/sales-orders");
+        fetchData();
         return;
       }
       toast.success(
@@ -272,7 +568,7 @@ export const QuotationList: React.FC = () => {
           order.salesOrderNumber || `#${order.salesOrderId}`
         }`,
       );
-      navigate(`/rsm/sales-orders/${order.salesOrderId}`);
+      fetchData();
     } catch (err) {
       console.error("Failed to convert quotation to sales order:", err);
       const errorData = axios.isAxiosError(err) ? err.response?.data : null;
@@ -290,10 +586,17 @@ export const QuotationList: React.FC = () => {
   };
 
   const handleExportExcel = () => {
+    if (filteredQuotations.length === 0) {
+      toast.warning("No quotation data available to export.");
+      return;
+    }
+
     const dataToExport = filteredQuotations.map((q) => ({
       "Quotation Number": q.quotationNumber || `QT-${q.quotationId}`,
       Revision: `R${q.revisionNumber}`,
       Customer: resolveCustomerName(q),
+      "Director Name": resolveDirectorInfo(q).name,
+      "Sales Executive": resolveSalesExecName(q),
       "Enquiry Reference": resolveEnquiryRef(q),
       Date: q.quotationDate ? new Date(q.quotationDate).toLocaleDateString("en-IN") : "—",
       "Taxable Amount": q.taxableAmount,
@@ -301,6 +604,7 @@ export const QuotationList: React.FC = () => {
       "Grand Total": q.grandTotal,
       Status: q.status || "Draft",
       "Approval Status": getEffectiveApprovalStatus(q, approvals),
+      "Email Approval": resolveEmailResponseStatus(q.quotationId),
     }));
 
     exportToExcel(dataToExport, "Quotations_List", "Quotations");
@@ -369,66 +673,186 @@ export const QuotationList: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter and Search Bar matching Customer Master */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 sm:gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search by Quotation #, Customer or Enquiry..."
-            value={searchText}
-            onChange={(e) => {
-              setSearchText(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm text-slate-700 placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
-          />
-        </div>
+      {/* Filter and Search Bar matching Enquiry Module */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search by Quotation #, Company, Director or Enquiry..."
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm text-slate-700 placeholder:text-sm focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
+            />
+          </div>
 
-        <div className="flex items-center justify-between sm:justify-start gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-slate-600 whitespace-nowrap flex items-center gap-1">
-              <Filter size={13} /> Status:
-            </span>
-            <div className="w-44">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="w-48">
+              <SearchableSelect
+                value={selectedDirector}
+                onChange={(val) => {
+                  const nextDir = val ? String(val) : "";
+                  setSelectedDirector(nextDir);
+                  if (nextDir && selectedSalesUser) {
+                    const dirObj = directorOptions.find((d) => d.key === nextDir) || null;
+                    const su = salesUserOptions.find((u) => u.key === selectedSalesUser);
+                    const stillValid =
+                      su &&
+                      (su.directorKey === nextDir ||
+                        Boolean(dirObj?.id && su.directorId === dirObj.id));
+                    if (!stillValid) setSelectedSalesUser("");
+                  }
+                  setCurrentPage(1);
+                }}
+                options={[
+                  { value: "", label: "All Directors" },
+                  ...directorOptions.map((d) => ({ value: d.key, label: d.name })),
+                ]}
+                placeholder="All Directors"
+                isClearable={false}
+                minHeight="36px"
+                className="text-sm font-medium text-slate-700"
+              />
+            </div>
+
+            <div className="w-40">
               <SearchableSelect
                 value={statusFilter}
                 onChange={(val) => {
                   setStatusFilter(val ? String(val) : "All");
                   setCurrentPage(1);
                 }}
-                options={[
-                  { value: "All", label: "All Statuses" },
-                  { value: "Draft", label: "Draft" },
-                  { value: "Sent", label: "Sent" },
-                  { value: "Approved", label: "Approved" },
-                  { value: "Won", label: "Won" },
-                  { value: "Lost", label: "Lost" },
-                  { value: "Revised", label: "Revised" },
-                ]}
+                options={statusFilterOptions}
                 placeholder="All Statuses"
                 isClearable={false}
                 minHeight="36px"
                 className="text-sm font-medium text-slate-700"
               />
             </div>
-          </div>
 
-          <div className="text-sm text-slate-500 font-medium">
-            Showing <span className="font-bold text-gray-800">{filteredQuotations.length}</span> records
+            <button
+              type="button"
+              onClick={() => setIsFiltersExpanded((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-sm font-semibold transition cursor-pointer ${
+                isFiltersExpanded || selectedCustomerId || selectedSalesUser || fromDate || toDate
+                  ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
+                  : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+              }`}
+            >
+              <Filter size={14} />
+              <span>Filters</span>
+              {(selectedCustomerId || selectedSalesUser || fromDate || toDate) && (
+                <span className="w-2 h-2 rounded-full bg-[#FF7900]" />
+              )}
+            </button>
+
+            <div className="text-sm text-slate-500 font-medium">
+              Showing <span className="font-bold text-gray-800">{filteredQuotations.length}</span> records
+            </div>
+
+            {(searchText ||
+              statusFilter !== "All" ||
+              approvalFilter !== "All" ||
+              selectedDirector ||
+              selectedSalesUser ||
+              selectedCustomerId ||
+              fromDate ||
+              toDate) && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <RotateCcw size={12} />
+                Reset
+              </button>
+            )}
           </div>
         </div>
+
+        {isFiltersExpanded && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-gray-100">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Company</label>
+              <SearchableSelect
+                value={selectedCustomerId}
+                onChange={(val) => {
+                  setSelectedCustomerId(val ? String(val) : "");
+                  setCurrentPage(1);
+                }}
+                options={[
+                  { value: "", label: "All Companies" },
+                  ...customerOptions,
+                ]}
+                placeholder="All Companies"
+                isClearable={false}
+                minHeight="36px"
+                className="text-sm font-medium text-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Sales Executive</label>
+              <SearchableSelect
+                value={selectedSalesUser}
+                onChange={(val) => {
+                  setSelectedSalesUser(val ? String(val) : "");
+                  setCurrentPage(1);
+                }}
+                options={[
+                  { value: "", label: "All Sales Executives" },
+                  ...filteredSalesUserOptions.map((u) => ({ value: u.key, label: u.name })),
+                ]}
+                placeholder="All Sales Executives"
+                isClearable={false}
+                minHeight="36px"
+                className="text-sm font-medium text-slate-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">From Date</label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full h-[36px] px-2.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">To Date</label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full h-[36px] px-2.5 border border-gray-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Table with Customer Master Orange Header */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1080px] border-collapse text-left text-sm">
             <thead>
               <tr className="bg-[#FF7900] text-white text-[13px] font-semibold uppercase tracking-wider">
                 <th className="p-3.5 border-r border-[#e06800]">Quotation #</th>
                 <th className="p-3.5 w-20 text-center border-r border-[#e06800]">Rev</th>
                 <th className="p-3.5 border-r border-[#e06800]">Customer Name</th>
+                <th className="p-3.5 border-r border-[#e06800]">Director Name</th>
                 <th className="p-3.5 border-r border-[#e06800]">Enquiry Ref</th>
                 <th className="p-3.5 border-r border-[#e06800]">Date</th>
                 <th className="p-3.5 text-right border-r border-[#e06800]">Grand Total (₹)</th>
@@ -441,13 +865,13 @@ export const QuotationList: React.FC = () => {
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={11} className="p-10 text-center text-gray-400 font-medium">
                     Loading quotations from server...
                   </td>
                 </tr>
               ) : paginatedQuotations.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={11} className="p-10 text-center text-gray-400 font-medium">
                     No quotations match the filter criteria.
                   </td>
                 </tr>
@@ -480,6 +904,9 @@ export const QuotationList: React.FC = () => {
                     </td>
                     <td className="p-3.5 font-medium text-gray-800 border-r border-gray-100">
                       {resolveCustomerName(q)}
+                    </td>
+                    <td className="p-3.5 text-gray-700 font-medium border-r border-gray-100">
+                      {resolveDirectorInfo(q).name}
                     </td>
                     <td className="p-3.5 text-gray-600 font-medium border-r border-gray-100">
                       {resolveEnquiryRef(q)}

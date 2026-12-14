@@ -80,6 +80,7 @@ namespace CompanyPlatform.CRM.Services.Employee
                 .Include(e => e.WorkLocation)
                 .Include(e => e.ReportingToManager)
                 .Include(e => e.Level)
+                .Include(e => e.Addresses)
                 .Where(e => !e.IsDeleted);
 
             if (designationId.HasValue && designationId.Value > 0)
@@ -153,6 +154,7 @@ namespace CompanyPlatform.CRM.Services.Employee
                 .Include(e => e.WorkLocation)
                 .Include(e => e.ReportingToManager)
                 .Include(e => e.Level)
+                .Include(e => e.Addresses)
                 .FirstOrDefaultAsync(e => e.ID == id && !e.IsDeleted);
 
             return employee == null ? null : MapToDto(employee);
@@ -171,6 +173,7 @@ namespace CompanyPlatform.CRM.Services.Employee
                 .Include(e => e.WorkLocation)
                 .Include(e => e.ReportingToManager)
                 .Include(e => e.Level)
+                .Include(e => e.Addresses)
                 .FirstOrDefaultAsync(e => e.EmployeeCode.ToLower() == employeeCode.Trim().ToLower() && !e.IsDeleted);
 
             return employee == null ? null : MapToDto(employee);
@@ -545,7 +548,11 @@ namespace CompanyPlatform.CRM.Services.Employee
                 LastName = e.LastName,
                 DateOfBirth = e.DateOfBirth,
                 Gender = e.Gender,
-                MobileNumber = e.MobileNumber,
+                MobileNumber = !string.IsNullOrWhiteSpace(e.MobileNumber) && e.MobileNumber.Trim() != "0000000000"
+                    ? e.MobileNumber.Trim()
+                    : e.Addresses
+                        .Select(a => !string.IsNullOrWhiteSpace(a.MobileNo) ? a.MobileNo.Trim() : a.AltMobileNo?.Trim())
+                        .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m) && m != "0000000000") ?? string.Empty,
                 EmailAddress = e.EmailAddress,
                 PresentAddress = e.PresentAddress,
                 DateOfJoining = e.DateOfJoining,

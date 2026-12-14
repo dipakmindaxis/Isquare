@@ -47,6 +47,8 @@ import type {
   CustomerStatusItem,
   PaymentTermItem,
 } from "./Types/CustomerTypes";
+import apiClient from "../../../../API/apiClient";
+import { API_ENDPOINTS } from "../../../../API/apiConfig";
 import { getAllContacts } from "../Master/Contact/Services/ContactService";
 import AddCustomerModal from "./AddCustomerModal";
 import EditCustomerModal from "./EditCustomerModal";
@@ -282,6 +284,10 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [filterText, setFilterText] = useState<string>("");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
+  const [selectedDirector, setSelectedDirector] = useState<string>("");
+  const [directorOptions, setDirectorOptions] = useState<
+    { key: string; id: number | null; name: string }[]
+  >([]);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -303,13 +309,49 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
 
   const loadMasterData = useCallback(async () => {
     try {
-      const [indList, areaList, srcList, statusList, ptList] = await Promise.all([
+      const [indList, areaList, srcList, statusList, ptList, empRes] = await Promise.all([
         getIndustries().catch(() => []),
         getCustomerAreas().catch(() => []),
         getCustomerSources().catch(() => []),
         getCustomerStatuses().catch(() => []),
         getPaymentTerms().catch(() => []),
+        apiClient.get(API_ENDPOINTS.Employees).catch(() => ({ data: [] })),
       ]);
+      interface EmployeeLookupItem {
+        id?: number;
+        ID?: number;
+        fullName?: string;
+        firstName?: string;
+        lastName?: string;
+        designation?: string;
+        designationName?: string;
+        isActive?: boolean;
+        isDeleted?: boolean;
+      }
+      const empPayload = empRes?.data as EmployeeLookupItem[] | { data?: EmployeeLookupItem[] } | null;
+      const rawEmps: EmployeeLookupItem[] = Array.isArray(empPayload)
+        ? empPayload
+        : Array.isArray(empPayload?.data)
+          ? empPayload.data
+          : [];
+      const dirMap = new Map<string, { key: string; id: number | null; name: string }>();
+      rawEmps.forEach((emp) => {
+        if (emp.isDeleted || emp.isActive === false) return;
+        const desig = (emp.designation || emp.designationName || "").toLowerCase();
+        if (!desig.includes("director")) return;
+        const name = (
+          emp.fullName ||
+          [emp.firstName, emp.lastName].filter(Boolean).join(" ")
+        ).trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        if (!dirMap.has(key)) {
+          dirMap.set(key, { key, id: emp.id || emp.ID || null, name });
+        }
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
       setIndustries(Array.isArray(indList) ? indList : []);
       setAreas(Array.isArray(areaList) ? areaList : []);
       setSources(Array.isArray(srcList) ? srcList : []);
@@ -501,6 +543,11 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
     [paymentTermMap]
   );
 
+  const selectedDirectorObj = useMemo(
+    () => directorOptions.find((d) => d.key === selectedDirector) || null,
+    [directorOptions, selectedDirector]
+  );
+
   const filteredCustomers = useMemo(() => {
     return (Array.isArray(customers) ? customers : []).filter((cust) => {
       const search = filterText.toLowerCase();
@@ -537,9 +584,16 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
         (selectedStatus === "Active" && cust.isActive) ||
         (selectedStatus === "Inactive" && !cust.isActive);
 
-      return matchesSearch && matchesStatus;
+      const matchesDirector =
+        !selectedDirector ||
+        (cust.directorName || "").trim().toLowerCase() === selectedDirector ||
+        (selectedDirectorObj?.id !== null &&
+          selectedDirectorObj?.id !== undefined &&
+          cust.directorId === selectedDirectorObj.id);
+
+      return matchesSearch && matchesStatus && matchesDirector;
     });
-  }, [customers, filterText, selectedStatus, getIndustryName, getAreaName, getSourceName, contactEmailMap]);
+  }, [customers, filterText, selectedStatus, selectedDirector, selectedDirectorObj, getIndustryName, getAreaName, getSourceName, contactEmailMap]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -633,7 +687,7 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
       GSTIN: c.gstin || "-",
       CIN: c.cin || "-",
       "MSME Number": c.msmeNumber || "-",
-      Director: c.directorName || "-",
+      "Director Name": c.directorName || "-",
       "Sales User": c.bdeUserName || "-",
       "Sales Co-ordinator": c.salesCoordinatorName || "-",
       "Customer Owner": c.customerOwnerName || "-",
@@ -988,7 +1042,21 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-start gap-2 w-full md:w-auto">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 w-full md:w-auto">
+                    <select
+                      value={selectedDirector}
+                      onChange={(e) => setSelectedDirector(e.target.value)}
+                      className="px-3 py-2 border border-gray-200 rounded-lg text-xs font-medium text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#FF8500]/20 focus:border-[#FF8500]"
+                      aria-label="Filter by Director"
+                    >
+                      <option value="">All Directors</option>
+                      {directorOptions.map((d) => (
+                        <option key={d.key} value={d.key}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+
                     <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">
                       Status:
                     </span>

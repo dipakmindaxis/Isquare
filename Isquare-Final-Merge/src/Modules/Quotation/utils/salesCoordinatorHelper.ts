@@ -31,7 +31,7 @@ const mapRawEmployee = (e: any): EmployeeHierarchyRecord => {
       .trim() ||
     (e.name || e.Name || "").trim();
 
-  const mobileNumber = String(
+  const rawMobile = String(
     e.mobileNumber ??
       e.MobileNumber ??
       e.curMobileNo ??
@@ -66,6 +66,7 @@ const mapRawEmployee = (e: any): EmployeeHierarchyRecord => {
       e.WhatsAppNo ??
       ""
   ).trim();
+  const mobileNumber = /^0+$/.test(rawMobile) ? "" : rawMobile;
 
   return {
     id: Number(e.id ?? e.ID ?? e.Id ?? 0),
@@ -242,10 +243,11 @@ export function resolveSalesCoordinatorDisplay(
   const coordEmp = findEmployee(rawCoordId, rawCoordName);
 
   const coordName = coordEmp?.fullName || rawCoordName;
-  const coordPhone =
+  const candidatePhone =
     coordEmp?.mobileNumber ||
     (coordName ? findEmployee(undefined, coordName)?.mobileNumber : "") ||
     rawCoordPhone;
+  const coordPhone = /^0+$/.test(candidatePhone) ? "" : candidatePhone;
 
   const isSameAsOwner =
     Boolean(coordName) && normalizeName(coordName) === normalizeName(CONSTANT_OWNER_NAME);

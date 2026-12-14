@@ -253,6 +253,7 @@ namespace CompanyPlatform.Core.Data
         public DbSet<EnquiryStage> EnquiryStages { get; set; }
         public DbSet<LostReason> LostReasons { get; set; }
         public DbSet<EnquiryStatus> EnquiryStatuses { get; set; }
+        public DbSet<QuotationStatus> QuotationStatuses { get; set; }
         public DbSet<ProductCategory> ProductCategories { get; set; }
         public DbSet<ProductServiceItem> ProductServices { get; set; }
         public DbSet<UnitOfMeasure> UnitOfMeasures { get; set; }
@@ -647,6 +648,13 @@ namespace CompanyPlatform.Core.Data
             builder.Entity<EnquiryStatus>()
                 .HasQueryFilter(s => !s.EnquiryStatusIsDeleted);
 
+            builder.Entity<QuotationStatus>()
+                .HasIndex(s => s.QuotationStatusCode)
+                .IsUnique();
+
+            builder.Entity<QuotationStatus>()
+                .HasQueryFilter(s => !s.QuotationStatusIsDeleted);
+
             builder.Entity<ProductCategory>()
                 .HasIndex(p => p.ProductCategoryCode)
                 .IsUnique();
@@ -696,6 +704,11 @@ namespace CompanyPlatform.Core.Data
 
             builder.Entity<QuotationCustomerResponse>()
                 .HasIndex(q => q.QuotationId);
+
+            builder.Entity<Quotation>()
+                .HasIndex(q => q.QuotationNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
         }
     }
 }

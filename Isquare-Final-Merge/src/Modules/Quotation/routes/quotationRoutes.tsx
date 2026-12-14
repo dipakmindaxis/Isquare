@@ -8,6 +8,7 @@ import QuotationApprovalList from "../pages/QuotationApprovalList";
 import QuotationDefaults from "../pages/QuotationDefaults";
 import CompanyProfile from "../pages/CompanyProfile";
 import ProductMaster from "../pages/ProductMaster";
+import QuotationStatusMaster from "../pages/QuotationStatusMaster";
 
 export const quotationRoutes: RouteObject[] = [
   // Quotation Management
@@ -60,6 +61,10 @@ export const quotationRoutes: RouteObject[] = [
   {
     path: "products",
     element: <ProductMaster />,
+  },
+  {
+    path: "quotation-status",
+    element: <QuotationStatusMaster />,
   },
 ];
 

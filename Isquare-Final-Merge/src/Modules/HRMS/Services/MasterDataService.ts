@@ -225,49 +225,79 @@ export const getCountries = async (): Promise<CountryItem[]> => {
   }
 };
 
+interface BackendStateDto {
+  id?: number;
+  stateId?: number;
+  StateId?: number;
+  stateName?: string;
+  StateName?: string;
+  countryId?: number;
+  CountryId?: number;
+}
+
 export const getStates = async (): Promise<StateItem[]> => {
   try {
-    const response = await apiClient.get<StateItem[]>(API_ENDPOINTS.State);
-    return Array.isArray(response.data) ? response.data : [];
+    const response = await apiClient.get<BackendStateDto[]>(API_ENDPOINTS.State);
+    const list = Array.isArray(response.data) ? response.data : [];
+    return list
+      .map((s) => ({
+        id: Number(s.id ?? s.stateId ?? s.StateId ?? 0),
+        stateName: s.stateName ?? s.StateName ?? "",
+        countryId: Number(s.countryId ?? s.CountryId ?? 0),
+      }))
+      .filter((s) => s.id > 0 && s.stateName.length > 0);
   } catch {
     return [];
   }
 };
 
+interface CompanyProfileRecord {
+  companyProfileId?: number;
+  companyId?: number;
+  id?: number;
+  companyName?: string;
+  legalName?: string;
+}
+
+type CompanyProfileApiResponse =
+  | CompanyProfileRecord[]
+  | CompanyProfileRecord
+  | { data?: CompanyProfileRecord[] | CompanyProfileRecord }
+  | null;
+
 export const getCompanies = async (): Promise<CompanyItem[]> => {
   try {
     const url = API_ENDPOINTS.CompanyProfile || `${API_ENDPOINTS.BaseUrl}/company-profile`;
-    const response = await apiClient.get<any>(url);
-    const list = Array.isArray(response.data)
-      ? response.data
-      : Array.isArray((response.data as any)?.data)
-      ? (response.data as any).data
-      : [];
-    if (list.length > 0) {
-      return list.map((c: any) => ({
+    const response = await apiClient.get<CompanyProfileApiResponse>(url);
+    const raw = response.data;
+    const list: CompanyProfileRecord[] = [];
+    if (Array.isArray(raw)) {
+      list.push(...raw);
+    } else if (raw && typeof raw === "object") {
+      if ("data" in raw && raw.data) {
+        if (Array.isArray(raw.data)) {
+          list.push(...raw.data);
+        } else {
+          list.push(raw.data);
+        }
+      } else {
+        list.push(raw as CompanyProfileRecord);
+      }
+    }
+    const mapped = list
+      .map((c) => ({
         companyId: Number(c.companyProfileId ?? c.companyId ?? c.id ?? 0),
-        companyName: String(c.companyName ?? c.legalName ?? "I-Square Safety"),
-      }));
+        companyName: String(c.companyName ?? c.legalName ?? "").trim(),
+      }))
+      .filter((c) => c.companyId > 0 && c.companyName.length > 0);
+    if (mapped.length > 0) {
+      return mapped;
     }
-  } catch {}
+  } catch {
+    // Fallback to default iSQUARE company below
+  }
 
-  try {
-    const url = API_ENDPOINTS.Customer || `${API_ENDPOINTS.BaseUrl}/customer`;
-    const response = await apiClient.get<any>(url);
-    const list = Array.isArray(response.data)
-      ? response.data
-      : Array.isArray((response.data as any)?.data)
-      ? (response.data as any).data
-      : [];
-    if (list.length > 0) {
-      return list.map((c: any) => ({
-        companyId: Number(c.customerId ?? c.companyId ?? c.id ?? 0),
-        companyName: String(c.customerName ?? c.companyName ?? ""),
-      }));
-    }
-  } catch {}
-
-  return [{ companyId: 1, companyName: "I-Square Safety Equipments Pvt. Ltd." }];
+  return [{ companyId: 1, companyName: "ISQUARE SAFETY EQUIPMENTS PVT. LTD." }];
 };
 
 export const getDepartmentsList = async (): Promise<DepartmentItem[]> => {
@@ -386,6 +416,41 @@ export const getAvailableAssetOptions = async (): Promise<AssetOption[]> => {
   try {
     const response = await apiClient.get<AssetOption[]>(
       `${API_ENDPOINTS.AssetMaster}/available`,
+    );
+    return Array.isArray(response.data) ? response.data : [];
+  } catch {
+    return [];
+  }
+};
+
+export interface SalaryComponentOption {
+  id: number;
+  componentName: string;
+  componentType: string;
+  isTaxable: boolean;
+}
+
+export interface LoanTypeOption {
+  id: number;
+  loanTypeName: string;
+  description: string;
+}
+
+export const getSalaryComponents = async (): Promise<SalaryComponentOption[]> => {
+  try {
+    const response = await apiClient.get<SalaryComponentOption[]>(
+      API_ENDPOINTS.SalaryComponents,
+    );
+    return Array.isArray(response.data) ? response.data : [];
+  } catch {
+    return [];
+  }
+};
+
+export const getLoanTypeOptions = async (): Promise<LoanTypeOption[]> => {
+  try {
+    const response = await apiClient.get<LoanTypeOption[]>(
+      API_ENDPOINTS.LoanMaster,
     );
     return Array.isArray(response.data) ? response.data : [];
   } catch {

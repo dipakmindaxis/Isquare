@@ -11,6 +11,7 @@ import apiClient from "../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../API/apiConfig";
 import AddQuotationContactModal from "./AddQuotationContactModal";
 import { fetchEmployeeHierarchy } from "../utils/salesCoordinatorHelper";
+import { getActiveQuotationStatuses } from "../services/quotationStatusService";
 
 export interface EnquiryOption {
   enquiryId?: number;
@@ -354,16 +355,29 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
     });
   }, [customers, companySearchTerm]);
 
-  const STATUS_OPTIONS = useMemo(
-    () => ["Draft", "Sent", "Approved", "Won", "Lost", "Revised"],
-    []
-  );
+  const [statusOptions, setStatusOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getActiveQuotationStatuses()
+      .then((list) => {
+        if (cancelled) return;
+        const names = list
+          .map((s) => s.quotationStatusName.trim())
+          .filter(Boolean);
+        setStatusOptions(names);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filteredStatuses = useMemo(() => {
     const term = statusSearchTerm.trim().toLowerCase();
-    if (!term) return STATUS_OPTIONS;
-    return STATUS_OPTIONS.filter((s) => s.toLowerCase().includes(term));
-  }, [STATUS_OPTIONS, statusSearchTerm]);
+    if (!term) return statusOptions;
+    return statusOptions.filter((s) => s.toLowerCase().includes(term));
+  }, [statusOptions, statusSearchTerm]);
 
   const filteredContacts = useMemo(() => {
     const term = contactSearchTerm.trim().toLowerCase();

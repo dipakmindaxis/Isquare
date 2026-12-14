@@ -35,7 +35,6 @@ import {
   getProductUom,
   resolveUomId,
   quotationService,
-  generateEnquiryDateQuotationNumber,
 } from "../services/quotationService";
 
 interface QuotationFormProps {
@@ -88,12 +87,6 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   const [quotationNumber, setQuotationNumber] = useState<string>(
     initialQuotation?.quotationNumber || ""
   );
-  const [existingQuotations, setExistingQuotations] = useState<Quotation[]>([]);
-  useEffect(() => {
-    quotationService.getAll().then((data) => {
-      if (Array.isArray(data)) setExistingQuotations(data);
-    }).catch(() => {});
-  }, []);
 
   const [enquiryDate, setEnquiryDate] = useState<string | null>(
     initialQuotation?.enquiryDate || null
@@ -117,21 +110,6 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   const [revisionNumber, setRevisionNumber] = useState<number>(
     initialQuotation?.revisionNumber ?? 0
   );
-
-  // Auto-generate enquiry-date-based quotation reference if creating new quotation
-  useEffect(() => {
-    if (initialQuotation?.quotationNumber && initialQuotation.quotationNumber !== "QT-2026-DRAFT" && !initialQuotation.quotationNumber.includes("DRAFT")) {
-      setQuotationNumber(initialQuotation.quotationNumber);
-      return;
-    }
-    const generated = generateEnquiryDateQuotationNumber(
-      enquiryDate,
-      existingQuotations,
-      revisionNumber,
-      initialQuotation?.quotationNumber
-    );
-    setQuotationNumber(generated);
-  }, [enquiryDate, existingQuotations, revisionNumber, initialQuotation?.quotationNumber]);
 
   const [customerId, setCustomerId] = useState<number>(() => {
     if (initialQuotation?.customerId) return initialQuotation.customerId;
@@ -174,6 +152,47 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
   const [enquiryRef, setEnquiryRef] = useState<string>(
     initialQuotation?.enquiryRef || ""
   );
+
+  // Preview Director-wise quotation reference number without consuming a sequence number
+  useEffect(() => {
+    if (
+      isEditMode ||
+      (initialQuotation?.quotationNumber &&
+        initialQuotation.quotationNumber !== "QT-2026-DRAFT" &&
+        !initialQuotation.quotationNumber.includes("DRAFT"))
+    ) {
+      if (initialQuotation?.quotationNumber) {
+        setQuotationNumber(initialQuotation.quotationNumber);
+      }
+      return;
+    }
+
+    if (!customerId && (!enquiryId || enquiryId <= 0)) {
+      setQuotationNumber("Auto-generated on save");
+      return;
+    }
+
+    let cancelled = false;
+    quotationService
+      .previewReference(customerId, enquiryId)
+      .then((preview) => {
+        if (cancelled) return;
+        if (preview?.quotationNumber) {
+          setQuotationNumber(preview.quotationNumber);
+        } else {
+          setQuotationNumber("Auto-generated on save");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setQuotationNumber("Auto-generated on save");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditMode, customerId, enquiryId, initialQuotation?.quotationNumber]);
 
   useEffect(() => {
     if (initialQuotation) {
@@ -775,7 +794,7 @@ export const QuotationForm: React.FC<QuotationFormProps> = ({
 
   const currentPreviewQuotation: Quotation = {
     quotationId: initialQuotation?.quotationId || 101,
-    quotationNumber: quotationNumber || generateEnquiryDateQuotationNumber(enquiryDate, existingQuotations, revisionNumber),
+    quotationNumber: quotationNumber || "DRAFT",
     customerId: customerId,
     customerName: targetCompanyName,
     enquiryId: enquiryId || null,

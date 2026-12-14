@@ -15,6 +15,16 @@ import BasicMasters from "./Modules/HRMS/Pages/Masters/BasicMasters/BasicMasters
 import LeaveTypeMaster from "./Modules/HRMS/Pages/Masters/LeaveType/LeaveTypeMaster";
 import OnboardingChecklistMaster from "./Modules/HRMS/Pages/Masters/OnboardingChecklist/OnboardingChecklistMaster";
 import AssetMaster from "./Modules/HRMS/Pages/Masters/Asset/AssetMaster";
+import ExpenseTypeMaster from "./Modules/HRMS/Pages/Masters/ExpenseType/ExpenseTypeMaster";
+import SalaryComponentMaster from "./Modules/HRMS/Pages/Masters/SalaryComponent/SalaryComponentMaster";
+import StatutoryMaster from "./Modules/HRMS/Pages/Masters/Statutory/StatutoryMaster";
+import ProfessionalTaxMaster from "./Modules/HRMS/Pages/Masters/ProfessionalTax/ProfessionalTaxMaster";
+import IncomeTaxSlabMaster from "./Modules/HRMS/Pages/Masters/IncomeTaxSlab/IncomeTaxSlabMaster";
+import LoanMasterPage from "./Modules/HRMS/Pages/Masters/LoanMaster/LoanMasterPage";
+import HolidayMaster from "./Modules/HRMS/Pages/Masters/Holiday/HolidayMaster";
+import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/SalarySettingMaster";
+import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
+import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import PaymentTerm from "./Modules/RSM/Pages/Master/PaymentTerm/PaymentTerm";
 import CustomerClassificationMaster from "./Modules/RSM/Pages/Master/CustomerClassification/CustomerClassificationMaster";
 import RoleMaster from "./Modules/RSM/Pages/Master/Role/RoleMaster";
@@ -169,6 +179,86 @@ const router = createBrowserRouter([
         element: (
           <PermissionProtectedRoute formName="AssetMaster">
             <AssetMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/expense-types",
+        element: (
+          <PermissionProtectedRoute formName="ExpenseType">
+            <ExpenseTypeMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/salary-components",
+        element: (
+          <PermissionProtectedRoute formName="SalaryComponent">
+            <SalaryComponentMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/statutory",
+        element: (
+          <PermissionProtectedRoute formName="StatutorySetting">
+            <StatutoryMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/professional-tax",
+        element: (
+          <PermissionProtectedRoute formName="ProfessionalTaxSlab">
+            <ProfessionalTaxMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/income-tax-slabs",
+        element: (
+          <PermissionProtectedRoute formName="IncomeTaxSlab">
+            <IncomeTaxSlabMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/loan-master",
+        element: (
+          <PermissionProtectedRoute formName="LoanMaster">
+            <LoanMasterPage />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/holidays",
+        element: (
+          <PermissionProtectedRoute formName="HolidayMaster">
+            <HolidayMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/salary-settings",
+        element: (
+          <PermissionProtectedRoute formName="SalarySettingPercentage">
+            <SalarySettingMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/employee-statutory",
+        element: (
+          <PermissionProtectedRoute formName="EmployeeStatutory">
+            <EmployeeStatutoryMaster />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "masters/leave-allocation",
+        element: (
+          <PermissionProtectedRoute formName="LeaveAllocation">
+            <LeaveAllocationPage />
           </PermissionProtectedRoute>
         ),
       },

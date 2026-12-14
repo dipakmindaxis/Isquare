@@ -419,6 +419,7 @@ builder.Services.AddScoped<IEnquiryPriorityService, EnquiryPriorityService>();
 builder.Services.AddScoped<IEnquiryStageService, EnquiryStageService>();
 builder.Services.AddScoped<ILostReasonService, LostReasonService>();
 builder.Services.AddScoped<IEnquiryStatusService, EnquiryStatusService>();
+builder.Services.AddScoped<CompanyPlatform.CRM.Services.QuotationStatus.IQuotationStatusService, CompanyPlatform.CRM.Services.QuotationStatus.QuotationStatusService>();
 builder.Services.AddScoped<IProductCategoryService, ProductCategoryService>();
 builder.Services.AddScoped<IProductServiceItemService, ProductServiceItemService>();
 builder.Services.AddScoped<IUnitOfMeasureService, UnitOfMeasureService>();

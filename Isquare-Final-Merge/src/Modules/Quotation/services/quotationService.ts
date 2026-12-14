@@ -3,6 +3,7 @@ import apiClient from "../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../API/apiConfig";
 import type {
   Quotation,
+  QuotationReferencePreview,
   QuotationItem,
   QuotationCharge,
   CreateQuotationChargeDto,
@@ -343,6 +344,25 @@ export const quotationService = {
     const response = await apiClient.get<Quotation>(`${API_ENDPOINTS.Quotations}/${id}`);
     const [enriched] = await enrichQuotations([response.data]);
     return enriched || response.data;
+  },
+
+  previewReference: async (
+    customerId: number,
+    enquiryId: number | null,
+  ): Promise<QuotationReferencePreview | null> => {
+    if (!customerId && (!enquiryId || enquiryId <= 0)) return null;
+    try {
+      const params: Record<string, number> = {};
+      if (customerId > 0) params.customerId = customerId;
+      if (enquiryId && enquiryId > 0) params.enquiryId = enquiryId;
+      const response = await apiClient.get<QuotationReferencePreview>(
+        `${API_ENDPOINTS.Quotations}/preview-reference`,
+        { params },
+      );
+      return response.data;
+    } catch {
+      return null;
+    }
   },
 
   create: async (payload: Partial<Quotation>): Promise<Quotation> => {
@@ -1304,6 +1324,17 @@ export const productService = {
     const response = await apiClient.get<Product>(`${API_ENDPOINTS.Products}/${id}`);
     const raw = (response.data as any)?.data ?? (response.data as any)?.result ?? response.data;
     return mapProductFromApi(raw);
+  },
+
+  uploadImage: async (file: File): Promise<string> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await apiClient.post<{ imagePath?: string; ImagePath?: string }>(
+      `${API_ENDPOINTS.Products}/upload-image`,
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } }
+    );
+    return response.data?.imagePath || response.data?.ImagePath || "";
   },
 
   create: async (payload: Partial<Product>): Promise<Product> => {

@@ -1,6 +1,7 @@
 using CompanyPlatform.CRM.DTO.Product;
 using CompanyPlatform.CRM.Services.Product;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -14,13 +15,16 @@ namespace CompanyPlatform.CRM.Controllers
     {
         private readonly IProductService _productService;
         private readonly ILogger<ProductController> _logger;
+        private readonly IWebHostEnvironment _env;
 
         public ProductController(
             IProductService productService,
-            ILogger<ProductController> logger)
+            ILogger<ProductController> logger,
+            IWebHostEnvironment env)
         {
             _productService = productService;
             _logger = logger;
+            _env = env;
         }
 
         // GET: api/product
@@ -134,6 +138,42 @@ namespace CompanyPlatform.CRM.Controllers
 
             var result = await _productService.BulkImportProductsAsync(records);
             return Ok(result);
+        }
+
+        // POST: api/product/upload-image
+        [HttpPost("upload-image")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> UploadImage(IFormFile? file)
+        {
+            if (file == null || file.Length == 0)
+                return BadRequest(new { Message = "Please select a valid image file." });
+
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp" };
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+                return BadRequest(new { Message = "Only JPG, JPEG, PNG, and WEBP images are allowed." });
+
+            if (file.Length > 5 * 1024 * 1024)
+                return BadRequest(new { Message = "Image file size must be less than 5MB." });
+
+            var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
+                ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
+                : _env.WebRootPath;
+
+            var targetFolder = Path.Combine(webRoot, "uploads", "products");
+            if (!Directory.Exists(targetFolder))
+                Directory.CreateDirectory(targetFolder);
+
+            var fileName = $"{Guid.NewGuid():N}{ext}";
+            var filePath = Path.Combine(targetFolder, fileName);
+
+            await using (var stream = new FileStream(filePath, FileMode.Create))
+            {
+                await file.CopyToAsync(stream);
+            }
+
+            var relativePath = $"/uploads/products/{fileName}";
+            return Ok(new { imagePath = relativePath });
         }
 
         // GET: api/product/import-template
