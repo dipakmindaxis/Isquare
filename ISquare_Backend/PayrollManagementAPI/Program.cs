@@ -42,6 +42,7 @@ using CompanyPlatform.CRM.Services.CompanyTimeline;
 using CompanyPlatform.CRM.Services.CompanyVisit;
 using CompanyPlatform.CRM.Services.ContactType;
 using CompanyPlatform.CRM.Services.Customer;
+using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.CustomerArea;
 using CompanyPlatform.CRM.Services.CustomerCategory;
 using CompanyPlatform.CRM.Services.CustomerSource;
@@ -387,6 +388,7 @@ builder.Services.AddScoped<IBDEUserService, BDEUserService>();
 //ns
 
 builder.Services.AddScoped<IProductService, ProductService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IQuotationService, QuotationService>();
 builder.Services.AddScoped<IQuotationItemService,QuotationItemService>();
 builder.Services.AddScoped<IQuotationDefaultService,QuotationDefaultService>();

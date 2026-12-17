@@ -511,7 +511,7 @@ export const QuotationDetails: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (isCustomerFormatQuotation(quotation.quotationId, quotation)) {
                 const ok = downloadOriginalCustomerQuotation(quotation.quotationId);
                 if (ok) {
@@ -519,9 +519,11 @@ export const QuotationDetails: React.FC = () => {
                   return;
                 }
               }
-              exportQuotationToCustomerExcel(
+              await exportQuotationToCustomerExcel(
                 fullQuoteForPreview,
-                hasQuotationDiscount(fullQuoteForPreview)
+                hasQuotationDiscount(fullQuoteForPreview),
+                companyProfile,
+                customer
               );
               toast.success("Excel exported successfully");
             }}

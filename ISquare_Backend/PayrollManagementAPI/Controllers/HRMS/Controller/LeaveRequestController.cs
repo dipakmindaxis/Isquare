@@ -44,8 +44,13 @@ namespace PayrollManagementAPI.Controllers
                 });
             }
 
+            int targetEmployeeId =
+                (User.IsInRole("Admin") || User.IsInRole("HR")) && dto.EmployeeID > 0
+                    ? dto.EmployeeID
+                    : employeeId;
+
             var result = await _leaveRequestService.ApplyLeaveAsync(
-                employeeId,
+                targetEmployeeId,
                 dto);
 
             if (!result.Success)

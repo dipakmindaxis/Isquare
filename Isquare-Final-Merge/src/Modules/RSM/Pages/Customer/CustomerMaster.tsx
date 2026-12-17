@@ -883,23 +883,49 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
 
   return (
     <div className="p-4 md:p-6 bg-gray-50 min-h-full space-y-6">
-      {/* Unified Master Header Card */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-5 pb-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-gray-100">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <Users className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-[#00234a]">
-                Customer Master
-              </h1>
-            </div>
-          </div>
+      {/* Page Heading & Top Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
+            {TABS.find((t) => t.id === activeTab)?.label || "Customers"}
+          </h2>
         </div>
+        {activeTab === "customers" && !isAddModalOpen && !(isEditModalOpen && selectedCustomerId) && (
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                loadMasterData();
+                fetchCustomers();
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#00234a] shadow-sm transition hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportClick}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#00234a] shadow-sm transition hover:bg-slate-50 cursor-pointer"
+            >
+              <FaFileExcel className="text-emerald-600 text-sm" />
+              <span>Export</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="rounded-xl bg-[#00234a] hover:bg-[#FF7900] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_18px_rgba(0,35,74,0.18)] transition cursor-pointer flex items-center gap-2"
+            >
+              <FaPlus size={12} />
+              <span>Create New</span>
+            </button>
+          </div>
+        )}
+      </div>
 
-        {/* Tab Navigation */}
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-2">
+      {/* Tab Navigation Below Heading (0 border-radius) */}
+      <div className="bg-white rounded-none shadow-xs border border-gray-200 px-4 pt-1 pb-0">
+        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -907,8 +933,8 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectTab(tab.id)}
-                className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer ${isActive
-                    ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50 rounded-t-lg"
+                className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer rounded-none ${isActive
+                    ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50"
                     : "border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300"
                   }`}
               >
@@ -954,44 +980,6 @@ const CustomerMaster: React.FC<CustomerMasterProps> = ({
               />
             ) : (
               <div className="space-y-6">
-                {/* Listing Header matching Referral Image */}
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
-                      Customers
-                    </h2>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loadMasterData();
-                        fetchCustomers();
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#00234a] shadow-sm transition hover:bg-slate-50 cursor-pointer"
-                    >
-                      <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
-                      <span>Refresh</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExportClick}
-                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#00234a] shadow-sm transition hover:bg-slate-50 cursor-pointer"
-                    >
-                      <FaFileExcel className="text-emerald-600 text-sm" />
-                      <span>Export</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddModalOpen(true)}
-                      className="rounded-xl bg-[#00234a] hover:bg-[#FF7900] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_18px_rgba(0,35,74,0.18)] transition cursor-pointer flex items-center gap-2"
-                    >
-                      <FaPlus size={12} />
-                      <span>Create New</span>
-                    </button>
-                  </div>
-                </div>
-
                 {/* Analytics / Stats Bar */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                   <div className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3 sm:gap-4">

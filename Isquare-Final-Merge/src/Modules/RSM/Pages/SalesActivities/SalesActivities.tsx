@@ -484,23 +484,57 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
 
   return (
     <div className="p-4 md:p-6 bg-gray-50 min-h-full space-y-6">
-      {/* Unified Master Header Card matching CustomerMaster */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-5 pb-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-gray-100">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <Layers className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-bold text-gray-900">
-                Sales Activities
-              </h1>
-            </div>
-          </div>
+      {/* Page Heading & Top Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="border-b-2 border-[#153E63] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#172B4D]">
+            {SALES_TABS.find((t) => t.id === mainView)?.label || "All Activities"}
+          </h2>
         </div>
+        {mainView === "all" && !isAddOpen && !(isEditOpen && selectedActivity) && (
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={loadData}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportClick}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#153E63] bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] transition hover:bg-slate-50 cursor-pointer"
+            >
+              <Upload size={16} />
+              <span>Export</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/task-assignment")}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
+            >
+              <CheckSquare size={16} />
+              <span>Task Assignment</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAddOpen(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="rounded-xl bg-[#153E63] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_18px_rgba(21,62,99,0.18)] transition hover:bg-[#103454] cursor-pointer inline-flex items-center gap-2"
+            >
+              <FaPlus size={13} />
+              <span>Record Activity</span>
+            </button>
+          </div>
+        )}
+      </div>
 
-        {/* Tab Navigation: Only Operational Sales Activities Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-2">
+      {/* Tab Navigation Below Heading (0 border-radius) */}
+      <div className="bg-white rounded-none shadow-xs border border-gray-200 px-4 pt-1 pb-0">
+        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
           {SALES_TABS.map((tab) => {
             const isActive = mainView === tab.id;
             return (
@@ -508,8 +542,8 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
                 key={tab.id}
                 type="button"
                 onClick={() => handleSwitchMainView(tab.id)}
-                className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer ${isActive
-                    ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50 rounded-t-lg"
+                className={`flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer rounded-none ${isActive
+                    ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50"
                     : "border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300"
                   }`}
               >
@@ -562,52 +596,6 @@ export const SalesActivities: React.FC<SalesActivitiesProps> = ({ defaultTab }) 
             />
           ) : (
             <div className="space-y-6">
-              {/* Listing Action Header matching EmployeeMaster */}
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="border-b-2 border-[#153E63] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#172B4D]">
-                    All Activities
-                  </h2>
-                </div>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={loadData}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
-                  >
-                    <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
-                    <span>Refresh</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportClick}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#153E63] bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] transition hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Upload size={16} />
-                    <span>Export</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/rsm/task-assignment")}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
-                  >
-                    <CheckSquare size={16} />
-                    <span>Task Assignment</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAddOpen(true);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    className="rounded-xl bg-[#153E63] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_18px_rgba(21,62,99,0.18)] transition hover:bg-[#103454] cursor-pointer inline-flex items-center gap-2"
-                  >
-                    <FaPlus size={13} />
-                    <span>Record Activity</span>
-                  </button>
-                </div>
-              </div>
-
               {/* KPI / Summary Cards */}
               <SalesActivityStatsCards
                 stats={stats}

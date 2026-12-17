@@ -38,10 +38,15 @@ namespace CompanyPlatform.Core.Models.CRM
         [Column(TypeName = "decimal(18,2)")]
         public decimal? PurchaseRate { get; set; }
 
-        [Column(TypeName = "decimal(5,2)")]
+        [Column(TypeName = "decimal(18,2)")]
         public decimal? ProfitPercentage { get; set; }
 
         public int? Stock { get; set; }
+
+        [DefaultValue(true)]
+        public bool TrackStock { get; set; } = true;
+
+        public int? MinStock { get; set; }
 
         [StringLength(500)]
         public string? ProductImage { get; set; }

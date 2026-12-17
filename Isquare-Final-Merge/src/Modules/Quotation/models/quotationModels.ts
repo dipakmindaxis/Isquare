@@ -92,6 +92,8 @@ export interface QuotationItem {
   profitPercentage?: number | null;
   profit?: number | null;
   stock?: number | null;
+  trackStock?: boolean;
+  minStock?: number | null;
   isCustom?: boolean;
 }
 
@@ -321,6 +323,8 @@ export interface Product {
   profitPercentage?: number | null;
   profit?: number | null;
   stock?: number | null;
+  trackStock?: boolean;
+  minStock?: number | null;
   isCustom?: boolean;
 }
 

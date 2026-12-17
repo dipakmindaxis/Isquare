@@ -47,6 +47,7 @@ export interface ApiEndpoints {
   Holiday: string;
   SalarySettingPercentage: string;
   LeaveAllocations: string;
+  Calendar: string;
   Country: string;
   State: string;
   Company: string;
@@ -61,6 +62,7 @@ export interface ApiEndpoints {
   SalesCoordinators: string;
   Product: string;
   Products: string;
+  Inventory: string;
   EnquiryPriorities: string;
   QuotationStatuses: string;
   Currencies: string;
@@ -119,6 +121,10 @@ export const API_ENDPOINTS: ApiEndpoints = {
   Holiday: `${BASE_URL}/Holiday`,
   SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
   LeaveAllocations: `${BASE_URL}/leave-allocations`,
+  LeaveRequests: `${BASE_URL}/leave-requests`,
+  Onboarding: `${BASE_URL}/onboarding`,
+  EmployeeAsset: `${BASE_URL}/EmployeeAsset`,
+  Calendar: `${BASE_URL}/Calendar`,
   Country: `${BASE_URL}/country`,
   State: `${BASE_URL}/state`,
   Company: `${BASE_URL}/company-profile`,
@@ -183,6 +189,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   CompanyProfiles: `${BASE_URL}/company-profile`,
   Products: `${BASE_URL}/product`,
   Product: `${BASE_URL}/product`,
+  Inventory: `${BASE_URL}/Inventory`,
   Director: `${BASE_URL}/employee`,
   Directors: `${BASE_URL}/employee`,
   SalesCoordinator: `${BASE_URL}/sales-coordinator`,

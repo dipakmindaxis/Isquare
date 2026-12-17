@@ -34,7 +34,7 @@ namespace CompanyPlatform.CRM.DTO.Product
         [Range(typeof(decimal), "0", "9999999999999999")]
         public decimal? PurchaseRate { get; set; }
 
-        [Range(typeof(decimal), "-100", "10000")]
+        [Range(typeof(decimal), "-100", "9999999999999999")]
         public decimal? ProfitPercentage { get; set; }
 
         public decimal? Profit
@@ -45,6 +45,11 @@ namespace CompanyPlatform.CRM.DTO.Product
 
         [Range(0, int.MaxValue)]
         public int? Stock { get; set; }
+
+        public bool TrackStock { get; set; } = true;
+
+        [Range(0, int.MaxValue)]
+        public int? MinStock { get; set; }
 
         public string? ProductImage { get; set; }
 

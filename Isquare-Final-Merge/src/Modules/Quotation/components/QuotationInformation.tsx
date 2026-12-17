@@ -1144,24 +1144,24 @@ export const QuotationInformation: React.FC<QuotationInformationProps> = ({
         </div>
 
         {/* 2 & 3. Customer Name / Contact Person Dependent Searchable Combobox */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block">
+        <div className="min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider whitespace-nowrap shrink-0">
               Contact Person <span className="text-rose-500">*</span>
             </label>
             <button
               type="button"
               onClick={() => setIsAddContactModalOpen(true)}
               disabled={disabled}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF7900] hover:text-[#e06800] transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#FF7900] hover:text-[#e06800] whitespace-nowrap shrink-0 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title="Add New Customer / Contact Person"
             >
-              <Plus size={13} />
-              <span>Add New Contact</span>
+              <Plus size={12} className="shrink-0" />
+              <span>Add New</span>
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <div ref={contactDropdownRef} className="relative flex-1">
+            <div ref={contactDropdownRef} className="relative flex-1 min-w-0">
               <input
                 type="text"
                 placeholder={

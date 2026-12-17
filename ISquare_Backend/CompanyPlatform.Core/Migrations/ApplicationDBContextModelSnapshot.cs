@@ -2759,6 +2759,110 @@ namespace CompanyPlatform.Core.Migrations
                     b.ToTable("tbl_Industry");
                 });
 
+            modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.InventoryScrap", b =>
+                {
+                    b.Property<int>("ScrapId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ScrapId"));
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("NewStock")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PreviousStock")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("ScrappedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ScrappedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ScrappedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("ScrapId");
+
+                    b.HasIndex("ProductId", "ScrappedAt");
+
+                    b.ToTable("tbl_InventoryScraps");
+                });
+
+            modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.InventoryTransaction", b =>
+                {
+                    b.Property<int>("TransactionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TransactionId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("InvoiceId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("NewStock")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PreviousStock")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("QuotationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReferenceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("TransactionType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("TransactionId");
+
+                    b.HasIndex("ProductId", "CreatedAt");
+
+                    b.ToTable("tbl_InventoryTransactions");
+                });
+
             modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.Invoice", b =>
                 {
                     b.Property<int>("InvoiceId")
@@ -3622,6 +3726,9 @@ namespace CompanyPlatform.Core.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("MinStock")
+                        .HasColumnType("int");
+
                     b.Property<string>("ProductImage")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -3632,7 +3739,7 @@ namespace CompanyPlatform.Core.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.Property<decimal?>("ProfitPercentage")
-                        .HasColumnType("decimal(5,2)");
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("PurchaseRate")
                         .HasColumnType("decimal(18,2)");
@@ -3646,6 +3753,9 @@ namespace CompanyPlatform.Core.Migrations
 
                     b.Property<int?>("Stock")
                         .HasColumnType("int");
+
+                    b.Property<bool>("TrackStock")
+                        .HasColumnType("bit");
 
                     b.Property<int?>("UnitOfMeasurementId")
                         .HasColumnType("int");
@@ -7463,6 +7573,28 @@ namespace CompanyPlatform.Core.Migrations
                     b.Navigation("Status");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.InventoryScrap", b =>
+                {
+                    b.HasOne("CompanyPlatform.Core.Models.CRM.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.InventoryTransaction", b =>
+                {
+                    b.HasOne("CompanyPlatform.Core.Models.CRM.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("CompanyPlatform.Core.Models.CRM.Invoice", b =>
