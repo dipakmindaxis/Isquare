@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using CompanyPlatform.Core.Data;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.Core.Repository;
+using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.Notification;
 using QuotationModel =
     CompanyPlatform.Core.Models.CRM.Quotation;
@@ -26,6 +27,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
         private readonly IRepositories<BDEUserModel> _bdeUserRepository;
         private readonly IRepositories<NotificationModel> _notificationRepository;
         private readonly INotificationHelper _notificationHelper;
+        private readonly IInventoryService _inventoryService;
         private readonly ILogger<QuotationService> _logger;
 
         // NOTE: Annual sequence reset policy is isolated here pending client confirmation.
@@ -41,6 +43,7 @@ namespace CompanyPlatform.CRM.Services.Quotation
             IRepositories<BDEUserModel> bdeUserRepository,
             IRepositories<NotificationModel> notificationRepository,
             INotificationHelper notificationHelper,
+            IInventoryService inventoryService,
             ILogger<QuotationService> logger)
         {
             _context = context;
@@ -51,7 +54,72 @@ namespace CompanyPlatform.CRM.Services.Quotation
             _bdeUserRepository = bdeUserRepository;
             _notificationRepository = notificationRepository;
             _notificationHelper = notificationHelper;
+            _inventoryService = inventoryService;
             _logger = logger;
+        }
+
+        private static bool IsReleasedQuotationStatus(string? status)
+        {
+            var s = (status ?? string.Empty).Trim();
+            return s.Equals("Lost", StringComparison.OrdinalIgnoreCase) ||
+                   s.Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task SyncQuotationStockOnStatusChangeAsync(
+            QuotationModel quotation,
+            string? oldStatus,
+            string? newStatus)
+        {
+            bool wasReleased = IsReleasedQuotationStatus(oldStatus);
+            bool isNowReleased = IsReleasedQuotationStatus(newStatus);
+            if (wasReleased == isNowReleased)
+                return;
+
+            var items = await _context.QuotationItems
+                .AsNoTracking()
+                .Where(i => i.QuotationId == quotation.QuotationId && !i.IsDeleted)
+                .ToListAsync();
+
+            foreach (var item in items)
+            {
+                int? productId = item.ProductId;
+                if ((!productId.HasValue || productId.Value <= 0) && !string.IsNullOrWhiteSpace(item.ItemCode))
+                {
+                    var code = item.ItemCode.Trim();
+                    productId = await _context.Products
+                        .AsNoTracking()
+                        .Where(p => !p.IsDeleted && p.IsActive && p.ItemCode == code)
+                        .Select(p => (int?)p.ProductId)
+                        .FirstOrDefaultAsync();
+                }
+
+                int qty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
+                if (!productId.HasValue || productId.Value <= 0 || qty <= 0)
+                    continue;
+
+                if (isNowReleased)
+                {
+                    await _inventoryService.ApplyQuotationStockMovementAsync(
+                        productId.Value,
+                        qty,
+                        quotation.QuotationId,
+                        quotation.QuotationNumber,
+                        "Quotation Stock In",
+                        $"Quotation {quotation.QuotationNumber} marked {newStatus}",
+                        throwIfInsufficient: false);
+                }
+                else
+                {
+                    await _inventoryService.ApplyQuotationStockMovementAsync(
+                        productId.Value,
+                        -qty,
+                        quotation.QuotationId,
+                        quotation.QuotationNumber,
+                        "Quotation Stock Out",
+                        $"Quotation {quotation.QuotationNumber} reactivated ({newStatus})",
+                        throwIfInsufficient: true);
+                }
+            }
         }
 
         private static string GetEmployeeFullName(EmployeeModel emp)
@@ -723,6 +791,8 @@ namespace CompanyPlatform.CRM.Services.Quotation
             if (quotation == null || quotation.IsDeleted)
                 return false;
 
+            string? oldStatus = quotation.Status;
+
             // Update status if provided and valid, otherwise preserve current status.
             if (!string.IsNullOrWhiteSpace(dto.Status))
             {
@@ -759,6 +829,8 @@ namespace CompanyPlatform.CRM.Services.Quotation
 
             await _repository.Update(quotation);
 
+            await SyncQuotationStockOnStatusChangeAsync(quotation, oldStatus, quotation.Status);
+
             return true;
         }
 
@@ -780,10 +852,13 @@ namespace CompanyPlatform.CRM.Services.Quotation
             if (quotation == null || quotation.IsDeleted)
                 return null;
 
+            string? oldStatus = quotation.Status;
             quotation.Status = normalizedStatus;
             quotation.UpdatedAt = DateTime.UtcNow;
 
             await _repository.Update(quotation);
+
+            await SyncQuotationStockOnStatusChangeAsync(quotation, oldStatus, normalizedStatus);
 
             return MapToDto(quotation);
         }
@@ -838,11 +913,17 @@ namespace CompanyPlatform.CRM.Services.Quotation
             if (quotation == null || quotation.IsDeleted)
                 return false;
 
+            string? statusBeforeDelete = quotation.Status;
             quotation.IsDeleted = true;
             quotation.IsActive = false;
             quotation.UpdatedAt = DateTime.UtcNow;
 
             await _repository.Update(quotation);
+
+            if (!IsReleasedQuotationStatus(statusBeforeDelete))
+            {
+                await SyncQuotationStockOnStatusChangeAsync(quotation, statusBeforeDelete, "Cancelled");
+            }
 
             return true;
         }

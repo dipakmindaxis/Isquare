@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale } from "lucide-react";
+import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale, History } from "lucide-react";
 import { toast } from "sonner";
 import {
   productService,
@@ -11,6 +11,7 @@ import type { Product } from "../models/quotationModels";
 import { formatINR } from "../utils/quotationCalculations";
 import { ProductExcelImportModal } from "../components/ProductExcelImportModal";
 import { AddProductModal } from "../components/AddProductModal";
+import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal";
 import { UnitOfMeasureMaster } from "../../RSM/Pages/Master/EnquiryMaster/UnitOfMeasure/UnitOfMeasureMaster";
 
 export type ProductMasterTab = "products" | "uom";
@@ -88,6 +89,7 @@ export const ProductMaster: React.FC = () => {
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
 
   // Delete Modal
   const [deleteModalOpen, setDeleteModalOpen] = useState<boolean>(false);
@@ -401,20 +403,24 @@ export const ProductMaster: React.FC = () => {
                 <th className="p-3.5 border-r border-[#e06800] text-center w-24">HSN Code</th>
                 <th className="p-3.5 border-r border-[#e06800]">Specification</th>
                 <th className="p-3.5 text-right border-r border-[#e06800] w-32">Standard Rate (₹)</th>
+                <th className="p-3.5 text-right border-r border-[#e06800] w-32">Purchase Rate (₹)</th>
+                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Profit %</th>
                 <th className="p-3.5 text-center border-r border-[#e06800] w-24">GST Rate %</th>
-                <th className="p-3.5 text-right w-24">Actions</th>
+                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Stock</th>
+                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Min Stock</th>
+                <th className="p-3.5 text-right w-28">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={14} className="p-10 text-center text-gray-400 font-medium">
                     Loading products from API...
                   </td>
                 </tr>
               ) : filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={14} className="p-10 text-center text-gray-400 font-medium">
                     No products found. Click "Add Product" to create items.
                   </td>
                 </tr>
@@ -461,10 +467,46 @@ export const ProductMaster: React.FC = () => {
                       <td className="p-3.5 text-right font-semibold text-gray-900">
                         {formatINR(p.standardRate ?? 0)}
                       </td>
+                      <td className="p-3.5 text-right font-medium text-gray-700">
+                        {p.purchaseRate != null ? formatINR(p.purchaseRate) : "—"}
+                      </td>
+                      <td className="p-3.5 text-center font-medium text-gray-700">
+                        {p.profitPercentage != null ? `${p.profitPercentage}%` : "—"}
+                      </td>
                       <td className="p-3.5 text-center font-semibold text-gray-700">
                         {p.gstRate ?? 0}%
                       </td>
+                      <td className="p-3.5 text-center font-semibold">
+                        {p.trackStock === false ? (
+                          <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                            Untracked
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              (p.stock ?? 0) <= 0
+                                ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                : p.minStock != null && (p.stock ?? 0) <= p.minStock
+                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                  : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            }`}
+                          >
+                            {p.stock ?? 0}
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3.5 text-center font-medium text-gray-600">
+                        {p.minStock != null ? p.minStock : "—"}
+                      </td>
                       <td className="p-3.5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setHistoryProduct(p)}
+                          className="p-1.5 bg-blue-50 hover:bg-[#00234a] hover:text-white text-[#00234a] rounded-lg transition cursor-pointer shadow-2xs"
+                          title="Stock History"
+                        >
+                          <History size={14} />
+                        </button>
                         <button
                           onClick={() => handleOpenEdit(p)}
                           className="p-1.5 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-600 rounded-lg transition cursor-pointer shadow-2xs"
@@ -635,6 +677,18 @@ export const ProductMaster: React.FC = () => {
         onImportSuccess={fetchProducts}
         existingProducts={products}
       />
+
+      {/* Per-Product Stock History Modal */}
+      {historyProduct && (
+        <ProductStockHistoryModal
+          isOpen={Boolean(historyProduct)}
+          productId={historyProduct.productId}
+          productName={historyProduct.productName}
+          itemCode={historyProduct.itemCode || `PRD-${historyProduct.productId}`}
+          currentStock={historyProduct.stock ?? 0}
+          onClose={() => setHistoryProduct(null)}
+        />
+      )}
 
       {/* Bulk Delete Confirmation Modal – Modern Gradient Premium (Option 1) */}
       {bulkDeleteModalOpen && (

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Navigate } from "react-router-dom";
-import { History, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { FaFileExcel } from "react-icons/fa";
 import { toast } from "sonner";
 import { exportToExcel } from "../../../../Utils/exportToExcel";
+import { getEmployees } from "../Customer/Services/CustomerMasterDataService";
+import { getCustomers } from "../Customer/Services/CustomerService";
 import { useAuth } from "../../../../hooks/useAuth";
 import {
   getAuditLogs,
@@ -56,6 +58,120 @@ export const AuditLogPage: React.FC = () => {
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Director Filter states (matching Quotation & Enquiry modules)
+  const [selectedDirector, setSelectedDirector] = useState<string>("");
+  const [directorOptions, setDirectorOptions] = useState<{ key: string; name: string }[]>([]);
+  const [empIdDirectorMap, setEmpIdDirectorMap] = useState<Record<string, string>>({});
+  const [empNameDirectorMap, setEmpNameDirectorMap] = useState<Record<string, string>>({});
+  const [companyDirectorMap, setCompanyDirectorMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([
+      getEmployees().catch(() => []),
+      getCustomers().catch(() => []),
+    ]).then(([empList, custList]) => {
+      if (!mounted) return;
+      const empById = new Map<number, (typeof empList)[number]>();
+      const dirMap = new Map<string, { key: string; name: string }>();
+
+      empList.forEach((emp) => {
+        empById.set(emp.id, emp);
+        if ((emp.designation || "").toLowerCase().includes("director")) {
+          const name = (emp.fullName || "").trim();
+          if (name) {
+            const key = name.toLowerCase();
+            if (!dirMap.has(key)) dirMap.set(key, { key, name });
+          }
+        }
+      });
+      setDirectorOptions(
+        Array.from(dirMap.values()).sort((a, b) => a.name.localeCompare(b.name))
+      );
+
+      const idMap: Record<string, string> = {};
+      const nameMap: Record<string, string> = {};
+      empList.forEach((emp) => {
+        const visited = new Set<number>();
+        let curr: (typeof empList)[number] | undefined = emp;
+        let resolvedDir = "";
+        for (let depth = 0; depth < 10 && curr; depth += 1) {
+          if (visited.has(curr.id)) break;
+          visited.add(curr.id);
+          if ((curr.designation || "").toLowerCase().includes("director")) {
+            resolvedDir = (curr.fullName || "").trim();
+            break;
+          }
+          if (curr.reportingTo && empById.has(curr.reportingTo)) {
+            curr = empById.get(curr.reportingTo);
+          } else {
+            if (curr.reportingToName) resolvedDir = curr.reportingToName.trim();
+            break;
+          }
+        }
+        if (resolvedDir) {
+          idMap[String(emp.id)] = resolvedDir;
+          const empNameKey = (emp.fullName || "").trim().toLowerCase();
+          if (empNameKey) nameMap[empNameKey] = resolvedDir;
+        }
+      });
+      setEmpIdDirectorMap(idMap);
+      setEmpNameDirectorMap(nameMap);
+
+      const cMap: Record<string, string> = {};
+      custList.forEach((c) => {
+        const cid = String(c.customerId || c.companyId || "");
+        if (cid && c.directorName) cMap[cid] = c.directorName.trim();
+      });
+      setCompanyDirectorMap(cMap);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const resolveLogDirectorName = useCallback(
+    (item: AuditLogItem): string => {
+      if (item.userId && Number(item.userId) > 0 && empIdDirectorMap[String(item.userId)]) {
+        return empIdDirectorMap[String(item.userId)];
+      }
+      const empName = (item.employeeName || item.createdByEmployeeName || "").trim().toLowerCase();
+      if (empName && empNameDirectorMap[empName]) {
+        return empNameDirectorMap[empName];
+      }
+      if (item.companyId && Number(item.companyId) > 0 && companyDirectorMap[String(item.companyId)]) {
+        return companyDirectorMap[String(item.companyId)];
+      }
+      return "-";
+    },
+    [empIdDirectorMap, empNameDirectorMap, companyDirectorMap]
+  );
+
+  const fetchAllMatchingLogs = useCallback(
+    async (currentFilters: AuditLogFilterParams): Promise<AuditLogItem[]> => {
+      const firstBatch = await getAuditLogs({
+        ...currentFilters,
+        page: 1,
+        pageSize: Math.max(totalCount, 1000),
+      });
+      const allLogs: AuditLogItem[] = [...(firstBatch.items || [])];
+      if ((firstBatch.totalPages || 1) > 1) {
+        for (let p = 2; p <= firstBatch.totalPages; p += 1) {
+          const nextBatch = await getAuditLogs({
+            ...currentFilters,
+            page: p,
+            pageSize: firstBatch.pageSize,
+          });
+          if (nextBatch.items?.length) {
+            allLogs.push(...nextBatch.items);
+          }
+        }
+      }
+      return allLogs;
+    },
+    [totalCount]
+  );
+
   /**
    * Fetch paginated audit log activities.
    */
@@ -63,6 +179,27 @@ export const AuditLogPage: React.FC = () => {
     setIsLoadingLogs(true);
     setError(null);
     try {
+      if (selectedDirector) {
+        const allLogs = await fetchAllMatchingLogs(currentFilters);
+        const dirFiltered = allLogs.filter(
+          (item) => resolveLogDirectorName(item).trim().toLowerCase() === selectedDirector
+        );
+        const pSize = currentFilters.pageSize || 10;
+        const pNum = currentFilters.page || 1;
+        const startIdx = (pNum - 1) * pSize;
+        setLogs(dirFiltered.slice(startIdx, startIdx + pSize));
+        setTotalCount(dirFiltered.length);
+        setTotalPages(Math.max(1, Math.ceil(dirFiltered.length / pSize)));
+        setSummary({
+          totalActivities: dirFiltered.length,
+          createActivities: dirFiltered.filter((l) => (l.action || "").toUpperCase() === "CREATE").length,
+          updateActivities: dirFiltered.filter((l) => (l.action || "").toUpperCase() === "UPDATE").length,
+          deleteActivities: dirFiltered.filter((l) => (l.action || "").toUpperCase() === "DELETE").length,
+        });
+        setIsLoadingSummary(false);
+        return;
+      }
+
       const result = await getAuditLogs(currentFilters);
       setLogs(result.items || []);
       setTotalCount(result.totalCount || 0);
@@ -78,7 +215,7 @@ export const AuditLogPage: React.FC = () => {
     } finally {
       setIsLoadingLogs(false);
     }
-  }, []);
+  }, [selectedDirector, fetchAllMatchingLogs, resolveLogDirectorName]);
 
   /**
    * Fetch audit log summary cards count with current filters applied.
@@ -113,8 +250,10 @@ export const AuditLogPage: React.FC = () => {
   // Fetch data whenever filters change
   useEffect(() => {
     fetchLogs(filters);
-    fetchSummary(filters);
-  }, [filters, fetchLogs, fetchSummary]);
+    if (!selectedDirector) {
+      fetchSummary(filters);
+    }
+  }, [filters, selectedDirector, fetchLogs, fetchSummary]);
 
   /**
    * Handler to apply new filters from the filter bar.
@@ -131,6 +270,7 @@ export const AuditLogPage: React.FC = () => {
    * Handler to reset all filters.
    */
   const handleResetFilters = () => {
+    setSelectedDirector("");
     setFilters({
       page: 1,
       pageSize: 10,
@@ -211,24 +351,12 @@ export const AuditLogPage: React.FC = () => {
   const handleExportExcel = async () => {
     setIsExporting(true);
     try {
-      const firstBatch = await getAuditLogs({
-        ...filters,
-        page: 1,
-        pageSize: Math.max(totalCount, 1000),
-      });
-      const allLogs: AuditLogItem[] = [...(firstBatch.items || [])];
-      if ((firstBatch.totalPages || 1) > 1) {
-        for (let p = 2; p <= firstBatch.totalPages; p += 1) {
-          const nextBatch = await getAuditLogs({
-            ...filters,
-            page: p,
-            pageSize: firstBatch.pageSize,
-          });
-          if (nextBatch.items?.length) {
-            allLogs.push(...nextBatch.items);
-          }
-        }
-      }
+      const rawLogs = await fetchAllMatchingLogs(filters);
+      const allLogs = selectedDirector
+        ? rawLogs.filter(
+            (item) => resolveLogDirectorName(item).trim().toLowerCase() === selectedDirector
+          )
+        : rawLogs;
 
       if (allLogs.length === 0) {
         toast.warning("No matching audit log records available to export.");
@@ -249,6 +377,7 @@ export const AuditLogPage: React.FC = () => {
             })
           : "-",
         Employee: item.employeeName || item.createdByEmployeeName || "System",
+        "Director Name": resolveLogDirectorName(item),
         "User ID": item.userId ?? 0,
         Action: item.action || "-",
         "Module / Table": item.tableName || item.entityName || "-",
@@ -277,24 +406,16 @@ export const AuditLogPage: React.FC = () => {
 
   return (
     <div className="p-4 md:p-6 bg-gray-50 min-h-full space-y-6">
-      {/* Unified Master Header Card matching CustomerMaster */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <History className="w-6 h-6 text-[#FF7900]" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-[#00234a]">
-                Audit Log
-              </h1>
-              <p className="text-xs sm:text-sm text-gray-500 mt-0.5 font-normal">
-                Track and monitor all activities performed in the CRM system.
-              </p>
-            </div>
+      {/* Main Listing Section */}
+      <div className="space-y-6">
+        {/* Listing Title & Actions matching Enquiry Module */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
+              Audit Log
+            </h2>
           </div>
 
-          {/* Top Actions */}
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -322,18 +443,6 @@ export const AuditLogPage: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
-
-      {/* Main Listing Section */}
-      <div className="space-y-6">
-        {/* Listing Title */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
-              Activities
-            </h2>
-          </div>
-        </div>
 
         {/* Analytics / Stats Bar */}
         <AuditLogSummary
@@ -347,6 +456,12 @@ export const AuditLogPage: React.FC = () => {
           onApplyFilters={handleApplyFilters}
           onResetFilters={handleResetFilters}
           isLoading={isLoadingLogs}
+          selectedDirector={selectedDirector}
+          onDirectorChange={(dirKey) => {
+            setSelectedDirector(dirKey);
+            setFilters((prev) => ({ ...prev, page: 1 }));
+          }}
+          directorOptions={directorOptions}
         />
 
         {/* Activity Table Section */}

@@ -72,6 +72,38 @@ const mainMenuLinks: MenuItem[] = [
     to: "/employees",
     formName: "Employee",
   },
+  {
+    icon: <CalendarOff />,
+    label: "Leave Request",
+    to: "/leave-requests",
+  },
+  {
+    icon: <ClipboardCheck />,
+    label: "Onboarding",
+    to: "/onboarding",
+  },
+  {
+    icon: <Laptop />,
+    label: "Asset Active Allocation",
+    to: "/employee-assets/active",
+    formName: "EmployeeAsset",
+  },
+  {
+    icon: <History />,
+    label: "Asset Allocation History",
+    to: "/employee-assets/history",
+    formName: "EmployeeAsset",
+  },
+  {
+    icon: <Calendar />,
+    label: "Calendar",
+    to: "/calendar",
+  },
+  {
+    icon: <Building2 />,
+    label: "Company Profile",
+    to: "/company-profile",
+  },
 ];
 
 const masterMenu: MenuItem = {
@@ -215,6 +247,11 @@ export const rsmMenuConfig: MenuItem[] = [
         to: "/rsm/quotations/approvals",
       },
     ],
+  },
+  {
+    icon: <Package />,
+    label: "INVENTORY",
+    to: "/rsm/inventory",
   },
 
   {

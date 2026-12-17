@@ -47,6 +47,10 @@ export interface TasksMasterProps {
   onAddClosed?: () => void;
   initialTaskId?: number | null;
   onInitialTaskHandled?: () => void;
+  refreshTrigger?: number;
+  exportTrigger?: number;
+  addTrigger?: number;
+  onLoadingChange?: (loading: boolean) => void;
 }
 
 const formatEmployeeDisplayName = (name?: string): string => {
@@ -66,6 +70,10 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
   onAddClosed,
   initialTaskId = null,
   onInitialTaskHandled,
+  refreshTrigger = 0,
+  exportTrigger = 0,
+  addTrigger = 0,
+  onLoadingChange,
 }) => {
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
@@ -284,19 +292,29 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
 
   const resolveTaskDirectorName = useCallback(
     (t: TaskItem): string => {
+      const byName = (t.assignedByName || "").trim().toLowerCase();
+      if (byName) {
+        const directBy = directorOptions.find((d) => d.key === byName);
+        if (directBy) return directBy.name;
+      }
+      const toName = (t.assignedToName || "").trim().toLowerCase();
+      if (toName) {
+        const directTo = directorOptions.find((d) => d.key === toName);
+        if (directTo) return directTo.name;
+      }
+      const cName = (t.companyName || "").trim().toLowerCase();
+      if (cName && companyDirectorMap[cName]) {
+        return companyDirectorMap[cName];
+      }
       if (t.assignedTo && employeeDirectorMap[String(t.assignedTo)]) {
         return employeeDirectorMap[String(t.assignedTo)];
       }
       if (t.assignedBy && employeeDirectorMap[String(t.assignedBy)]) {
         return employeeDirectorMap[String(t.assignedBy)];
       }
-      const cName = (t.companyName || "").trim().toLowerCase();
-      if (cName && companyDirectorMap[cName]) {
-        return companyDirectorMap[cName];
-      }
       return "-";
     },
-    [employeeDirectorMap, companyDirectorMap]
+    [directorOptions, employeeDirectorMap, companyDirectorMap]
   );
 
   // Filter tasks based on search, status, priority, and director
@@ -328,10 +346,22 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
         const filter = statusFilter.toLowerCase().trim();
         const isDone = isTaskCompletedStatus(t.taskStatusName, t.taskStatusId, t.isCompleted);
 
-        if (filter === "completed" || filter.includes("complat") || filter.includes("complet")) return isDone;
-        if (filter === "pending") return !isDone && !isTaskInProgressStatus(t.taskStatusName);
-        if (filter === "in progress" || isTaskInProgressStatus(filter)) return !isDone && isTaskInProgressStatus(t.taskStatusName);
-        return taskStatus === filter || (isDone && (filter.includes("complat") || filter.includes("complet")));
+        let statusMatched = false;
+        if (filter === "completed" || filter.includes("complat") || filter.includes("complet")) {
+          statusMatched = isDone;
+        } else if (filter === "pending") {
+          statusMatched = !isDone && !isTaskInProgressStatus(t.taskStatusName);
+        } else if (filter === "in progress" || isTaskInProgressStatus(filter)) {
+          statusMatched = !isDone && isTaskInProgressStatus(t.taskStatusName);
+        } else {
+          statusMatched =
+            taskStatus === filter ||
+            (isDone && (filter.includes("complat") || filter.includes("complet")));
+        }
+
+        if (!statusMatched) {
+          return false;
+        }
       }
 
       // 4. Director filter
@@ -371,6 +401,29 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
     const timestamp = new Date().toISOString().slice(0, 10);
     exportToExcel(dataToExport, `Task_Assignment_List_${timestamp}`, "Tasks");
   };
+
+  useEffect(() => {
+    onLoadingChange?.(isLoading);
+  }, [isLoading, onLoadingChange]);
+
+  useEffect(() => {
+    if (refreshTrigger > 0) {
+      loadTasks();
+    }
+  }, [refreshTrigger, loadTasks]);
+
+  useEffect(() => {
+    if (addTrigger > 0) {
+      setTaskToEdit(null);
+      setIsAddOpen(true);
+    }
+  }, [addTrigger]);
+
+  useEffect(() => {
+    if (exportTrigger > 0) {
+      handleExportClick();
+    }
+  }, [exportTrigger]);
 
   const columns: TableColumn<TaskItem>[] = [
     { name: "Sr. No.", cell: (_row, index) => (index ?? 0) + 1, width: "60px" },
@@ -549,81 +602,43 @@ export const TasksMaster: React.FC<TasksMasterProps> = ({
 
   return (
     <>
-      {/* Top Header Card matching screenshot with View Switcher */}
-      {!isAddOpen ? (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.04)] p-4 md:p-5 mb-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] flex items-center justify-center shrink-0 shadow-xs">
-                <CheckSquare size={22} />
-              </div>
-              <div>
-                <h2 className="text-xl md:text-2xl font-bold tracking-tight text-[#172B4D]">
-                  Task Assignment
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {/* View Switcher: Overview, All Tasks, Activities */}
-              <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setCurrentView("overview")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "overview"
-                    ? "bg-white text-[#153E63] shadow-sm font-bold"
-                    : "text-slate-600 hover:text-slate-900"
-                    }`}
-                >
-                  Overview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentView("tasks")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "tasks"
-                    ? "bg-white text-[#153E63] shadow-sm font-bold"
-                    : "text-slate-600 hover:text-slate-900"
-                    }`}
-                >
-                  All Tasks
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentView("activities")}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "activities"
-                    ? "bg-white text-[#153E63] shadow-sm font-bold"
-                    : "text-slate-600 hover:text-slate-900"
-                    }`}
-                >
-                  Activities
-                </button>
-              </div>
-
-              {/* Refresh Button */}
-              <button
-                type="button"
-                onClick={loadTasks}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs md:text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
-                title="Refresh tasks"
-              >
-                <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
-              </button>
-
-              {/* Add Task Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setTaskToEdit(null);
-                  setIsAddOpen(true);
-                }}
-                className="rounded-xl bg-[#FF7900] hover:bg-[#e06800] text-white px-4 py-2 text-xs md:text-sm font-semibold shadow-[0_10px_18px_rgba(255,121,0,0.22)] transition cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <span>+ Add Task</span>
-              </button>
-            </div>
+      {/* Compact View Switcher (no duplicate Task Assignment card) */}
+      {!isAddOpen && (
+        <div className="flex items-center justify-end mb-3">
+          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setCurrentView("overview")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "overview"
+                ? "bg-white text-[#153E63] shadow-sm font-bold"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentView("tasks")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "tasks"
+                ? "bg-white text-[#153E63] shadow-sm font-bold"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
+            >
+              All Tasks
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentView("activities")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${currentView === "activities"
+                ? "bg-white text-[#153E63] shadow-sm font-bold"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
+            >
+              Activities
+            </button>
           </div>
         </div>
-      ) : null}
+      )}
 
       {/* INLINE CREATE FORM */}
       {isAddOpen && (

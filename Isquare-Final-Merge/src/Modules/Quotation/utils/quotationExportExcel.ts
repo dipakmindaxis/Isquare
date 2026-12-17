@@ -2,6 +2,9 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import type { Quotation, CompanyProfile, Product } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
+import { getCustomerById } from "../../RSM/Pages/Customer/Services/CustomerService";
+import { getContactsByCompanyId } from "../../RSM/Pages/Master/Contact/Services/ContactService";
+type ContactRecord = Awaited<ReturnType<typeof getContactsByCompanyId>>[number];
 import { calculateItemTotals, hasQuotationDiscount, convertNumberToIndianWords } from "./quotationCalculations";
 import {
   isCustomerFormatQuotation,
@@ -258,20 +261,67 @@ export async function exportQuotationToCustomerExcel(
   // Spacer row 5
   worksheet.getRow(5).height = 6;
 
-  // 4. Customer Information Block
-  const custDetails = customer as CustomerDetails | null | undefined;
+  // 4. Customer Information Block (fetch full customer & contacts if not already populated)
+  let resolvedCustomer: Customer | null | undefined = customer;
+  let resolvedContact: ContactRecord | null = null;
+  const qWithContact = quotation as Quotation & {
+    customerAddress?: string;
+    contactPhone?: string;
+    contactMobile?: string;
+    contactEmail?: string;
+    contactPersonId?: number | null;
+  };
+  const needsCustomerFetch =
+    Boolean(quotation.customerId && quotation.customerId > 0) &&
+    (!resolvedCustomer?.addresses || resolvedCustomer.addresses.length === 0) &&
+    !qWithContact.customerAddress?.trim();
+  const needsContactFetch =
+    Boolean(quotation.customerId && quotation.customerId > 0) &&
+    (!quotation.contactPerson || !qWithContact.contactPhone || !qWithContact.contactEmail);
+
+  if (needsCustomerFetch || needsContactFetch) {
+    const [fetchedCust, fetchedContacts] = await Promise.all([
+      needsCustomerFetch
+        ? getCustomerById(quotation.customerId).catch(() => null)
+        : Promise.resolve(null),
+      needsContactFetch
+        ? getContactsByCompanyId(quotation.customerId).catch(() => [] as ContactRecord[])
+        : Promise.resolve([] as ContactRecord[]),
+    ]);
+    if (fetchedCust) {
+      resolvedCustomer = fetchedCust;
+    }
+    if (Array.isArray(fetchedContacts) && fetchedContacts.length > 0) {
+      const targetId = qWithContact.contactPersonId ? Number(qWithContact.contactPersonId) : 0;
+      const targetName = (quotation.contactPerson || "").trim().toLowerCase();
+      resolvedContact =
+        (targetId > 0
+          ? fetchedContacts.find((c) => Number(c.contactId) === targetId)
+          : undefined) ||
+        (targetName
+          ? fetchedContacts.find(
+              (c) => (c.fullName || "").trim().toLowerCase() === targetName
+            )
+          : undefined) ||
+        fetchedContacts[0] ||
+        null;
+    }
+  }
+
+  const custDetails = resolvedCustomer as CustomerDetails | null | undefined;
   const customerName =
     (quotation as any).companyName ||
     (quotation as any).customerName ||
     custDetails?.companyName ||
     "Customer";
   const customerAddress = (() => {
-    const qAddr = (quotation as Quotation & { customerAddress?: string }).customerAddress;
+    const qAddr = qWithContact.customerAddress;
     if (qAddr && qAddr.trim()) {
       return qAddr.trim().replace(/Mumbai/gi, "Pune");
     }
-    if (customer?.addresses && customer.addresses.length > 0) {
-      const primary = customer.addresses.find((a) => a.isPrimary) || customer.addresses[0];
+    if (resolvedCustomer?.addresses && resolvedCustomer.addresses.length > 0) {
+      const primary =
+        resolvedCustomer.addresses.find((a) => a.isPrimary) || resolvedCustomer.addresses[0];
       const parts = [
         primary.address,
         primary.cityName,
@@ -292,17 +342,21 @@ export async function exportQuotationToCustomerExcel(
     "";
   const contactPerson =
     quotation.contactPerson ||
+    resolvedContact?.fullName ||
     custDetails?.contactPerson ||
     custDetails?.contactPersonName ||
     "";
   const contactPhone =
-    (quotation as any).contactPhone ||
-    (quotation as any).contactMobile ||
+    qWithContact.contactPhone ||
+    qWithContact.contactMobile ||
+    resolvedContact?.mobileNo ||
+    resolvedContact?.phoneNumber ||
     custDetails?.phone ||
     custDetails?.mobile ||
     "";
   const contactEmail =
-    (quotation as any).contactEmail ||
+    qWithContact.contactEmail ||
+    resolvedContact?.emailAddress ||
     custDetails?.email ||
     custDetails?.emailAddress ||
     "";

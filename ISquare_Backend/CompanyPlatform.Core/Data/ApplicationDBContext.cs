@@ -225,6 +225,8 @@ namespace CompanyPlatform.Core.Data
         public DbSet<TaskHistory> TaskHistories { get; set; }
         public DbSet<TaskReminderMapping> TaskReminderMappings { get; set; }
         public DbSet<Product> Products { get; set; }
+        public DbSet<InventoryTransaction> InventoryTransactions { get; set; }
+        public DbSet<InventoryScrap> InventoryScraps { get; set; }
 
         public DbSet<Quotation> Quotations { get; set; }
         public DbSet<QuotationItem> QuotationItems { get; set; }
@@ -709,6 +711,12 @@ namespace CompanyPlatform.Core.Data
                 .HasIndex(q => q.QuotationNumber)
                 .IsUnique()
                 .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<InventoryTransaction>()
+                .HasIndex(t => new { t.ProductId, t.CreatedAt });
+
+            builder.Entity<InventoryScrap>()
+                .HasIndex(s => new { s.ProductId, s.ScrappedAt });
         }
     }
 }

@@ -350,6 +350,80 @@ namespace CompanyPlatform.CRM.Services.Enquiry
            // var actTypes = (await _activityTypeRepository.GetAll()).ToDictionary(a => a.ID);
             var lostReasons = (await _lostReasonRepository.GetAll()).ToDictionary(l => l.LostReasonId);
             var paymentTerms = (await _paymentTermRepository.GetAll()).ToDictionary(p => p.PaymentTermId);
+            var employeesList = (await _employeeRepository.GetAll()).Where(e => !e.IsDeleted).ToList();
+            var empById = employeesList.ToDictionary(e => e.ID);
+            var bdeUsers = (await _bdeUserRepository.GetAll()).Where(b => !b.IsDeleted).ToList();
+            var bdeById = bdeUsers.ToDictionary(b => b.ID);
+
+            static string GetEmpFullName(EmployeeModel emp) =>
+                string.Join(" ", new[] { emp.FirstName, emp.MiddleName, emp.LastName }
+                    .Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
+
+            var knownDirectorIds = new HashSet<int>();
+            foreach (var b in bdeUsers)
+            {
+                if (b.DirectorEmployeeId.HasValue && b.DirectorEmployeeId.Value > 0)
+                    knownDirectorIds.Add(b.DirectorEmployeeId.Value);
+            }
+            foreach (var compItem in companies.Values)
+            {
+                if (compItem.DirectorId.HasValue && compItem.DirectorId.Value > 0)
+                    knownDirectorIds.Add(compItem.DirectorId.Value);
+            }
+            foreach (var emp in employeesList)
+            {
+                var dName = emp.Designation?.DesignationName ?? string.Empty;
+                var lName = emp.Level?.LevelName ?? string.Empty;
+                if (dName.Contains("Director", StringComparison.OrdinalIgnoreCase) ||
+                    lName.Contains("Director", StringComparison.OrdinalIgnoreCase))
+                {
+                    knownDirectorIds.Add(emp.ID);
+                }
+            }
+
+            EmployeeModel? FindEmp(int? id, string? name)
+            {
+                if (id.HasValue && id.Value > 0 && empById.TryGetValue(id.Value, out var byId))
+                    return byId;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    var target = name.Trim();
+                    return employeesList.FirstOrDefault(emp =>
+                        GetEmpFullName(emp).Equals(target, StringComparison.OrdinalIgnoreCase));
+                }
+                return null;
+            }
+
+            EmployeeModel? WalkUpToDirector(int startEmpId)
+            {
+                var visited = new HashSet<int>();
+                int? currentId = startEmpId;
+                EmployeeModel? lastSeen = null;
+
+                for (int depth = 0; depth < 10 && currentId.HasValue && currentId.Value > 0; depth++)
+                {
+                    if (!visited.Add(currentId.Value))
+                        break;
+                    if (!empById.TryGetValue(currentId.Value, out var emp))
+                        break;
+
+                    lastSeen = emp;
+                    var dName = emp.Designation?.DesignationName ?? string.Empty;
+                    var lName = emp.Level?.LevelName ?? string.Empty;
+                    if (knownDirectorIds.Contains(emp.ID) ||
+                        dName.Contains("Director", StringComparison.OrdinalIgnoreCase) ||
+                        lName.Contains("Director", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return emp;
+                    }
+
+                    currentId = emp.ReportingTo;
+                }
+
+                return lastSeen != null && (!lastSeen.ReportingTo.HasValue || lastSeen.ReportingTo.Value <= 0)
+                    ? lastSeen
+                    : null;
+            }
 
             return enquiries.Select(e =>
             {
@@ -368,6 +442,52 @@ namespace CompanyPlatform.CRM.Services.Enquiry
                // actTypes.TryGetValue(e.ActivityTypeId ?? 0, out var act);
                 lostReasons.TryGetValue(e.LostReasonId ?? 0, out var lr);
                 paymentTerms.TryGetValue(e.PaymentTermId ?? 0, out var pt);
+
+                EmployeeModel? resolvedDir = null;
+                EmployeeModel? resolvedExec = null;
+
+                if (e.BDEUserId.HasValue && bdeById.TryGetValue(e.BDEUserId.Value, out var enqBde))
+                {
+                    resolvedExec = FindEmp(null, enqBde.Value);
+                    if (enqBde.DirectorEmployeeId.HasValue && empById.TryGetValue(enqBde.DirectorEmployeeId.Value, out var bDir))
+                        resolvedDir = bDir;
+                }
+                resolvedExec ??= FindEmp(e.BDEUserId, e.BDEUserName);
+
+                var enqMgr = FindEmp(e.SalesManagerId, e.SalesManagerName);
+                if (enqMgr != null)
+                {
+                    resolvedDir = knownDirectorIds.Contains(enqMgr.ID)
+                        ? enqMgr
+                        : WalkUpToDirector(enqMgr.ID) ?? resolvedDir ?? enqMgr;
+                }
+                else if (resolvedDir == null && resolvedExec != null)
+                {
+                    resolvedDir = WalkUpToDirector(resolvedExec.ID);
+                }
+
+                if (resolvedDir == null && comp != null)
+                {
+                    if (comp.BDEUserId.HasValue && bdeById.TryGetValue(comp.BDEUserId.Value, out var compBde))
+                    {
+                        resolvedExec ??= FindEmp(null, compBde.Value);
+                        if (compBde.DirectorEmployeeId.HasValue && empById.TryGetValue(compBde.DirectorEmployeeId.Value, out var cbDir))
+                            resolvedDir = cbDir;
+                    }
+                    resolvedExec ??= FindEmp(comp.BDEUserId, null);
+
+                    var compDir = FindEmp(comp.DirectorId, null) ?? FindEmp(comp.SalesManagerId, null);
+                    if (compDir != null)
+                    {
+                        resolvedDir = knownDirectorIds.Contains(compDir.ID)
+                            ? compDir
+                            : WalkUpToDirector(compDir.ID) ?? resolvedDir ?? compDir;
+                    }
+                    else if (resolvedDir == null && resolvedExec != null)
+                    {
+                        resolvedDir = WalkUpToDirector(resolvedExec.ID);
+                    }
+                }
 
                 return new EnquiryDto
                 {
@@ -416,6 +536,8 @@ namespace CompanyPlatform.CRM.Services.Enquiry
                     EnquiryPriorityName = pri?.EnquiryPriorityName,
                     SalesManagerId = e.SalesManagerId,
                     SalesManagerName = e.SalesManagerName,
+                    DirectorId = resolvedDir?.ID,
+                    DirectorName = resolvedDir != null ? GetEmpFullName(resolvedDir) : null,
                     BDEUserId = e.BDEUserId,
                     BDEUserName = e.BDEUserName,
                     DepartmentId = e.DepartmentId,

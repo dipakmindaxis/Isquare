@@ -12,11 +12,13 @@ import {
   RotateCcw,
   RefreshCw,
   ShoppingCart,
-  ChevronLeft,
-  ChevronRight,
   UploadCloud,
   Download,
   Mail,
+  FileText,
+  Clock,
+  Calendar,
+  CheckCircle2,
 } from "lucide-react";
 import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import { toast } from "sonner";
@@ -103,10 +105,13 @@ export const QuotationList: React.FC = () => {
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
   const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
+  const [quickFilter, setQuickFilter] = useState<
+    "ALL" | "PENDING" | "LAST_3_MONTHS" | "WON_ACCEPTED"
+  >("ALL");
 
   // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState<number>(10);
 
   // Modals state
   const [deleteModalOpen, setDeleteModalOpen] = useState<boolean>(false);
@@ -342,11 +347,20 @@ export const QuotationList: React.FC = () => {
         names.set(clean.toLowerCase(), clean);
       }
     });
+    quotations.forEach((q) => {
+      const emailResp = resolveEmailResponseStatus(q.quotationId).trim();
+      if (
+        (emailResp.toLowerCase() === "accepted" || emailResp.toLowerCase() === "rejected") &&
+        !names.has(emailResp.toLowerCase())
+      ) {
+        names.set(emailResp.toLowerCase(), emailResp);
+      }
+    });
     return [
       { value: "All", label: "All Statuses" },
       ...Array.from(names.values()).map((n) => ({ value: n, label: n })),
     ];
-  }, [quotationStatusMaster]);
+  }, [quotationStatusMaster, quotations, customerResponses]);
 
   const handleResetFilters = () => {
     setSearchText("");
@@ -357,8 +371,56 @@ export const QuotationList: React.FC = () => {
     setSelectedCustomerId("");
     setFromDate("");
     setToDate("");
+    setQuickFilter("ALL");
     setCurrentPage(1);
   };
+
+  const handleQuickFilterSelect = (
+    next: "ALL" | "PENDING" | "LAST_3_MONTHS" | "WON_ACCEPTED"
+  ) => {
+    setQuickFilter((prev) => (prev === next && next !== "ALL" ? "ALL" : next));
+    setCurrentPage(1);
+  };
+
+  const isWonOrAcceptedQuotation = (q: Quotation): boolean => {
+    const st = (q.status || "").trim().toLowerCase();
+    const emailSt = resolveEmailResponseStatus(q.quotationId).trim().toLowerCase();
+    return st === "won" || st === "win" || st === "accepted" || emailSt === "accepted";
+  };
+
+  const isPendingQuotation = (q: Quotation): boolean => {
+    if (isWonOrAcceptedQuotation(q)) return false;
+    const st = (q.status || "").trim().toLowerCase();
+    const emailSt = resolveEmailResponseStatus(q.quotationId).trim().toLowerCase();
+    if (
+      st === "lost" ||
+      st === "rejected" ||
+      st === "expired" ||
+      st === "cancelled" ||
+      emailSt === "rejected"
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  const isLast3MonthsQuotation = (q: Quotation): boolean => {
+    if (!q.quotationDate) return false;
+    const d = new Date(q.quotationDate);
+    if (Number.isNaN(d.getTime())) return false;
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - 3);
+    cutoff.setHours(0, 0, 0, 0);
+    return d >= cutoff;
+  };
+
+  const stats = useMemo(() => {
+    const total = quotations.length;
+    const pending = quotations.filter((q) => isPendingQuotation(q)).length;
+    const last3Months = quotations.filter((q) => isLast3MonthsQuotation(q)).length;
+    const wonAccepted = quotations.filter((q) => isWonOrAcceptedQuotation(q)).length;
+    return { total, pending, last3Months, wonAccepted };
+  }, [quotations, customerResponses]);
 
   // Filtered List
   const filteredQuotations = useMemo(() => {
@@ -383,17 +445,25 @@ export const QuotationList: React.FC = () => {
         dirNameLower.includes(searchLower) ||
         execNameLower.includes(searchLower);
 
-      const filterLower = statusFilter.toLowerCase();
-      const emailRespLower = resolveEmailResponseStatus(q.quotationId).toLowerCase();
+      const effApproval = getEffectiveApprovalStatus(q, approvals);
+      const effApprovalLower = effApproval.trim().toLowerCase();
+      const filterLower = statusFilter.trim().toLowerCase();
+      const qStatusLower = (q.status || "").trim().toLowerCase();
+      const emailRespLower = resolveEmailResponseStatus(q.quotationId).trim().toLowerCase();
+
+      const normalizeApprove = (val: string) =>
+        val === "approve" ? "approved" : val;
+      const normFilter = normalizeApprove(filterLower);
+
       const matchesStatus =
         statusFilter === "All" ||
-        (q.status || "").toLowerCase() === filterLower ||
-        emailRespLower === filterLower;
+        normalizeApprove(qStatusLower) === normFilter ||
+        normalizeApprove(effApprovalLower) === normFilter ||
+        normalizeApprove(emailRespLower) === normFilter;
 
-      const effApproval = getEffectiveApprovalStatus(q, approvals);
       const matchesApproval =
         approvalFilter === "All" ||
-        effApproval.toLowerCase() === approvalFilter.toLowerCase();
+        effApprovalLower === approvalFilter.toLowerCase();
 
       const matchesCustomer =
         !selectedCustomerId || String(q.customerId) === selectedCustomerId;
@@ -436,7 +506,14 @@ export const QuotationList: React.FC = () => {
         }
       }
 
+      const matchesQuickFilter =
+        quickFilter === "ALL" ||
+        (quickFilter === "PENDING" && isPendingQuotation(q)) ||
+        (quickFilter === "LAST_3_MONTHS" && isLast3MonthsQuotation(q)) ||
+        (quickFilter === "WON_ACCEPTED" && isWonOrAcceptedQuotation(q));
+
       return (
+        matchesQuickFilter &&
         matchesSearch &&
         matchesStatus &&
         matchesApproval &&
@@ -450,6 +527,8 @@ export const QuotationList: React.FC = () => {
     quotations,
     customers,
     approvals,
+    customerResponses,
+    quickFilter,
     searchText,
     statusFilter,
     approvalFilter,
@@ -466,11 +545,26 @@ export const QuotationList: React.FC = () => {
   ]);
 
   // Paginated List
-  const totalPages = Math.ceil(filteredQuotations.length / itemsPerPage) || 1;
+  const totalPages = Math.max(1, Math.ceil(filteredQuotations.length / itemsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedQuotations = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
+    const start = (safePage - 1) * itemsPerPage;
     return filteredQuotations.slice(start, start + itemsPerPage);
-  }, [filteredQuotations, currentPage, itemsPerPage]);
+  }, [filteredQuotations, safePage, itemsPerPage]);
+
+  const pageNumbers = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: (number | "...")[] = [1];
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    if (start > 2) pages.push("...");
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < totalPages - 1) pages.push("...");
+    pages.push(totalPages);
+    return pages;
+  }, [safePage, totalPages]);
 
   const handleDeleteConfirm = async () => {
     if (!selectedQuotation) return;
@@ -524,8 +618,7 @@ export const QuotationList: React.FC = () => {
       );
       if (existingOrder) {
         toast.info(
-          `This quotation is already linked to Sales Order ${
-            existingOrder.salesOrderNumber || `#${existingOrder.salesOrderId}`
+          `This quotation is already linked to Sales Order ${existingOrder.salesOrderNumber || `#${existingOrder.salesOrderId}`
           }.`,
         );
         return;
@@ -564,8 +657,7 @@ export const QuotationList: React.FC = () => {
         return;
       }
       toast.success(
-        `Converted to Sales Order ${
-          order.salesOrderNumber || `#${order.salesOrderId}`
+        `Converted to Sales Order ${order.salesOrderNumber || `#${order.salesOrderId}`
         }`,
       );
       fetchData();
@@ -575,9 +667,9 @@ export const QuotationList: React.FC = () => {
       const errorStatus = axios.isAxiosError(err) ? err.response?.status : null;
       toast.error(
         getApiErrorMessage(errorData) ||
-          (errorStatus === 409
-            ? "The quotation conflicts with an existing Sales Order or is not eligible for conversion."
-            : "Failed to convert quotation to sales order."),
+        (errorStatus === 409
+          ? "The quotation conflicts with an existing Sales Order or is not eligible for conversion."
+          : "Failed to convert quotation to sales order."),
       );
     } finally {
       convertingQuotationIds.current.delete(quote.quotationId);
@@ -611,24 +703,8 @@ export const QuotationList: React.FC = () => {
   };
 
   return (
-    <div className="p-4 md:p-6 bg-[#F5F7F5] min-h-full space-y-6">
-      {/* Unified Header Card matching Customer Master */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <FileSpreadsheet className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight">
-                Commercial Quotations
-              </h1>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Listing Header & Actions matching Customer Master */}
+    <div className="p-4 md:p-6 bg-gray-50 min-h-full space-y-6">
+      {/* Listing Header & Actions matching Enquiry Module */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
@@ -671,6 +747,85 @@ export const QuotationList: React.FC = () => {
             <span>Create Quotation</span>
           </Link>
         </div>
+      </div>
+
+      {/* Analytics / Summary Cards (Clickable to Filter, matching Enquiry Module) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => handleQuickFilterSelect("ALL")}
+          className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${quickFilter === "ALL"
+              ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+              : "border-gray-100"
+            }`}
+        >
+          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
+            <FileText size={20} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+              Total Quotations
+            </p>
+            <p className="text-2xl font-bold text-gray-800">{stats.total}</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilterSelect("PENDING")}
+          className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${quickFilter === "PENDING"
+              ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+              : "border-gray-100"
+            }`}
+        >
+          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl shrink-0">
+            <Clock size={20} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+              Pending Quotations
+            </p>
+            <p className="text-2xl font-bold text-amber-600">{stats.pending}</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilterSelect("LAST_3_MONTHS")}
+          className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${quickFilter === "LAST_3_MONTHS"
+              ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+              : "border-gray-100"
+            }`}
+        >
+          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
+            <Calendar size={20} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+              Last 3 Months Quotations
+            </p>
+            <p className="text-2xl font-bold text-indigo-600">{stats.last3Months}</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickFilterSelect("WON_ACCEPTED")}
+          className={`bg-white p-4 rounded-xl border shadow-sm flex items-center gap-3 sm:gap-4 text-left transition cursor-pointer hover:shadow-md ${quickFilter === "WON_ACCEPTED"
+              ? "border-[#FF7900] ring-1 ring-[#FF7900]/30 bg-orange-50/20"
+              : "border-gray-100"
+            }`}
+        >
+          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
+            <CheckCircle2 size={20} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase text-gray-400 tracking-wider truncate">
+              Won / Accepted Quotations
+            </p>
+            <p className="text-2xl font-bold text-emerald-600">{stats.wonAccepted}</p>
+          </div>
+        </button>
       </div>
 
       {/* Filter and Search Bar matching Enquiry Module */}
@@ -737,11 +892,10 @@ export const QuotationList: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsFiltersExpanded((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-sm font-semibold transition cursor-pointer ${
-                isFiltersExpanded || selectedCustomerId || selectedSalesUser || fromDate || toDate
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-sm font-semibold transition cursor-pointer ${isFiltersExpanded || selectedCustomerId || selectedSalesUser || fromDate || toDate
                   ? "border-[#FF7900] bg-orange-50 text-[#FF7900]"
                   : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-              }`}
+                }`}
             >
               <Filter size={14} />
               <span>Filters</span>
@@ -762,15 +916,15 @@ export const QuotationList: React.FC = () => {
               selectedCustomerId ||
               fromDate ||
               toDate) && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <RotateCcw size={12} />
-                Reset
-              </button>
-            )}
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <RotateCcw size={12} />
+                  Reset
+                </button>
+              )}
           </div>
         </div>
 
@@ -1018,25 +1172,75 @@ export const QuotationList: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination Bar */}
-        <div className="p-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between text-xs text-gray-500">
-          <span>
-            Page {currentPage} of {totalPages}
-          </span>
-          <div className="flex items-center gap-1">
+        {/* Pagination Bar (Numbered pages + Rows per page, no arrow-only buttons) */}
+        <div className="p-4 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-600">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-gray-500">Rows per page:</span>
+              <select
+                value={itemsPerPage}
+                onChange={(e) => {
+                  setItemsPerPage(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 outline-none focus:border-[#FF7900] cursor-pointer"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
+            <span className="text-gray-500">
+              Showing{" "}
+              <strong className="text-slate-700">
+                {filteredQuotations.length === 0 ? 0 : (safePage - 1) * itemsPerPage + 1}
+              </strong>
+              {" – "}
+              <strong className="text-slate-700">
+                {Math.min(safePage * itemsPerPage, filteredQuotations.length)}
+              </strong>{" "}
+              of <strong className="text-slate-700">{filteredQuotations.length}</strong> (Page{" "}
+              {safePage} of {totalPages})
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
             <button
+              type="button"
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="p-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 transition cursor-pointer"
+              disabled={safePage === 1}
+              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 font-semibold hover:bg-gray-100 disabled:opacity-40 transition cursor-pointer"
             >
-              <ChevronLeft size={15} />
+              Prev
             </button>
+            {pageNumbers.map((pg, idx) =>
+              pg === "..." ? (
+                <span key={`ellipsis-${idx}`} className="px-1.5 text-gray-400">
+                  ...
+                </span>
+              ) : (
+                <button
+                  key={pg}
+                  type="button"
+                  onClick={() => setCurrentPage(pg)}
+                  className={`min-w-[30px] px-2 py-1.5 rounded-lg border font-semibold transition cursor-pointer ${
+                    pg === safePage
+                      ? "border-[#FF7900] bg-[#FF7900] text-white shadow-2xs"
+                      : "border-gray-200 bg-white text-slate-700 hover:bg-gray-100"
+                  }`}
+                >
+                  {pg}
+                </button>
+              ),
+            )}
             <button
+              type="button"
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 disabled:opacity-40 transition cursor-pointer"
+              disabled={safePage === totalPages}
+              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-slate-700 font-semibold hover:bg-gray-100 disabled:opacity-40 transition cursor-pointer"
             >
-              <ChevronRight size={15} />
+              Next
             </button>
           </div>
         </div>
@@ -1046,9 +1250,8 @@ export const QuotationList: React.FC = () => {
       <ConfirmationModal
         isOpen={deleteModalOpen}
         title="Delete Quotation"
-        message={`Are you sure you want to delete quotation ${
-          selectedQuotation?.quotationNumber || `#${selectedQuotation?.quotationId}`
-        }? This operation is permanent.`}
+        message={`Are you sure you want to delete quotation ${selectedQuotation?.quotationNumber || `#${selectedQuotation?.quotationId}`
+          }? This operation is permanent.`}
         confirmText="Delete"
         cancelText="Cancel"
         confirmButtonVariant="danger"
@@ -1141,11 +1344,11 @@ export const QuotationList: React.FC = () => {
         defaultEmail={
           selectedQuotation
             ? (customers.find(
-                (c) =>
-                  Number(c.customerId || (c as any).companyId) ===
-                  Number(selectedQuotation.customerId)
-              ) as any)?.email || ""
-            : ""
+              (c) =>
+                Number(c.customerId || (c as any).companyId) ===
+                Number(selectedQuotation.customerId)
+            ) as any)?.email || ""
+/*  */ : ""
         }
         customerName={selectedQuotation ? resolveCustomerName(selectedQuotation) : ""}
         onEmailSent={() => {

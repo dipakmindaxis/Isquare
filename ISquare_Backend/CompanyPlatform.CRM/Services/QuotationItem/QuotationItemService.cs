@@ -1,6 +1,10 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using CompanyPlatform.Core.Data;
 using CompanyPlatform.CRM.DTO.Quotation;
 using CompanyPlatform.Core.Repository;
+using CompanyPlatform.CRM.Services.Inventory;
 using QuotationItemModel =
     CompanyPlatform.Core.Models.CRM.QuotationItem;
 
@@ -9,14 +13,47 @@ namespace CompanyPlatform.CRM.Services.Quotation
     public class QuotationItemService : IQuotationItemService
     {
         private readonly IRepositories<QuotationItemModel> _repository;
+        private readonly ApplicationDBContext _context;
+        private readonly IInventoryService _inventoryService;
         private readonly ILogger<QuotationItemService> _logger;
 
         public QuotationItemService(
             IRepositories<QuotationItemModel> repository,
+            ApplicationDBContext context,
+            IInventoryService inventoryService,
             ILogger<QuotationItemService> logger)
         {
             _repository = repository;
+            _context = context;
+            _inventoryService = inventoryService;
             _logger = logger;
+        }
+
+        private static bool IsReleasedStatus(string? status)
+        {
+            var s = (status ?? string.Empty).Trim();
+            return s.Equals("Lost", StringComparison.OrdinalIgnoreCase) ||
+                   s.Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task<int?> ResolveProductIdAsync(int? productId, string? itemCode)
+        {
+            if (productId.HasValue && productId.Value > 0)
+                return productId.Value;
+
+            if (!string.IsNullOrWhiteSpace(itemCode))
+            {
+                var code = itemCode.Trim();
+                var matched = await _context.Products
+                    .AsNoTracking()
+                    .Where(p => !p.IsDeleted && p.IsActive && p.ItemCode == code)
+                    .Select(p => (int?)p.ProductId)
+                    .FirstOrDefaultAsync();
+                if (matched.HasValue && matched.Value > 0)
+                    return matched.Value;
+            }
+
+            return null;
         }
 
         // CALCULATE LINE AMOUNTS
@@ -154,10 +191,16 @@ namespace CompanyPlatform.CRM.Services.Quotation
                     "A main product cannot have a parent quotation item.");
             }
 
+            var quotation = await _context.Quotations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(q => q.QuotationId == dto.QuotationId && !q.IsDeleted);
+
+            int? resolvedProductId = await ResolveProductIdAsync(dto.ProductId, dto.ItemCode);
+
             var item = new QuotationItemModel
             {
                 QuotationId = dto.QuotationId,
-                ProductId = dto.ProductId,
+                ProductId = resolvedProductId ?? dto.ProductId,
                 ParentQuotationItemId = dto.ParentQuotationItemId,
                 IsAccessory = dto.IsAccessory,
                 ItemCode = dto.ItemCode,
@@ -177,7 +220,30 @@ namespace CompanyPlatform.CRM.Services.Quotation
 
             CalculateAmounts(item);
 
-            await _repository.Create(item);
+            int qty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            try
+            {
+                if (resolvedProductId.HasValue && qty > 0 && quotation != null && !IsReleasedStatus(quotation.Status))
+                {
+                    await _inventoryService.ApplyQuotationStockMovementAsync(
+                        resolvedProductId.Value,
+                        -qty,
+                        item.QuotationId,
+                        quotation.QuotationNumber,
+                        "Quotation Stock Out",
+                        $"Stock deducted for Quotation {quotation.QuotationNumber}",
+                        throwIfInsufficient: true);
+                }
+
+                await _repository.Create(item);
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
 
             return MapToDto(item);
         }
@@ -207,23 +273,88 @@ namespace CompanyPlatform.CRM.Services.Quotation
 
             ValidateItem(dto);
 
-            item.ProductId = dto.ProductId;
-            item.ItemCode = dto.ItemCode;
-            item.ItemName = dto.ItemName;
-            item.Brand = dto.Brand;
-            item.Specification = dto.Specification;
-            item.Quantity = dto.Quantity;
-            item.UnitOfMeasurementId = dto.UnitOfMeasurementId;
-            item.Rate = dto.Rate;
-            item.DiscountPercentage = dto.DiscountPercentage;
-            item.GSTRate = dto.GSTRate;
-            item.DisplayOrder = dto.DisplayOrder;
-            item.IsActive = dto.IsActive;
-            item.UpdatedAt = DateTime.UtcNow;
+            var quotation = await _context.Quotations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(q => q.QuotationId == item.QuotationId && !q.IsDeleted);
 
-            CalculateAmounts(item);
+            int? oldProductId = await ResolveProductIdAsync(item.ProductId, item.ItemCode);
+            int oldQty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
+            int? newProductId = await ResolveProductIdAsync(dto.ProductId, dto.ItemCode);
+            int newQty = (int)Math.Round(dto.Quantity, MidpointRounding.AwayFromZero);
 
-            await _repository.Update(item);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            try
+            {
+                if (quotation != null && !IsReleasedStatus(quotation.Status))
+                {
+                    if (oldProductId == newProductId)
+                    {
+                        if (newProductId.HasValue && oldQty != newQty)
+                        {
+                            int delta = oldQty - newQty;
+                            await _inventoryService.ApplyQuotationStockMovementAsync(
+                                newProductId.Value,
+                                delta,
+                                item.QuotationId,
+                                quotation.QuotationNumber,
+                                delta < 0 ? "Quotation Stock Out" : "Quotation Stock In",
+                                delta < 0
+                                    ? $"Quantity increased in Quotation {quotation.QuotationNumber}"
+                                    : $"Quantity reduced in Quotation {quotation.QuotationNumber}",
+                                throwIfInsufficient: delta < 0);
+                        }
+                    }
+                    else
+                    {
+                        if (oldProductId.HasValue && oldQty > 0)
+                        {
+                            await _inventoryService.ApplyQuotationStockMovementAsync(
+                                oldProductId.Value,
+                                oldQty,
+                                item.QuotationId,
+                                quotation.QuotationNumber,
+                                "Quotation Stock In",
+                                $"Product replaced in Quotation {quotation.QuotationNumber}",
+                                throwIfInsufficient: false);
+                        }
+                        if (newProductId.HasValue && newQty > 0)
+                        {
+                            await _inventoryService.ApplyQuotationStockMovementAsync(
+                                newProductId.Value,
+                                -newQty,
+                                item.QuotationId,
+                                quotation.QuotationNumber,
+                                "Quotation Stock Out",
+                                $"Product added in Quotation {quotation.QuotationNumber}",
+                                throwIfInsufficient: true);
+                        }
+                    }
+                }
+
+                item.ProductId = newProductId ?? dto.ProductId;
+                item.ItemCode = dto.ItemCode;
+                item.ItemName = dto.ItemName;
+                item.Brand = dto.Brand;
+                item.Specification = dto.Specification;
+                item.Quantity = dto.Quantity;
+                item.UnitOfMeasurementId = dto.UnitOfMeasurementId;
+                item.Rate = dto.Rate;
+                item.DiscountPercentage = dto.DiscountPercentage;
+                item.GSTRate = dto.GSTRate;
+                item.DisplayOrder = dto.DisplayOrder;
+                item.IsActive = dto.IsActive;
+                item.UpdatedAt = DateTime.UtcNow;
+
+                CalculateAmounts(item);
+
+                await _repository.Update(item);
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
 
             return true;
         }
@@ -253,11 +384,40 @@ namespace CompanyPlatform.CRM.Services.Quotation
                     "the main product.");
             }
 
-            item.IsDeleted = true;
-            item.IsActive = false;
-            item.UpdatedAt = DateTime.UtcNow;
+            int? resolvedProductId = await ResolveProductIdAsync(item.ProductId, item.ItemCode);
+            int qty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
+            var quotation = await _context.Quotations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(q => q.QuotationId == item.QuotationId && !q.IsDeleted);
 
-            await _repository.Update(item);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            try
+            {
+                item.IsDeleted = true;
+                item.IsActive = false;
+                item.UpdatedAt = DateTime.UtcNow;
+
+                await _repository.Update(item);
+
+                if (resolvedProductId.HasValue && qty > 0 && quotation != null && !IsReleasedStatus(quotation.Status))
+                {
+                    await _inventoryService.ApplyQuotationStockMovementAsync(
+                        resolvedProductId.Value,
+                        qty,
+                        item.QuotationId,
+                        quotation.QuotationNumber,
+                        "Quotation Stock In",
+                        $"Item removed from Quotation {quotation.QuotationNumber}",
+                        throwIfInsufficient: false);
+                }
+
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
 
             return true;
         }

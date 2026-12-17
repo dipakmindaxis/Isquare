@@ -131,6 +131,29 @@ export const CreateQuotation: React.FC = () => {
         const qId = parseInt(id, 10);
         await quotationService.update(qId, quotationData);
 
+        // Delete any items/accessories removed during edit (accessories first)
+        if (initialQuotation?.items) {
+          const keptIds = new Set<number>();
+          (quotationData.items || []).forEach((it) => {
+            if (it.quotationItemId && it.quotationItemId > 0) keptIds.add(it.quotationItemId);
+            (it.accessories || []).forEach((acc) => {
+              if (acc.quotationItemId && acc.quotationItemId > 0) keptIds.add(acc.quotationItemId);
+            });
+          });
+          for (const oldItem of initialQuotation.items) {
+            for (const oldAcc of oldItem.accessories || []) {
+              if (oldAcc.quotationItemId > 0 && !keptIds.has(oldAcc.quotationItemId)) {
+                await quotationItemService.delete(oldAcc.quotationItemId);
+              }
+            }
+          }
+          for (const oldItem of initialQuotation.items) {
+            if (oldItem.quotationItemId > 0 && !keptIds.has(oldItem.quotationItemId)) {
+              await quotationItemService.delete(oldItem.quotationItemId);
+            }
+          }
+        }
+
         // Save items
         if (quotationData.items) {
           for (const item of quotationData.items) {
@@ -204,6 +227,7 @@ export const CreateQuotation: React.FC = () => {
           });
         }
 
+        window.dispatchEvent(new Event("isquare_product_updated"));
         toast.success(`Quotation ${quotationData.quotationNumber || `#${qId}`} updated successfully`);
         navigate(`/rsm/quotations/${qId}`);
       } else {
@@ -211,46 +235,51 @@ export const CreateQuotation: React.FC = () => {
         const createdQuote = await quotationService.create(quotationData);
         const newQuotationId = createdQuote.quotationId;
 
-        // Save line items
-        if (quotationData.items) {
-          for (let i = 0; i < quotationData.items.length; i++) {
-            const item = quotationData.items[i];
-            const createdItem = await quotationItemService.create({
-              ...item,
-              quotationId: newQuotationId,
-              isAccessory: false,
-              displayOrder: i + 1,
-            });
+        // Save line items (roll back header if stock/item save fails)
+        try {
+          if (quotationData.items) {
+            for (let i = 0; i < quotationData.items.length; i++) {
+              const item = quotationData.items[i];
+              const createdItem = await quotationItemService.create({
+                ...item,
+                quotationId: newQuotationId,
+                isAccessory: false,
+                displayOrder: i + 1,
+              });
 
-            // Save child accessories
-            if (item.accessories && item.accessories.length > 0) {
-              for (let j = 0; j < item.accessories.length; j++) {
-                const acc = item.accessories[j];
-                await quotationItemService.create({
-                  ...acc,
-                  quotationId: newQuotationId,
-                  parentQuotationItemId: createdItem.quotationItemId,
-                  isAccessory: true,
-                  displayOrder: j + 1,
-                });
+              // Save child accessories
+              if (item.accessories && item.accessories.length > 0) {
+                for (let j = 0; j < item.accessories.length; j++) {
+                  const acc = item.accessories[j];
+                  await quotationItemService.create({
+                    ...acc,
+                    quotationId: newQuotationId,
+                    parentQuotationItemId: createdItem.quotationItemId,
+                    isAccessory: true,
+                    displayOrder: j + 1,
+                  });
+                }
               }
             }
           }
-        }
 
-        // Save any custom charges
-        if (quotationData.charges && quotationData.charges.length > 0) {
-          for (const ch of quotationData.charges) {
-            await quotationChargeService.create({
-              quotationId: newQuotationId,
-              chargeName: ch.chargeName,
-              description: ch.description,
-              chargeType: ch.chargeType,
-              chargeAmount: ch.chargeAmount,
-              taxRate: ch.taxRate,
-              isTaxable: ch.isTaxable,
-            });
+          // Save any custom charges
+          if (quotationData.charges && quotationData.charges.length > 0) {
+            for (const ch of quotationData.charges) {
+              await quotationChargeService.create({
+                quotationId: newQuotationId,
+                chargeName: ch.chargeName,
+                description: ch.description,
+                chargeType: ch.chargeType,
+                chargeAmount: ch.chargeAmount,
+                taxRate: ch.taxRate,
+                isTaxable: ch.isTaxable,
+              });
+            }
           }
+        } catch (itemSaveErr) {
+          await quotationService.delete(newQuotationId).catch(() => undefined);
+          throw itemSaveErr;
         }
 
         // If quotation discount policy is exceeded (>15%), log pending approval request
@@ -313,6 +342,7 @@ export const CreateQuotation: React.FC = () => {
           });
         }
 
+        window.dispatchEvent(new Event("isquare_product_updated"));
         toast.success(`Quotation created successfully! Quotation #${newQuotationId}`);
         navigate(`/rsm/quotations/${newQuotationId}`);
       }

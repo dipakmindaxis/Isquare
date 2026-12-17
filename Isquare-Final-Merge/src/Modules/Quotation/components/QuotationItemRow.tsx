@@ -453,22 +453,6 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
 
   // Handlers for editable fields in Section 2
 
-  const handleStockChange = (rawValue: string) => {
-    if (rawValue.trim() === "") {
-      onUpdate({
-        ...item,
-        stock: null,
-      });
-      return;
-    }
-    const parsed = parseFloat(rawValue);
-    const stockQty = isNaN(parsed) ? null : Math.round(parsed);
-    onUpdate({
-      ...item,
-      stock: stockQty,
-    });
-  };
-
   // Unified calculation and field change handler for product row inputs
   const handleFieldChange = (
     field: "quantity" | "rate" | "discountPercentage" | "gstRate",
@@ -1393,19 +1377,68 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
           )}
         </td>
 
-        {/* 13. Stock */}
-        <td className="p-3 align-top w-20 min-w-[75px] border-r border-gray-100">
+        {/* 13. Stock (Live Read-Only from Product Master + Insufficient Stock Warning) */}
+        <td className="p-3 align-top w-24 min-w-[88px] border-r border-gray-100">
           {isProductSelected ? (
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={item.stock != null ? item.stock : ""}
-              onChange={(e) => handleStockChange(e.target.value)}
-              disabled={disabled}
-              placeholder=""
-              className="w-full text-sm h-9 py-1.5 px-2 text-center bg-white border border-gray-200 rounded-lg font-medium focus:border-[#FF7900] focus:ring-1 focus:ring-[#FF7900]/20 focus:outline-none shadow-2xs no-spin [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
+            (() => {
+              const liveProduct = targetProduct || selectedProduct;
+              const liveStock = getProductStock(liveProduct) ?? item.stock ?? null;
+              const isTracked = liveProduct?.trackStock !== false;
+              const minLimit = liveProduct?.minStock ?? null;
+              const isInsufficient = isTracked && liveStock != null && currentQty > liveStock;
+              const isOut = isTracked && liveStock != null && liveStock <= 0;
+              const isLow =
+                isTracked &&
+                liveStock != null &&
+                !isOut &&
+                minLimit != null &&
+                liveStock <= minLimit;
+
+              if (!isTracked) {
+                return (
+                  <div
+                    className="w-full text-[11px] h-9 px-2 bg-slate-50 border border-slate-200 rounded-lg font-medium text-center text-slate-500 flex items-center justify-center select-none"
+                    title="Stock tracking is disabled for this product"
+                  >
+                    N/A
+                  </div>
+                );
+              }
+
+              return (
+                <div className="flex flex-col items-center gap-1">
+                  <div
+                    className={`w-full text-sm h-9 px-2 rounded-lg font-bold text-center flex items-center justify-center select-none border ${
+                      isInsufficient || isOut
+                        ? "bg-rose-50 border-rose-200 text-rose-700"
+                        : isLow
+                          ? "bg-amber-50 border-amber-200 text-amber-700"
+                          : "bg-emerald-50/70 border-emerald-200 text-emerald-700"
+                    }`}
+                    title={
+                      isInsufficient
+                        ? `Insufficient stock: Available ${liveStock}, Quoted ${currentQty}`
+                        : `Available Stock: ${liveStock ?? "—"}`
+                    }
+                  >
+                    {liveStock != null ? liveStock : "—"}
+                  </div>
+                  {isInsufficient ? (
+                    <span className="text-[10px] font-bold text-rose-600 leading-tight text-center">
+                      Short ({currentQty - (liveStock ?? 0)})
+                    </span>
+                  ) : isOut ? (
+                    <span className="text-[10px] font-semibold text-rose-600 leading-tight text-center">
+                      Out
+                    </span>
+                  ) : isLow ? (
+                    <span className="text-[10px] font-semibold text-amber-600 leading-tight text-center">
+                      Low
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })()
           ) : (
             <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}

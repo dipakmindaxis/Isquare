@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { FaSearch } from "react-icons/fa";
+import { SearchableSelect } from "../../../../../Components/Common/SearchableSelect";
 import type { AuditLogFilterParams } from "../Services/auditLogService";
 
 interface AuditLogFiltersProps {
@@ -17,6 +18,9 @@ interface AuditLogFiltersProps {
   onApplyFilters: (newFilters: Partial<AuditLogFilterParams>) => void;
   onResetFilters: () => void;
   isLoading: boolean;
+  selectedDirector: string;
+  onDirectorChange: (directorKey: string) => void;
+  directorOptions: { key: string; name: string }[];
 }
 
 const COMMON_TABLES = [
@@ -35,6 +39,9 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
   onApplyFilters,
   onResetFilters,
   isLoading,
+  selectedDirector,
+  onDirectorChange,
+  directorOptions,
 }) => {
   // Local state for all filter inputs before user clicks Search or presses Enter
   const [search, setSearch] = useState(filters.search || "");
@@ -151,7 +158,8 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
       (action && action !== "ALL") ||
       userId ||
       recordId ||
-      tableName
+      tableName ||
+      selectedDirector
   );
 
   return (
@@ -160,7 +168,7 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 sm:gap-4">
           {/* Main Search Input */}
-          <div className="relative w-full md:w-96">
+          <div className="relative w-full lg:w-72 shrink-0">
             <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
             <input
               type="text"
@@ -213,6 +221,22 @@ export const AuditLogFilters: React.FC<AuditLogFiltersProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Director Dropdown (matching Quotation & Enquiry modules) */}
+          <div className="w-full lg:w-44 shrink-0">
+            <SearchableSelect
+              value={selectedDirector}
+              onChange={(val) => onDirectorChange(val ? String(val) : "")}
+              options={[
+                { value: "", label: "All Directors" },
+                ...directorOptions.map((d) => ({ value: d.key, label: d.name })),
+              ]}
+              placeholder="All Directors"
+              isClearable={false}
+              minHeight="38px"
+              className="text-sm font-medium text-slate-700"
+            />
           </div>
 
           {/* Action Buttons */}

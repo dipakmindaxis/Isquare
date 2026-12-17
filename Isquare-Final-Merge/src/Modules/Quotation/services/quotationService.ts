@@ -1280,6 +1280,12 @@ export function mapProductFromApi(raw: any): Product {
       ? Math.round(cachedMeta.stock)
       : null;
 
+  const trackStockRaw = raw.trackStock ?? raw.TrackStock;
+  const trackStock = trackStockRaw === undefined || trackStockRaw === null ? true : Boolean(trackStockRaw);
+  const rawMinStock = raw.minStock ?? raw.MinStock;
+  const parsedMinStock = parseSafeNumeric(rawMinStock);
+  const minStock = parsedMinStock != null ? Math.round(parsedMinStock) : null;
+
   return {
     productId,
     itemCode,
@@ -1296,6 +1302,8 @@ export function mapProductFromApi(raw: any): Product {
     profitPercentage,
     profit: profitPercentage,
     stock,
+    trackStock,
+    minStock,
     isActive: Boolean(isActive),
     isDeleted: Boolean(isDeleted),
     productImage: productImage || null,
@@ -1368,6 +1376,11 @@ export const productService = {
       stock:
         payload.stock != null && !isNaN(Number(payload.stock))
           ? Math.round(Number(payload.stock))
+          : null,
+      trackStock: payload.trackStock ?? true,
+      minStock:
+        payload.minStock != null && !isNaN(Number(payload.minStock))
+          ? Math.round(Number(payload.minStock))
           : null,
       isActive: payload.isActive ?? true,
       isDeleted: payload.isDeleted ?? false,
@@ -1464,6 +1477,13 @@ export const productService = {
         payload.stock !== undefined
           ? payload.stock != null && !isNaN(Number(payload.stock))
             ? Math.round(Number(payload.stock))
+            : null
+          : undefined,
+      trackStock: payload.trackStock !== undefined ? payload.trackStock : true,
+      minStock:
+        payload.minStock !== undefined
+          ? payload.minStock != null && !isNaN(Number(payload.minStock))
+            ? Math.round(Number(payload.minStock))
             : null
           : undefined,
       isActive: payload.isActive ?? true,

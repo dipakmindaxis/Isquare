@@ -62,6 +62,8 @@ namespace CompanyPlatform.CRM.DTO.Enquiry
 
         public int? SalesManagerId { get; set; }
         public string? SalesManagerName { get; set; }
+        public int? DirectorId { get; set; }
+        public string? DirectorName { get; set; }
         public int? BDEUserId { get; set; }
         public string? BDEUserName { get; set; }
         public int? DepartmentId { get; set; }
@@ -151,6 +153,8 @@ namespace CompanyPlatform.CRM.DTO.Enquiry
 
         public int? SalesManagerId { get; set; }
         public string? SalesManagerName { get; set; }
+        public int? DirectorId { get; set; }
+        public string? DirectorName { get; set; }
         public int? BDEUserId { get; set; }
         public string? BDEUserName { get; set; }
         public int? DepartmentId { get; set; }

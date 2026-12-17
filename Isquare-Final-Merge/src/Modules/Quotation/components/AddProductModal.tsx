@@ -48,6 +48,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [purchaseRate, setPurchaseRate] = useState<number | string>("");
   const [profitPercentage, setProfitPercentage] = useState<number | string>("");
   const [stock, setStock] = useState<number | string>("");
+  const [minStock, setMinStock] = useState<number | string>("");
+  const [trackStock, setTrackStock] = useState<boolean>(true);
   const modalSpecRef = useRef<HTMLTextAreaElement>(null);
 
   // Image state
@@ -101,6 +103,14 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           ? Number(editingProduct.stock)
           : ""
       );
+      setMinStock(
+        editingProduct.minStock != null && !isNaN(Number(editingProduct.minStock))
+          ? Number(editingProduct.minStock)
+          : ""
+      );
+      setTrackStock(
+        editingProduct.trackStock !== undefined ? Boolean(editingProduct.trackStock) : true
+      );
       const existingImg =
         editingProduct.productImage || editingProduct.productImagePath || editingProduct.imageUrl || "";
       setProductImage(existingImg);
@@ -119,6 +129,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       setPurchaseRate("");
       setProfitPercentage("");
       setStock("");
+      setMinStock("");
+      setTrackStock(true);
       setProductImage("");
       setImagePreview(null);
       setImagePreviewError(false);
@@ -224,6 +236,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         stock:
           stock !== "" && !isNaN(Number(stock))
             ? Math.round(Number(stock))
+            : null,
+        trackStock,
+        minStock:
+          minStock !== "" && !isNaN(Number(minStock))
+            ? Math.round(Number(minStock))
             : null,
         standardRate: Number(standardRate) || 0,
         gstRate: Number(gstRate) || 0,
@@ -622,6 +639,33 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 text-center font-medium transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
               />
             </div>
+          </div>
+
+          {/* Row: Inventory Settings (Min Stock Alert & Track Stock) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Min Stock (Alert Limit)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={minStock}
+                onChange={(e) => setMinStock(e.target.value)}
+                placeholder="e.g. 5"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 text-center font-medium transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              />
+            </div>
+            <label className="inline-flex items-center gap-2.5 rounded-lg border border-gray-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-[#00234a] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={trackStock}
+                onChange={(e) => setTrackStock(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-[#FF7900] accent-[#FF7900]"
+              />
+              <span>Track Inventory Stock</span>
+            </label>
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-gray-100">

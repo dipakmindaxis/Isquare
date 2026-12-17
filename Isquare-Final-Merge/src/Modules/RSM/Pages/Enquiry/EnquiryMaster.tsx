@@ -181,6 +181,9 @@ const EnquiryMaster: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [enquiries, setEnquiries] = useState<EnquiryDto[]>([]);
   const [companyNameMap, setCompanyNameMap] = useState<Record<number, string>>({});
+  const [customerDirectorMap, setCustomerDirectorMap] = useState<
+    Record<number, { directorId?: number; directorName?: string }>
+  >({});
   const [statusOptions, setStatusOptions] = useState<MasterItem[]>([]);
   const [customerOptions, setCustomerOptions] = useState<{ id: number; name: string }[]>([]);
   const [directorOptions, setDirectorOptions] = useState<{ key: string; id?: number; name: string }[]>([]);
@@ -249,8 +252,9 @@ const EnquiryMaster: React.FC = () => {
       const enquiryList = Array.isArray(data) ? data : [];
       setEnquiries(enquiryList);
 
-      // Build Customer / Company Name lookup & dropdown options dynamically
+      // Build Customer / Company Name & Director lookup & dropdown options dynamically
       const map: Record<number, string> = {};
+      const custDirMap: Record<number, { directorId?: number; directorName?: string }> = {};
       const custMap = new Map<number, string>();
       (custList || []).forEach((c: Customer) => {
         const cid = Number(c.customerId || c.companyId || 0);
@@ -259,6 +263,12 @@ const EnquiryMaster: React.FC = () => {
           map[cid] = cName;
           custMap.set(cid, cName);
         }
+        if (cid > 0 && (c.directorId || c.directorName?.trim())) {
+          custDirMap[cid] = {
+            directorId: c.directorId && c.directorId > 0 ? c.directorId : undefined,
+            directorName: c.directorName?.trim() || undefined,
+          };
+        }
       });
       enquiryList.forEach((e) => {
         if (e.customerId > 0 && !custMap.has(e.customerId) && e.customerName?.trim()) {
@@ -266,6 +276,7 @@ const EnquiryMaster: React.FC = () => {
         }
       });
       setCompanyNameMap(map);
+      setCustomerDirectorMap(custDirMap);
       setCustomerOptions(
         Array.from(custMap.entries())
           .map(([id, name]) => ({ id, name }))
@@ -290,15 +301,15 @@ const EnquiryMaster: React.FC = () => {
         Array.from(statusMap.values()).sort((a, b) => a.name.localeCompare(b.name))
       );
 
-      // Build Director & Sales User hierarchy dynamically
+      // Build Director & Sales User hierarchy dynamically (Employee ID is authoritative)
       const dirMap = new Map<string, { key: string; id?: number; name: string }>();
-      const addDirector = (id?: number | null, name?: string | null) => {
+      const addDirector = (id?: number | null, name?: string | null, preferId = false) => {
         const clean = (name || "").trim();
         if (!clean || clean === "-") return;
         const key = clean.toLowerCase();
         if (!dirMap.has(key)) {
           dirMap.set(key, { key, id: id && id > 0 ? id : undefined, name: clean });
-        } else if (id && id > 0 && !dirMap.get(key)!.id) {
+        } else if (id && id > 0 && (preferId || !dirMap.get(key)!.id)) {
           dirMap.get(key)!.id = id;
         }
       };
@@ -313,7 +324,7 @@ const EnquiryMaster: React.FC = () => {
         );
       (employeesRes || []).forEach((emp) => {
         if ((emp.designation || "").toLowerCase().includes("director")) {
-          addDirector(emp.id, emp.fullName);
+          addDirector(emp.id, emp.fullName, true);
         }
       });
       setDirectorOptions(
@@ -524,19 +535,24 @@ const EnquiryMaster: React.FC = () => {
   );
 
   const selectedDirectorObj = useMemo(
-    () => directorOptions.find((d) => d.key === selectedDirector) || null,
+    () =>
+      directorOptions.find((d) =>
+        d.id ? String(d.id) === selectedDirector : d.key === selectedDirector
+      ) || null,
     [directorOptions, selectedDirector]
   );
 
   const filteredSalesUserOptions = useMemo(() => {
     if (!selectedDirector) return salesUserOptions;
     return salesUserOptions.filter((u) => {
-      if (u.directorKey && u.directorKey === selectedDirector) return true;
       if (
         selectedDirectorObj?.id &&
         u.directorId &&
         u.directorId === selectedDirectorObj.id
       ) {
+        return true;
+      }
+      if (selectedDirectorObj?.key && u.directorKey === selectedDirectorObj.key) {
         return true;
       }
       return false;
@@ -574,6 +590,85 @@ const EnquiryMaster: React.FC = () => {
     if (quickFilter === "LAST_3_MONTHS") return { unit: "months" as const, value: 3 };
     return null;
   }, [periodPreset, customMonths, customDays, quickFilter]);
+
+  const resolveEnquiryDirectorInfo = (
+    e: EnquiryDto,
+  ): { id?: number; name: string } => {
+    if (e.directorId && e.directorId > 0) {
+      const dirObj = directorOptions.find((d) => d.id === e.directorId);
+      return {
+        id: e.directorId,
+        name: e.directorName?.trim() || dirObj?.name || "-",
+      };
+    }
+    if (e.directorName && e.directorName.trim() && e.directorName.trim() !== "-") {
+      const dirKey = e.directorName.trim().toLowerCase();
+      const dirObj = directorOptions.find((d) => d.key === dirKey);
+      return {
+        id: dirObj?.id,
+        name: e.directorName.trim(),
+      };
+    }
+
+    const smName = (e.salesManagerName || "").trim();
+    const smValid = Boolean(smName && smName !== "-");
+    const smIsDirector =
+      (smValid &&
+        directorOptions.some((d) => d.key === smName.toLowerCase())) ||
+      Boolean(
+        e.salesManagerId &&
+          directorOptions.some((d) => d.id === e.salesManagerId)
+      );
+    if (smIsDirector) {
+      return {
+        id: e.salesManagerId && e.salesManagerId > 0 ? e.salesManagerId : undefined,
+        name: smValid
+          ? smName
+          : directorOptions.find((d) => d.id === e.salesManagerId)?.name || "-",
+      };
+    }
+
+    const custDir = customerDirectorMap[e.customerId];
+    if (custDir && (custDir.directorName || custDir.directorId)) {
+      const dirObj = directorOptions.find(
+        (d) =>
+          (custDir.directorName &&
+            d.key === custDir.directorName.toLowerCase()) ||
+          (custDir.directorId && d.id === custDir.directorId)
+      );
+      return {
+        id: custDir.directorId ?? dirObj?.id,
+        name: custDir.directorName || dirObj?.name || "-",
+      };
+    }
+
+    const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
+    const suEntry = salesUserOptions.find(
+      (u) => (bdeKey && u.key === bdeKey) || (e.bdeUserId && u.id === e.bdeUserId),
+    );
+    if (suEntry?.directorKey || suEntry?.directorId) {
+      const dirObj = directorOptions.find(
+        (d) =>
+          (suEntry.directorKey && d.key === suEntry.directorKey) ||
+          (suEntry.directorId && d.id === suEntry.directorId)
+      );
+      return {
+        id: suEntry.directorId ?? dirObj?.id,
+        name: dirObj?.name || suEntry.directorKey || "-",
+      };
+    }
+
+    if (smValid) {
+      return {
+        id: e.salesManagerId && e.salesManagerId > 0 ? e.salesManagerId : undefined,
+        name: smName,
+      };
+    }
+    return { name: "-" };
+  };
+
+  const resolveEnquiryDirectorName = (e: EnquiryDto): string =>
+    resolveEnquiryDirectorInfo(e).name;
 
   const filteredEnquiries = useMemo(() => {
     if (dateError) return [];
@@ -640,28 +735,14 @@ const EnquiryMaster: React.FC = () => {
 
       const matchesDirector = (() => {
         if (!selectedDirector) return true;
-        const hasExplicitDirector = Boolean(
-          (e.salesManagerName && e.salesManagerName.trim() && e.salesManagerName.trim() !== "-") ||
-            (e.salesManagerId && e.salesManagerId > 0)
-        );
-        const dirNameMatch =
-          (e.salesManagerName || "").trim().toLowerCase() === selectedDirector;
-        const dirIdMatch =
-          Boolean(selectedDirectorObj?.id) &&
-          e.salesManagerId === selectedDirectorObj?.id;
-        if (hasExplicitDirector) {
-          return dirNameMatch || dirIdMatch;
+        const targetDirId = selectedDirectorObj?.id;
+        const targetDirKey = selectedDirectorObj?.key || selectedDirector.toLowerCase();
+        const dirInfo = resolveEnquiryDirectorInfo(e);
+        if (dirInfo.id && targetDirId) {
+          return dirInfo.id === targetDirId;
         }
-        const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
-        const suEntry = salesUserOptions.find(
-          (u) =>
-            (bdeKey && u.key === bdeKey) ||
-            (e.bdeUserId && u.id === e.bdeUserId)
-        );
-        if (suEntry) {
-          if (suEntry.directorKey === selectedDirector) return true;
-          if (selectedDirectorObj?.id && suEntry.directorId === selectedDirectorObj.id)
-            return true;
+        if (dirInfo.name && dirInfo.name !== "-") {
+          return dirInfo.name.trim().toLowerCase() === targetDirKey;
         }
         return false;
       })();
@@ -698,6 +779,8 @@ const EnquiryMaster: React.FC = () => {
     selectedCustomerId,
     selectedDirector,
     selectedDirectorObj,
+    directorOptions,
+    customerDirectorMap,
     salesUserOptions,
     selectedSalesUser,
   ]);
@@ -732,21 +815,6 @@ const EnquiryMaster: React.FC = () => {
       setIsDeleteModalOpen(false);
       setEnquiryToDelete(null);
     }
-  };
-
-  const resolveEnquiryDirectorName = (e: EnquiryDto): string => {
-    if (e.salesManagerName && e.salesManagerName.trim()) {
-      return e.salesManagerName.trim();
-    }
-    const bdeKey = (e.bdeUserName || "").trim().toLowerCase();
-    const suEntry = salesUserOptions.find(
-      (u) => (bdeKey && u.key === bdeKey) || (e.bdeUserId && u.id === e.bdeUserId),
-    );
-    if (suEntry?.directorKey) {
-      const dirObj = directorOptions.find((d) => d.key === suEntry.directorKey);
-      return dirObj?.name || suEntry.directorKey;
-    }
-    return "-";
   };
 
   const handleExportClick = () => {
@@ -1088,19 +1156,21 @@ const EnquiryMaster: React.FC = () => {
                         const newDir = selected ? String(selected) : "";
                         setSelectedDirector(newDir);
                         if (newDir && selectedSalesUser) {
-                          const dirObj = directorOptions.find((d) => d.key === newDir);
+                          const dirObj = directorOptions.find((d) =>
+                            d.id ? String(d.id) === newDir : d.key === newDir
+                          );
                           const suStillValid = salesUserOptions.some(
                             (u) =>
                               u.key === selectedSalesUser &&
-                              (u.directorKey === newDir ||
-                                (dirObj?.id && u.directorId === dirObj.id))
+                              ((dirObj?.id && u.directorId === dirObj.id) ||
+                                (dirObj?.key && u.directorKey === dirObj.key))
                           );
                           if (!suStillValid) setSelectedSalesUser("");
                         }
                         setResetPaginationToggle((p) => !p);
                       }}
                       options={directorOptions.map((d) => ({
-                        value: d.key,
+                        value: d.id ? String(d.id) : d.key,
                         label: d.name,
                       }))}
                       placeholder="All Directors"

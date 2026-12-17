@@ -25,6 +25,12 @@ import HolidayMaster from "./Modules/HRMS/Pages/Masters/Holiday/HolidayMaster";
 import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/SalarySettingMaster";
 import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
+import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
+import OnboardingPage from "./Modules/HRMS/Pages/Onboarding/OnboardingPage";
+import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
+import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
+import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
+import CompanyProfilePage from "./Modules/HRMS/Pages/CompanyProfile/CompanyProfilePage";
 import PaymentTerm from "./Modules/RSM/Pages/Master/PaymentTerm/PaymentTerm";
 import CustomerClassificationMaster from "./Modules/RSM/Pages/Master/CustomerClassification/CustomerClassificationMaster";
 import RoleMaster from "./Modules/RSM/Pages/Master/Role/RoleMaster";
@@ -263,6 +269,38 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: "leave-requests",
+        element: <LeaveRequestPage />,
+      },
+      {
+        path: "onboarding",
+        element: <OnboardingPage />,
+      },
+      {
+        path: "calendar",
+        element: <CalendarPage />,
+      },
+      {
+        path: "company-profile",
+        element: <CompanyProfilePage />,
+      },
+      {
+        path: "employee-assets/active",
+        element: (
+          <PermissionProtectedRoute formName="EmployeeAsset">
+            <ActiveAllocationPage />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
+        path: "employee-assets/history",
+        element: (
+          <PermissionProtectedRoute formName="EmployeeAsset">
+            <AllocationHistoryPage />
+          </PermissionProtectedRoute>
+        ),
+      },
+      {
         path: "masters/access-control",
         element: <AccessControlManagement />,
       },
@@ -314,6 +352,10 @@ const router = createBrowserRouter([
       {
         path: "customers",
         element: <CustomerMaster />,
+      },
+      {
+        path: "company-profile",
+        element: <CompanyProfilePage />,
       },
       {
         path: "customer",
