@@ -94,37 +94,40 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     a.FinancialYear == financialYear &&
                     !a.IsDeleted);
 
-            if (allocation != null)
+            if (allocation == null)
             {
-                var (yearStart, yearEnd) =
-                    GetFinancialYearRange(financialYear);
+                return (false,
+                    $"No leave allocation found for {leaveType.LeaveTypeName} in financial year {financialYear}-{financialYear + 1}. Please contact HR.");
+            }
 
-                var pendingDays = await _context.Tbl_LeaveRequests
-                    .Where(r =>
-                        r.EmployeeID == employeeId &&
-                        r.LeaveTypeID == dto.LeaveTypeID &&
-                        !r.IsDeleted &&
-                        r.Status == "Pending" &&
-                        r.FromDate >= yearStart &&
-                        r.FromDate < yearEnd)
-                    .SumAsync(r => (decimal?)r.Days) ?? 0m;
+            var (yearStart, yearEnd) =
+                GetFinancialYearRange(financialYear);
 
-                decimal availableDays =
-                    allocation.AllocatedDays -
-                    allocation.AvailedDays -
-                    pendingDays;
+            var pendingDays = await _context.Tbl_LeaveRequests
+                .Where(r =>
+                    r.EmployeeID == employeeId &&
+                    r.LeaveTypeID == dto.LeaveTypeID &&
+                    !r.IsDeleted &&
+                    r.Status == "Pending" &&
+                    r.FromDate >= yearStart &&
+                    r.FromDate < yearEnd)
+                .SumAsync(r => (decimal?)r.Days) ?? 0m;
 
-                if (availableDays <= 0)
-                {
-                    return (false,
-                        $"No leave balance available for {leaveType.LeaveTypeName}.");
-                }
+            decimal availableDays =
+                allocation.AllocatedDays -
+                allocation.AvailedDays -
+                pendingDays;
 
-                if (days > availableDays)
-                {
-                    return (false,
-                        $"Insufficient leave balance. Required: {days} day(s), Available: {availableDays} day(s).");
-                }
+            if (availableDays <= 0)
+            {
+                return (false,
+                    $"No leave balance available for {leaveType.LeaveTypeName}.");
+            }
+
+            if (days > availableDays)
+            {
+                return (false,
+                    $"Insufficient leave balance. Required: {days} day(s), Available: {availableDays} day(s).");
             }
 
             var request = new LeaveRequest
@@ -344,15 +347,14 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     a.FinancialYear == financialYear &&
                     !a.IsDeleted);
 
-            if (allocation != null)
+            if (allocation == null ||
+                allocation.AvailedDays + request.Days >
+                allocation.AllocatedDays)
             {
-                if (allocation.AvailedDays + request.Days > allocation.AllocatedDays)
-                {
-                    return false;
-                }
-
-                allocation.AvailedDays += request.Days;
+                return false;
             }
+
+            allocation.AvailedDays += request.Days;
 
             request.Status = "Approved";
             request.ApprovedBy = managerId;
@@ -460,15 +462,14 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     a.FinancialYear == financialYear &&
                     !a.IsDeleted);
 
-            if (allocation != null)
+            if (allocation == null ||
+                allocation.AvailedDays + request.Days >
+                allocation.AllocatedDays)
             {
-                if (allocation.AvailedDays + request.Days > allocation.AllocatedDays)
-                {
-                    return false;
-                }
-
-                allocation.AvailedDays += request.Days;
+                return false;
             }
+
+            allocation.AvailedDays += request.Days;
 
             request.Status = "Approved";
             request.ApprovedBy = approverId;

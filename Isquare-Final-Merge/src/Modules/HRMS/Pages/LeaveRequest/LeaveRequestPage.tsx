@@ -14,8 +14,12 @@ import { toast } from "sonner";
 import {
   getMyLeaveRequests,
   getMyLeaveBalances,
+  getTeamPendingLeaveRequests,
+  getTeamLeaveHistory,
   getAllPendingLeaveRequests,
   getAllLeaveHistory,
+  approveTeamLeave,
+  rejectTeamLeave,
   adminApproveLeave,
   adminRejectLeave,
   type LeaveRequestItem,
@@ -34,11 +38,17 @@ import ConfirmationModal from "../../../../Components/Common/ConfirmationModal";
 import { actionButtonStyles } from "../../../../Components/Common/buttonStyles";
 import { useAuth } from "../../../../hooks/useAuth";
 
-type LeaveViewTab = "my" | "admin-pending" | "admin-history" | "admin-all";
+type LeaveViewTab =
+  | "my"
+  | "team-pending"
+  | "team-history"
+  | "admin-pending"
+  | "admin-history";
 
 interface PendingActionState {
   item: LeaveRequestItem;
   action: "approve" | "reject";
+  isAdminAction: boolean;
 }
 
 const getStatusBadgeClasses = (status: string): string => {
@@ -63,9 +73,7 @@ const LeaveRequestPage: React.FC = () => {
     roleNorm === "hr" ||
     roleNorm.includes("human resource");
 
-  const [activeTab, setActiveTab] = useState<LeaveViewTab>(() =>
-    isAdminOrHr ? "admin-pending" : "my",
-  );
+  const [activeTab, setActiveTab] = useState<LeaveViewTab>("my");
   const [items, setItems] = useState<LeaveRequestItem[]>([]);
   const [balances, setBalances] = useState<LeaveBalanceItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeSelectItem[]>([]);
@@ -107,31 +115,14 @@ const LeaveRequestPage: React.FC = () => {
       let data: LeaveRequestItem[] = [];
       if (activeTab === "my") {
         data = await getMyLeaveRequests();
+      } else if (activeTab === "team-pending") {
+        data = await getTeamPendingLeaveRequests();
+      } else if (activeTab === "team-history") {
+        data = await getTeamLeaveHistory();
       } else if (activeTab === "admin-pending") {
-        data = isAdminOrHr ? await getAllPendingLeaveRequests() : [];
-      } else if (activeTab === "admin-all") {
-        if (isAdminOrHr) {
-          const [pendingRows, historyRows] = await Promise.all([
-            getAllPendingLeaveRequests(),
-            getAllLeaveHistory(),
-          ]);
-          const byId = new Map<number, LeaveRequestItem>();
-          for (const row of [...pendingRows, ...historyRows]) {
-            byId.set(row.id, row);
-          }
-          data = Array.from(byId.values()).sort((a, b) =>
-            (b.appliedDate || "").localeCompare(a.appliedDate || ""),
-          );
-        }
+        data = await getAllPendingLeaveRequests();
       } else if (activeTab === "admin-history") {
-        if (isAdminOrHr) {
-          data = await getAllLeaveHistory();
-        } else {
-          const myAll = await getMyLeaveRequests();
-          data = myAll.filter(
-            (r) => (r.status || "").trim().toLowerCase() !== "pending",
-          );
-        }
+        data = await getAllLeaveHistory();
       }
       setItems(data);
     } catch (err) {
@@ -143,7 +134,7 @@ const LeaveRequestPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [activeTab, isAdminOrHr]);
+  }, [activeTab]);
 
   useEffect(() => {
     fetchDropdownsAndBalances();
@@ -158,13 +149,13 @@ const LeaveRequestPage: React.FC = () => {
     return items.filter((item) => {
       const matchSearch =
         !q ||
-        (item.employeeName || "").toLowerCase().includes(q) ||
-        (item.leaveTypeName || "").toLowerCase().includes(q) ||
-        (item.reason || "").toLowerCase().includes(q) ||
-        (item.status || "").toLowerCase().includes(q);
+        item.employeeName.toLowerCase().includes(q) ||
+        item.leaveTypeName.toLowerCase().includes(q) ||
+        item.reason.toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q);
       const matchStatus =
         statusFilter === "All" ||
-        (item.status || "").trim().toLowerCase() === statusFilter.toLowerCase();
+        item.status.trim().toLowerCase() === statusFilter.toLowerCase();
       return matchSearch && matchStatus;
     });
   }, [items, searchQuery, statusFilter]);
@@ -181,12 +172,16 @@ const LeaveRequestPage: React.FC = () => {
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
-    const { item, action } = pendingAction;
+    const { item, action, isAdminAction } = pendingAction;
     try {
       const res =
         action === "approve"
-          ? await adminApproveLeave(item.id)
-          : await adminRejectLeave(item.id);
+          ? isAdminAction
+            ? await adminApproveLeave(item.id)
+            : await approveTeamLeave(item.id)
+          : isAdminAction
+            ? await adminRejectLeave(item.id)
+            : await rejectTeamLeave(item.id);
       toast.success(
         res.message ||
           `Leave request ${action === "approve" ? "approved" : "rejected"} successfully.`,
@@ -203,47 +198,20 @@ const LeaveRequestPage: React.FC = () => {
     }
   };
 
-  const historySummary = useMemo(() => {
-    let approvedCount = 0;
-    let approvedDays = 0;
-    let rejectedCount = 0;
-    let rejectedDays = 0;
-    for (const item of items) {
-      const st = (item.status || "").trim().toLowerCase();
-      const d = Number(item.days) || 0;
-      if (st === "approved") {
-        approvedCount += 1;
-        approvedDays += d;
-      } else if (st === "rejected" || st === "cancelled") {
-        rejectedCount += 1;
-        rejectedDays += d;
-      }
-    }
-    return {
-      total: items.length,
-      totalDays: approvedDays + rejectedDays,
-      approvedCount,
-      approvedDays,
-      rejectedCount,
-      rejectedDays,
-    };
-  }, [items]);
-
   const canReviewCurrentTab =
-    isAdminOrHr &&
-    (activeTab === "admin-pending" || activeTab === "admin-all");
+    activeTab === "team-pending" || activeTab === "admin-pending";
 
-  const tabs: { id: LeaveViewTab; label: string }[] = isAdminOrHr
-    ? [
-        { id: "my", label: "My Requests" },
-        { id: "admin-pending", label: "All Team Pending" },
-        { id: "admin-history", label: "All Team History" },
-        { id: "admin-all", label: "All Team" },
-      ]
-    : [
-        { id: "my", label: "My Requests" },
-        { id: "admin-history", label: "All History" },
-      ];
+  const tabs: { id: LeaveViewTab; label: string }[] = [
+    { id: "my", label: "My Requests" },
+    { id: "team-pending", label: "Team Pending" },
+    { id: "team-history", label: "Team History" },
+    ...(isAdminOrHr
+      ? [
+          { id: "admin-pending" as const, label: "All Pending (HR)" },
+          { id: "admin-history" as const, label: "All History (HR)" },
+        ]
+      : []),
+  ];
 
   return (
     <div className="min-h-screen bg-[#f8f9fa] p-6">
@@ -295,10 +263,7 @@ const LeaveRequestPage: React.FC = () => {
             <button
               key={t.id}
               type="button"
-              onClick={() => {
-                setActiveTab(t.id);
-                setStatusFilter("All");
-              }}
+              onClick={() => setActiveTab(t.id)}
               className={`border-b-2 px-4 py-2.5 text-sm font-medium transition cursor-pointer ${
                 activeTab === t.id
                   ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50"
@@ -311,76 +276,6 @@ const LeaveRequestPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          {activeTab === "admin-history" && (
-            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <button
-                type="button"
-                onClick={() => setStatusFilter("All")}
-                className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                  statusFilter === "All"
-                    ? "border-[#FF7900] bg-orange-50/40"
-                    : "border-slate-200 bg-slate-50/50 hover:bg-slate-50"
-                }`}
-              >
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Total History
-                </span>
-                <div className="mt-0.5 flex items-baseline gap-2">
-                  <span className="text-xl font-bold text-[#153E63]">
-                    {historySummary.total}
-                  </span>
-                  <span className="text-xs font-medium text-slate-500">
-                    ({historySummary.totalDays} days)
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStatusFilter("Approved")}
-                className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                  statusFilter === "Approved"
-                    ? "border-emerald-500 bg-emerald-50/50"
-                    : "border-slate-200 bg-slate-50/50 hover:bg-slate-50"
-                }`}
-              >
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Approved Leaves
-                </span>
-                <div className="mt-0.5 flex items-baseline gap-2">
-                  <span className="text-xl font-bold text-emerald-600">
-                    {historySummary.approvedCount}
-                  </span>
-                  <span className="text-xs font-medium text-emerald-700/80">
-                    ({historySummary.approvedDays} days)
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStatusFilter("Rejected")}
-                className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                  statusFilter === "Rejected"
-                    ? "border-rose-500 bg-rose-50/50"
-                    : "border-slate-200 bg-slate-50/50 hover:bg-slate-50"
-                }`}
-              >
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Rejected Leaves
-                </span>
-                <div className="mt-0.5 flex items-baseline gap-2">
-                  <span className="text-xl font-bold text-rose-600">
-                    {historySummary.rejectedCount}
-                  </span>
-                  <span className="text-xs font-medium text-rose-700/80">
-                    ({historySummary.rejectedDays} days)
-                  </span>
-                </div>
-              </button>
-            </div>
-          )}
-
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative w-full sm:max-w-xs">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -537,6 +432,7 @@ const LeaveRequestPage: React.FC = () => {
                                     setPendingAction({
                                       item,
                                       action: "approve",
+                                      isAdminAction: activeTab === "admin-pending",
                                     })
                                   }
                                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-600 hover:text-white cursor-pointer"
@@ -550,6 +446,7 @@ const LeaveRequestPage: React.FC = () => {
                                     setPendingAction({
                                       item,
                                       action: "reject",
+                                      isAdminAction: activeTab === "admin-pending",
                                     })
                                   }
                                   className={`${actionButtonStyles.base} ${actionButtonStyles.delete}`}
@@ -610,24 +507,9 @@ const LeaveRequestPage: React.FC = () => {
         leaveTypes={leaveTypes}
         balances={balances}
         onClose={() => setModalOpen(false)}
-        onSuccess={(appliedEmployeeId) => {
+        onSuccess={() => {
           setModalOpen(false);
-          setStatusFilter("All");
-          if (
-            isAdminOrHr &&
-            appliedEmployeeId &&
-            appliedEmployeeId !== currentEmployeeId
-          ) {
-            if (activeTab === "admin-pending") {
-              fetchLeaveRequests();
-            } else {
-              setActiveTab("admin-pending");
-            }
-          } else if (activeTab === "my" || activeTab === "admin-pending") {
-            fetchLeaveRequests();
-          } else {
-            setActiveTab("my");
-          }
+          fetchLeaveRequests();
           fetchDropdownsAndBalances();
         }}
       />

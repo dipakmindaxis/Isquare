@@ -47,9 +47,8 @@ namespace CompanyPlatform.CRM.Controllers
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(name))
-                name = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.Email);
-            return (userId, string.IsNullOrWhiteSpace(name) ? null : name.Trim());
+            name ??= User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.Email);
+            return (userId, name);
         }
 
         [HttpGet("summary")]

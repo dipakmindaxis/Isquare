@@ -64,12 +64,6 @@ namespace CompanyPlatform.CRM.Services.Product
             _logger.LogInformation("Fetching active products.");
 
             var products = await _repository.GetAll();
-            var uomMap = _context != null
-                ? await _context.UnitOfMeasures
-                    .AsNoTracking()
-                    .Where(u => !u.UnitOfMeasureIsDeleted)
-                    .ToDictionaryAsync(u => u.UnitOfMeasureId, u => u.UnitOfMeasureName)
-                : new Dictionary<int, string>();
 
             return products
                 .Where(x => !x.IsDeleted)
@@ -81,9 +75,6 @@ namespace CompanyPlatform.CRM.Services.Product
                     Brand = x.Brand,
                     Specification = x.Specification,
                     UnitOfMeasurementId = x.UnitOfMeasurementId,
-                    UnitName = x.UnitOfMeasurementId.HasValue && uomMap.TryGetValue(x.UnitOfMeasurementId.Value, out var unitName)
-                        ? unitName
-                        : null,
                     StandardRate = x.StandardRate,
                     GSTRate = x.GSTRate,
                     HsnCode = x.HsnCode,
@@ -110,16 +101,6 @@ namespace CompanyPlatform.CRM.Services.Product
             if (product == null || product.IsDeleted)
                 return null;
 
-            string? unitName = null;
-            if (_context != null && product.UnitOfMeasurementId.HasValue)
-            {
-                unitName = await _context.UnitOfMeasures
-                    .AsNoTracking()
-                    .Where(u => u.UnitOfMeasureId == product.UnitOfMeasurementId.Value && !u.UnitOfMeasureIsDeleted)
-                    .Select(u => u.UnitOfMeasureName)
-                    .FirstOrDefaultAsync();
-            }
-
             return new ProductDto
             {
                 ProductId = product.ProductId,
@@ -128,7 +109,6 @@ namespace CompanyPlatform.CRM.Services.Product
                 Brand = product.Brand,
                 Specification = product.Specification,
                 UnitOfMeasurementId = product.UnitOfMeasurementId,
-                UnitName = unitName,
                 StandardRate = product.StandardRate,
                 GSTRate = product.GSTRate,
                 HsnCode = product.HsnCode,
@@ -192,14 +172,6 @@ namespace CompanyPlatform.CRM.Services.Product
 
             dto.ProductId = product.ProductId;
             dto.ItemCode = product.ItemCode;
-            if (_context != null && product.UnitOfMeasurementId.HasValue)
-            {
-                dto.UnitName = await _context.UnitOfMeasures
-                    .AsNoTracking()
-                    .Where(u => u.UnitOfMeasureId == product.UnitOfMeasurementId.Value && !u.UnitOfMeasureIsDeleted)
-                    .Select(u => u.UnitOfMeasureName)
-                    .FirstOrDefaultAsync() ?? dto.UnitName;
-            }
             dto.HsnCode = product.HsnCode;
             dto.PurchaseRate = product.PurchaseRate;
             dto.ProfitPercentage = product.ProfitPercentage;
@@ -367,12 +339,9 @@ namespace CompanyPlatform.CRM.Services.Product
                     safeFileName = safeFileName.Replace(c, '_');
                 }
 
-                if (normalizedFullName.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase) ||
-                    safeFileName.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase) ||
-                    safeFileName.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase))
-                {
+                var ext = Path.GetExtension(safeFileName).ToLowerInvariant();
+                if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp")
                     continue;
-                }
 
                 // Check for duplicate/ambiguous filenames inside ZIP across subfolders
                 if (extractedMap.ContainsKey(safeFileName))

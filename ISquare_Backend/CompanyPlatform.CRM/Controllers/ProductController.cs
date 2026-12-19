@@ -148,8 +148,10 @@ namespace CompanyPlatform.CRM.Controllers
             if (file == null || file.Length == 0)
                 return BadRequest(new { Message = "Please select a valid image file." });
 
-            var rawExt = Path.GetExtension(file.FileName)?.ToLowerInvariant() ?? string.Empty;
-            var ext = string.IsNullOrWhiteSpace(rawExt) ? ".png" : rawExt;
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp" };
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!allowedExtensions.Contains(ext))
+                return BadRequest(new { Message = "Only JPG, JPEG, PNG, and WEBP images are allowed." });
 
             if (file.Length > 5 * 1024 * 1024)
                 return BadRequest(new { Message = "Image file size must be less than 5MB." });
