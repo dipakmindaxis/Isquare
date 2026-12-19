@@ -38,7 +38,11 @@ type StockStatusFilter =
 
 const formatDateTime = (iso: string): string => {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const normalized =
+    iso.includes("T") && !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso)
+      ? `${iso}Z`
+      : iso;
+  const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString("en-IN", {
     day: "2-digit",
@@ -182,10 +186,10 @@ export const InventoryMaster: React.FC = () => {
         statusFilter === "All" || item.stockStatus === statusFilter;
       const matchSearch =
         !q ||
-        item.itemCode.toLowerCase().includes(q) ||
-        item.productName.toLowerCase().includes(q) ||
+        (item.itemCode || "").toLowerCase().includes(q) ||
+        (item.productName || "").toLowerCase().includes(q) ||
         (item.brand || "").toLowerCase().includes(q) ||
-        item.stockStatus.toLowerCase().includes(q);
+        (item.stockStatus || "").toLowerCase().includes(q);
       return matchStatus && matchSearch;
     });
   }, [summaryItems, statusFilter, searchQuery]);
@@ -195,9 +199,9 @@ export const InventoryMaster: React.FC = () => {
     return transactions.filter(
       (t) =>
         !q ||
-        t.itemCode.toLowerCase().includes(q) ||
-        t.productName.toLowerCase().includes(q) ||
-        t.transactionType.toLowerCase().includes(q) ||
+        (t.itemCode || "").toLowerCase().includes(q) ||
+        (t.productName || "").toLowerCase().includes(q) ||
+        (t.transactionType || "").toLowerCase().includes(q) ||
         (t.referenceNo || "").toLowerCase().includes(q) ||
         (t.remarks || "").toLowerCase().includes(q) ||
         (t.createdByName || "system").toLowerCase().includes(q),
@@ -209,9 +213,9 @@ export const InventoryMaster: React.FC = () => {
     return scrapHistory.filter(
       (s) =>
         !q ||
-        s.itemCode.toLowerCase().includes(q) ||
-        s.productName.toLowerCase().includes(q) ||
-        s.reason.toLowerCase().includes(q) ||
+        (s.itemCode || "").toLowerCase().includes(q) ||
+        (s.productName || "").toLowerCase().includes(q) ||
+        (s.reason || "").toLowerCase().includes(q) ||
         (s.scrappedByName || "system").toLowerCase().includes(q),
     );
   }, [scrapHistory, searchQuery]);

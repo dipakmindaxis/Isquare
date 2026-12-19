@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { X, Upload, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   productService,
+  masterDataService,
   getApiErrorMessage,
   resolveImageUrl,
   saveProductImageCache,
@@ -14,9 +15,17 @@ import {
 } from "../services/quotationService";
 import type { Product } from "../models/quotationModels";
 import { STANDARD_UOMS } from "../utils/quotationCalculations";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "../../../Components/Common/SearchableSelect";
 
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
-const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+interface UomOption {
+  id: number;
+  name: string;
+  code?: string;
+}
+
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 
 export interface AddProductModalProps {
@@ -44,6 +53,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [standardRate, setStandardRate] = useState<number>(0);
   const [gstRate, setGstRate] = useState<number>(18);
   const [defaultUom, setDefaultUom] = useState<string>("Nos");
+  const [selectedUomId, setSelectedUomId] = useState<number | null>(null);
+  const [availableUoms, setAvailableUoms] = useState<UomOption[]>([]);
+  const [isLoadingUoms, setIsLoadingUoms] = useState<boolean>(false);
   const [hsnCode, setHsnCode] = useState<string>("");
   const [purchaseRate, setPurchaseRate] = useState<number | string>("");
   const [profitPercentage, setProfitPercentage] = useState<number | string>("");
@@ -58,6 +70,33 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imagePreviewError, setImagePreviewError] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Fetch active UOMs dynamically from Unit of Measure (UOM) Master
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setIsLoadingUoms(true);
+    masterDataService
+      .getUnitOfMeasures()
+      .then((uoms) => {
+        if (cancelled) return;
+        setAvailableUoms(uoms && uoms.length > 0 ? uoms : STANDARD_UOMS);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAvailableUoms(STANDARD_UOMS);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingUoms(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   // Initialize form state when opened or when editingProduct changes
   useEffect(() => {
@@ -80,11 +119,12 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       );
       const existingUom =
         editingProduct.unitName ||
-        (editingProduct as any).uom ||
+        editingProduct.uom ||
         getProductUom(editingProduct.productId, editingProduct) ||
         STANDARD_UOMS.find((u) => u.id === editingProduct.unitOfMeasurementId)?.name ||
         "Nos";
       setDefaultUom(existingUom);
+      setSelectedUomId(editingProduct.unitOfMeasurementId ?? null);
       setHsnCode(editingProduct.hsnCode || "");
       setPurchaseRate(
         editingProduct.purchaseRate != null && !isNaN(Number(editingProduct.purchaseRate))
@@ -125,6 +165,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       setStandardRate(25000);
       setGstRate(18);
       setDefaultUom("Nos");
+      setSelectedUomId(null);
       setHsnCode("");
       setPurchaseRate("");
       setProfitPercentage("");
@@ -141,20 +182,86 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     }
   }, [isOpen, editingProduct, existingProductsCount]);
 
+  // Synchronize default UOM and ID once UOM Master list finishes loading
+  useEffect(() => {
+    if (!isOpen || availableUoms.length === 0) return;
+
+    if (editingProduct) {
+      const idMatch = editingProduct.unitOfMeasurementId
+        ? availableUoms.find((u) => u.id === editingProduct.unitOfMeasurementId)
+        : undefined;
+      const explicitName = (
+        editingProduct.unitName ||
+        editingProduct.uom ||
+        getProductUom(editingProduct.productId, editingProduct) ||
+        ""
+      ).trim();
+      const nameMatch = explicitName
+        ? availableUoms.find(
+            (u) =>
+              u.name.toLowerCase() === explicitName.toLowerCase() ||
+              (u.code && u.code.toLowerCase() === explicitName.toLowerCase())
+          )
+        : undefined;
+
+      const cachedName =
+        getProductUom(editingProduct.productId, editingProduct)?.trim() || "";
+      const cachedMatch = cachedName
+        ? availableUoms.find(
+            (u) =>
+              u.name.toLowerCase() === cachedName.toLowerCase() ||
+              (u.code && u.code.toLowerCase() === cachedName.toLowerCase())
+          )
+        : undefined;
+
+      if (editingProduct.unitOfMeasurementId === 1 && cachedMatch && cachedMatch.id !== 1) {
+        setDefaultUom(cachedMatch.name);
+        setSelectedUomId(cachedMatch.id);
+      } else if (idMatch) {
+        setDefaultUom(idMatch.name);
+        setSelectedUomId(idMatch.id);
+      } else if (nameMatch) {
+        setDefaultUom(nameMatch.name);
+        setSelectedUomId(nameMatch.id);
+      }
+      return;
+    }
+
+    const preferredDefault =
+      availableUoms.find(
+        (u) =>
+          u.name.toLowerCase() === "nos" ||
+          (u.code && u.code.toLowerCase() === "nos")
+      ) || availableUoms[0];
+
+    if (preferredDefault && selectedUomId === null) {
+      setDefaultUom(preferredDefault.name);
+      setSelectedUomId(preferredDefault.id);
+    }
+  }, [isOpen, editingProduct, availableUoms]);
+
+  const uomList = useMemo<UomOption[]>(() => {
+    return availableUoms.length > 0 ? availableUoms : STANDARD_UOMS;
+  }, [availableUoms]);
+
+  const uomOptions = useMemo<SearchableOption[]>(() => {
+    const opts: SearchableOption[] = uomList.map((u) => ({
+      value: u.name,
+      label: u.name,
+    }));
+    const trimmed = defaultUom.trim();
+    if (
+      trimmed &&
+      !opts.some((opt) => String(opt.value).toLowerCase() === trimmed.toLowerCase())
+    ) {
+      opts.push({ value: trimmed, label: trimmed });
+    }
+    return opts;
+  }, [uomList, defaultUom]);
+
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const fileType = file.type.toLowerCase();
-    const ext = file.name.substring(file.name.lastIndexOf(".")).toLowerCase();
-    const isValidFormat =
-      ALLOWED_IMAGE_TYPES.includes(fileType) || ALLOWED_IMAGE_EXTENSIONS.includes(ext);
-
-    if (!isValidFormat) {
-      toast.error("Please select a valid image file (JPG, JPEG, PNG, or WEBP)");
-      e.target.value = "";
-      return;
-    }
 
     if (file.size > MAX_IMAGE_SIZE_BYTES) {
       toast.error("Image file size should be less than 5MB");
@@ -217,7 +324,12 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       }
 
       const enteredUom = defaultUom.trim() || "Nos";
-      const uomId = resolveUomId(enteredUom);
+      const matchedUom = uomList.find(
+        (u) =>
+          u.name.toLowerCase() === enteredUom.toLowerCase() ||
+          (u.code && u.code.toLowerCase() === enteredUom.toLowerCase())
+      );
+      const uomId = matchedUom?.id ?? selectedUomId ?? resolveUomId(enteredUom);
 
       const payload: Partial<Product> = {
         itemCode: itemCode.trim() || undefined,
@@ -476,7 +588,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   <input
                     type="file"
                     ref={fileInputRef}
-                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     onChange={handleImageFileChange}
                     className="hidden"
                     id="product-modal-image-file-input"
@@ -511,7 +623,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 />
 
                 <p className="text-[10px] text-gray-500">
-                  Supports JPG, JPEG, PNG, WEBP (Max: 5MB)
+                  Supports all image formats (Max: 5MB)
                 </p>
               </div>
             </div>
@@ -536,12 +648,24 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
               <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                 Default UOM
               </label>
-              <input
-                type="text"
+              <SearchableSelect
                 value={defaultUom}
-                onChange={(e) => setDefaultUom(e.target.value)}
-                placeholder="e.g. Nos, Pcs, Kg, Boxes"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+                onChange={(selected) => {
+                  const val = selected ? String(selected) : "";
+                  const match = uomList.find(
+                    (u) =>
+                      u.name.toLowerCase() === val.toLowerCase() ||
+                      (u.code && u.code.toLowerCase() === val.toLowerCase())
+                  );
+                  setDefaultUom(match ? match.name : val);
+                  setSelectedUomId(match ? match.id : null);
+                }}
+                options={uomOptions}
+                placeholder="Select Default UOM..."
+                isLoading={isLoadingUoms}
+                isClearable={false}
+                isSearchable={true}
+                minHeight="42px"
               />
             </div>
           </div>

@@ -6,6 +6,7 @@ import apiClient from "../../../../API/apiClient";
 import { API_ENDPOINTS } from "../../../../API/apiConfig";
 import {
   applyLeaveRequest,
+  getMyLeaveBalances,
   type LeaveBalanceItem,
   type LeaveRequestItem,
 } from "./Services/LeaveRequestService";
@@ -36,7 +37,7 @@ interface LeaveRequestModalProps {
   leaveTypes: LeaveTypeItem[];
   balances: LeaveBalanceItem[];
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (appliedEmployeeId?: number) => void;
 }
 
 const getTodayIso = (): string => new Date().toISOString().split("T")[0];
@@ -89,6 +90,7 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
   const [halfDayPeriod, setHalfDayPeriod] = useState<string>("First Half");
   const [reason, setReason] = useState<string>("");
   const [empBalances, setEmpBalances] = useState<LeaveBalanceItem[]>(balances);
+  const [isLoadingBalances, setIsLoadingBalances] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -117,17 +119,37 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
     }
   }, [isOpen, isView, selectedItem, currentEmployeeId, employees, leaveTypes]);
 
+  const selectedFy = useMemo(() => getFinancialYearFromIso(fromDate), [fromDate]);
+
   useEffect(() => {
     if (!isOpen || isView) return;
-    if (!canSelectEmployee || employeeID <= 0 || employeeID === currentEmployeeId) {
-      setEmpBalances(balances);
+    if (employeeID <= 0) {
+      setEmpBalances([]);
       return;
     }
+
     let cancelled = false;
-    const fy = getFinancialYearFromIso(fromDate);
+    setIsLoadingBalances(true);
+
+    if (!canSelectEmployee || employeeID === currentEmployeeId) {
+      getMyLeaveBalances(selectedFy)
+        .then((rows) => {
+          if (!cancelled) setEmpBalances(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setEmpBalances(balances);
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingBalances(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     apiClient
       .get<AssignedLeaveAllocationResponse[]>(API_ENDPOINTS.LeaveAllocations, {
-        params: { financialYear: fy },
+        params: { financialYear: selectedFy },
       })
       .then((res) => {
         if (cancelled) return;
@@ -144,11 +166,34 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
       })
       .catch(() => {
         if (!cancelled) setEmpBalances([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingBalances(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [isOpen, isView, canSelectEmployee, employeeID, currentEmployeeId, fromDate, balances]);
+  }, [isOpen, isView, canSelectEmployee, employeeID, currentEmployeeId, selectedFy, balances]);
+
+  const allocatedLeaveTypes = useMemo(() => {
+    const allocatedNames = new Set(
+      empBalances.map((b) => b.leaveTypeName.trim().toLowerCase()),
+    );
+    return leaveTypes.filter((lt) =>
+      allocatedNames.has(lt.leaveTypeName.trim().toLowerCase()),
+    );
+  }, [leaveTypes, empBalances]);
+
+  useEffect(() => {
+    if (!isOpen || isView || isLoadingBalances || leaveTypes.length === 0) return;
+    if (!leaveTypes.some((lt) => lt.id === leaveTypeID)) {
+      if (allocatedLeaveTypes.length > 0) {
+        setLeaveTypeID(allocatedLeaveTypes[0].id);
+      } else {
+        setLeaveTypeID(leaveTypes[0].id);
+      }
+    }
+  }, [isOpen, isView, isLoadingBalances, leaveTypes, allocatedLeaveTypes, leaveTypeID]);
 
   const calculatedDays = useMemo(
     () => computeDaySpan(fromDate, isHalfDay ? fromDate : toDate, isHalfDay),
@@ -221,7 +266,7 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
         isDeleted: false,
       });
       toast.success(res.message || "Leave request submitted successfully.");
-      onSuccess();
+      onSuccess(employeeID);
     } catch (err) {
       const msg = axios.isAxiosError<{ message?: string; title?: string }>(err)
         ? err.response?.data?.message ||
@@ -370,8 +415,9 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
                   </label>
                   <select
                     value={leaveTypeID}
+                    disabled={isLoadingBalances}
                     onChange={(e) => setLeaveTypeID(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63]"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] disabled:cursor-not-allowed disabled:bg-slate-50"
                   >
                     <option value={0}>Select Leave Type</option>
                     {leaveTypes.map((lt) => (
@@ -380,15 +426,19 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
                       </option>
                     ))}
                   </select>
-                  {matchedBalance ? (
+                  {isLoadingBalances ? (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Checking leave allocation for FY {selectedFy}-{selectedFy + 1}...
+                    </p>
+                  ) : matchedBalance ? (
                     <p className="mt-1 text-xs font-medium text-[#153E63]">
                       Available Balance: {matchedBalance.balanceDays} /{" "}
                       {matchedBalance.allocatedDays} days
                     </p>
                   ) : (
                     selectedLeaveType && (
-                      <p className="mt-1 text-xs font-medium text-amber-600">
-                        No allocation found for {selectedLeaveType.leaveTypeName} in current FY. Allocate it in Master → Leave Allocation first.
+                      <p className="mt-1 text-xs text-slate-500">
+                        No fixed allocation for {selectedLeaveType.leaveTypeName} in FY {selectedFy}-{selectedFy + 1}; request will be submitted for approval.
                       </p>
                     )
                   )}
@@ -526,7 +576,7 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
             {!isView && (
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isLoadingBalances}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
               >
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}

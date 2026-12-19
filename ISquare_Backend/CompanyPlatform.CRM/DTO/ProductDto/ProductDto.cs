@@ -17,6 +17,8 @@ namespace CompanyPlatform.CRM.DTO.Product
 
         public int? UnitOfMeasurementId { get; set; }
 
+        public string? UnitName { get; set; }
+
         [Range(typeof(decimal), "0", "9999999999999999")]
         public decimal StandardRate { get; set; }
 

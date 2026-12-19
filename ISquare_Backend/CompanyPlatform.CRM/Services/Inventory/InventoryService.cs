@@ -118,7 +118,7 @@ namespace CompanyPlatform.CRM.Services.Inventory
                 query = query.Where(t => t.ProductId == productId.Value);
             }
 
-            return await query
+            var rows = await query
                 .OrderByDescending(t => t.CreatedAt)
                 .ThenByDescending(t => t.TransactionId)
                 .Select(t => new InventoryTransactionDto
@@ -140,6 +140,14 @@ namespace CompanyPlatform.CRM.Services.Inventory
                     CreatedAt = t.CreatedAt
                 })
                 .ToListAsync();
+
+            foreach (var row in rows)
+            {
+                if (row.CreatedAt.Kind == DateTimeKind.Unspecified)
+                    row.CreatedAt = DateTime.SpecifyKind(row.CreatedAt, DateTimeKind.Utc);
+            }
+
+            return rows;
         }
 
         public async Task<IEnumerable<InventoryScrapDto>> GetScrapHistoryAsync(int? productId = null)
@@ -154,7 +162,7 @@ namespace CompanyPlatform.CRM.Services.Inventory
                 query = query.Where(s => s.ProductId == productId.Value);
             }
 
-            return await query
+            var rows = await query
                 .OrderByDescending(s => s.ScrappedAt)
                 .ThenByDescending(s => s.ScrapId)
                 .Select(s => new InventoryScrapDto
@@ -172,6 +180,14 @@ namespace CompanyPlatform.CRM.Services.Inventory
                     ScrappedAt = s.ScrappedAt
                 })
                 .ToListAsync();
+
+            foreach (var row in rows)
+            {
+                if (row.ScrappedAt.Kind == DateTimeKind.Unspecified)
+                    row.ScrappedAt = DateTime.SpecifyKind(row.ScrappedAt, DateTimeKind.Utc);
+            }
+
+            return rows;
         }
 
         public async Task<InventoryActionResultDto> AdjustStockAsync(InventoryAdjustRequestDto dto, int? userId, string? userName)

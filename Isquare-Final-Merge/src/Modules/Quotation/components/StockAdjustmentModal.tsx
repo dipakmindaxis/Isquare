@@ -139,7 +139,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 p-6">
           <div className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-center">
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
