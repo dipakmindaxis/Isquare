@@ -1,4 +1,4 @@
-﻿namespace CompanyPlatform.CRM.DTO.Quotation
+namespace CompanyPlatform.CRM.DTO.Quotation
 {
     public class SalesOrderItemDto
     {
@@ -21,6 +21,10 @@
         public string? Specification { get; set; }
 
         public decimal Quantity { get; set; }
+
+        public int ReservedQty { get; set; }
+
+        public int DispatchedQty { get; set; }
 
         public string? UnitOfMeasurement { get; set; }
 

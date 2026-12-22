@@ -1,34 +1,83 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import {
   AlertTriangle,
   ArrowDownUp,
+  Boxes,
   CheckCircle2,
+  ClipboardList,
   FileSpreadsheet,
   History,
+  IndianRupee,
   Loader2,
+  Lock,
   Package,
+  PackagePlus,
   PackageX,
   RefreshCw,
   Search,
+  ShoppingCart,
   Trash2,
+  Truck,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  getInventoryDashboard,
+  getInventoryReturns,
+  getInventorySamples,
   getInventoryScrapHistory,
   getInventorySummary,
   getInventoryTransactions,
+  getStockAgeing,
+  getStockAudits,
+  getStockValuation,
+  type InventoryDashboardData,
+  type InventoryReturnItem,
+  type InventorySampleItem,
   type InventoryScrapItem,
   type InventorySummaryItem,
   type InventoryTransactionItem,
+  type StockAgeingItem,
+  type StockAuditRecord,
+  type StockValuationItem,
 } from "../services/inventoryService";
 import { formatINR } from "../utils/quotationCalculations";
 import { exportToExcel, type ExcelExportData } from "../../../Utils/exportToExcel";
 import { StockAdjustmentModal } from "../components/StockAdjustmentModal";
 import { ScrapStockModal } from "../components/ScrapStockModal";
 import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal";
+import { BulkStockImportModal } from "../components/BulkStockImportModal";
+import {
+  InventoryReturnsTab,
+  InventorySamplesTab,
+  StockAuditTab,
+  ValuationAndAgeingTab,
+} from "../components/InventoryOperationsTabs";
+import { SalesOrderMaster } from "./SalesOrderMaster";
+import { DeliveryChallanMaster } from "./DeliveryChallanMaster";
+import { PurchaseOrderMaster } from "./PurchaseOrderMaster";
+import { usePermissions } from "../../../hooks/usePermissions";
+import {
+  getAllProductCategories,
+  type ProductCategoryItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
 
-type InventoryTab = "summary" | "logs" | "scrap";
+type InventoryModuleTab =
+  | "inventory"
+  | "sales-orders"
+  | "delivery-challans"
+  | "purchase-orders";
+
+type InventoryTab =
+  | "summary"
+  | "logs"
+  | "returns"
+  | "samples"
+  | "audit"
+  | "valuation"
+  | "scrap";
 type StockStatusFilter =
   | "All"
   | "In Stock"
@@ -98,13 +147,51 @@ const getTransactionVisuals = (
 };
 
 export const InventoryMaster: React.FC = () => {
+  const { hasPermission } = usePermissions();
+  const canEditInventory = hasPermission("Inventory", "CanEdit");
+  const canViewPurchasePrice = hasPermission("InventoryPurchasePrice", "CanView");
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const rawModuleTab = searchParams.get("tab");
+  const moduleTab: InventoryModuleTab = useMemo(() => {
+    if (
+      rawModuleTab === "sales-orders" ||
+      rawModuleTab === "delivery-challans" ||
+      rawModuleTab === "purchase-orders"
+    ) {
+      return rawModuleTab;
+    }
+    return "inventory";
+  }, [rawModuleTab]);
+
+  const moduleTabs: { id: InventoryModuleTab; label: string; icon: React.ReactElement }[] = [
+    { id: "inventory", label: "Inventory", icon: <Package size={16} /> },
+    { id: "sales-orders", label: "Sales Orders", icon: <ShoppingCart size={16} /> },
+    { id: "delivery-challans", label: "Delivery Challans", icon: <Truck size={16} /> },
+    { id: "purchase-orders", label: "Purchase Orders", icon: <ClipboardList size={16} /> },
+  ];
+
   const [activeTab, setActiveTab] = useState<InventoryTab>("summary");
   const [summaryItems, setSummaryItems] = useState<InventorySummaryItem[]>([]);
+  const [dashboard, setDashboard] = useState<InventoryDashboardData | null>(null);
+  const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [transactions, setTransactions] = useState<InventoryTransactionItem[]>([]);
   const [scrapHistory, setScrapHistory] = useState<InventoryScrapItem[]>([]);
+  const [returnsList, setReturnsList] = useState<InventoryReturnItem[]>([]);
+  const [samplesList, setSamplesList] = useState<InventorySampleItem[]>([]);
+  const [auditsList, setAuditsList] = useState<StockAuditRecord[]>([]);
+  const [valuationList, setValuationList] = useState<StockValuationItem[]>([]);
+  const [ageingList, setAgeingList] = useState<StockAgeingItem[]>([]);
+  const [bulkImportOpen, setBulkImportOpen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
+  const [productFilter, setProductFilter] = useState<string>("All");
+  const [brandFilter, setBrandFilter] = useState<string>("All");
+  const [modelFilter, setModelFilter] = useState<string>("All");
+  const [sizeFilter, setSizeFilter] = useState<string>("All");
+  const [itemCodeFilter, setItemCodeFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>("All");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(10);
@@ -120,10 +207,28 @@ export const InventoryMaster: React.FC = () => {
   const fetchAllInventoryData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [sumRes, txRes, scrapRes] = await Promise.allSettled([
+      const [
+        sumRes,
+        txRes,
+        scrapRes,
+        catRes,
+        dashRes,
+        retRes,
+        smpRes,
+        audRes,
+        valRes,
+        ageRes,
+      ] = await Promise.allSettled([
         getInventorySummary(),
         getInventoryTransactions(),
         getInventoryScrapHistory(),
+        getAllProductCategories(),
+        getInventoryDashboard(),
+        getInventoryReturns(),
+        getInventorySamples(),
+        getStockAudits(),
+        getStockValuation(),
+        getStockAgeing(),
       ]);
 
       const failures: string[] = [];
@@ -153,6 +258,20 @@ export const InventoryMaster: React.FC = () => {
         failures.push("scrap history");
       }
 
+      if (catRes.status === "fulfilled") {
+        const activeCategories = catRes.value
+          .filter((c) => c.productCategoryIsActive && !c.productCategoryIsDeleted)
+          .sort((a, b) => a.productCategoryName.localeCompare(b.productCategoryName));
+        setCategories(activeCategories);
+      }
+
+      if (dashRes.status === "fulfilled") setDashboard(dashRes.value);
+      if (retRes.status === "fulfilled") setReturnsList(retRes.value);
+      if (smpRes.status === "fulfilled") setSamplesList(smpRes.value);
+      if (audRes.status === "fulfilled") setAuditsList(audRes.value);
+      if (valRes.status === "fulfilled") setValuationList(valRes.value);
+      if (ageRes.status === "fulfilled") setAgeingList(ageRes.value);
+
       if (failures.length > 0) {
         toast.error(`Failed to load ${failures.join(", ")}.`);
       }
@@ -168,27 +287,133 @@ export const InventoryMaster: React.FC = () => {
   const stats = useMemo(() => {
     const tracked = summaryItems.filter((x) => x.trackStock);
     return {
-      total: summaryItems.length,
-      inStock: tracked.filter((x) => x.stockStatus === "In Stock").length,
-      lowStock: tracked.filter((x) => x.stockStatus === "Low Stock").length,
-      outOfStock: tracked.filter((x) => x.stockStatus === "Out of Stock").length,
+      total: dashboard?.totalProducts ?? summaryItems.length,
+      physicalQty:
+        dashboard?.totalPhysicalStock ??
+        tracked.reduce((s, x) => s + x.physicalStock, 0),
+      availableQty:
+        dashboard?.availableStock ??
+        tracked.reduce((s, x) => s + x.availableStock, 0),
+      reservedQty:
+        dashboard?.reservedStock ??
+        tracked.reduce((s, x) => s + x.reservedStock, 0),
+      incomingQty:
+        dashboard?.incomingStock ??
+        summaryItems.reduce((s, x) => s + x.incomingStock, 0),
+      totalStockValue:
+        dashboard?.totalStockValue ??
+        tracked.reduce((s, x) => s + x.physicalStock * (x.purchaseRate ?? 0), 0),
+      lowStock:
+        dashboard?.lowStockProducts ??
+        tracked.filter((x) => x.stockStatus === "Low Stock").length,
+      outOfStock:
+        dashboard?.outOfStockProducts ??
+        tracked.filter((x) => x.stockStatus === "Out of Stock").length,
     };
+  }, [summaryItems, dashboard]);
+
+  const brandOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of summaryItems) {
+      if (item.brand && item.brand.trim()) set.add(item.brand.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [summaryItems]);
+
+  const modelOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of summaryItems) {
+      if (item.model && item.model.trim()) set.add(item.model.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [summaryItems]);
+
+  const sizeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of summaryItems) {
+      if (item.size && item.size.trim()) set.add(item.size.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [summaryItems]);
+
+  const itemCodeOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of summaryItems) {
+      if (item.itemCode && item.itemCode.trim()) set.add(item.itemCode.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [summaryItems]);
+
+  const hasActiveSummaryFilters =
+    categoryFilter !== "All" ||
+    productFilter !== "All" ||
+    brandFilter !== "All" ||
+    modelFilter !== "All" ||
+    sizeFilter !== "All" ||
+    itemCodeFilter !== "All" ||
+    statusFilter !== "All" ||
+    searchQuery.trim() !== "";
+
+  const handleResetSummaryFilters = () => {
+    setCategoryFilter("All");
+    setProductFilter("All");
+    setBrandFilter("All");
+    setModelFilter("All");
+    setSizeFilter("All");
+    setItemCodeFilter("All");
+    setStatusFilter("All");
+    setSearchQuery("");
+  };
 
   const filteredSummary = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return summaryItems.filter((item) => {
+      const matchCategory =
+        categoryFilter === "All" ||
+        String(item.productCategoryId ?? "") === categoryFilter;
+      const matchProduct =
+        productFilter === "All" || String(item.productId) === productFilter;
+      const matchBrand =
+        brandFilter === "All" || (item.brand || "").trim() === brandFilter;
+      const matchModel =
+        modelFilter === "All" || (item.model || "").trim() === modelFilter;
+      const matchSize =
+        sizeFilter === "All" || (item.size || "").trim() === sizeFilter;
+      const matchItemCode =
+        itemCodeFilter === "All" || item.itemCode.trim() === itemCodeFilter;
       const matchStatus =
         statusFilter === "All" || item.stockStatus === statusFilter;
       const matchSearch =
         !q ||
         item.itemCode.toLowerCase().includes(q) ||
         item.productName.toLowerCase().includes(q) ||
+        (item.categoryName || "").toLowerCase().includes(q) ||
         (item.brand || "").toLowerCase().includes(q) ||
+        (item.model || "").toLowerCase().includes(q) ||
+        (item.size || "").toLowerCase().includes(q) ||
         item.stockStatus.toLowerCase().includes(q);
-      return matchStatus && matchSearch;
+      return (
+        matchCategory &&
+        matchProduct &&
+        matchBrand &&
+        matchModel &&
+        matchSize &&
+        matchItemCode &&
+        matchStatus &&
+        matchSearch
+      );
     });
-  }, [summaryItems, statusFilter, searchQuery]);
+  }, [
+    summaryItems,
+    categoryFilter,
+    productFilter,
+    brandFilter,
+    modelFilter,
+    sizeFilter,
+    itemCodeFilter,
+    statusFilter,
+    searchQuery,
+  ]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -218,7 +443,18 @@ export const InventoryMaster: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchQuery, statusFilter, itemsPerPage]);
+  }, [
+    activeTab,
+    searchQuery,
+    categoryFilter,
+    productFilter,
+    brandFilter,
+    modelFilter,
+    sizeFilter,
+    itemCodeFilter,
+    statusFilter,
+    itemsPerPage,
+  ]);
 
   const activeTotalCount =
     activeTab === "summary"
@@ -272,19 +508,116 @@ export const InventoryMaster: React.FC = () => {
         toast.warning("No inventory summary data to export.");
         return;
       }
-      const rows: ExcelExportData[] = filteredSummary.map((item, idx) => ({
-        "Sr. No": idx + 1,
-        "Item Code": item.itemCode,
-        "Product Name": item.productName,
-        Brand: item.brand || "—",
-        "Purchase Rate": item.purchaseRate ?? 0,
-        "Standard Rate": item.standardRate,
-        "Current Stock": item.trackStock ? item.currentStock : "—",
-        "Min Stock Alert": item.minStock ?? "—",
-        "Track Stock": item.trackStock ? "Yes" : "No",
-        Status: item.stockStatus,
-      }));
+      const rows: ExcelExportData[] = filteredSummary.map((item, idx) => {
+        const base: ExcelExportData = {
+          "Sr. No": idx + 1,
+          "Item Code": item.itemCode,
+          "Product Name": item.productName,
+          Category: item.categoryName || "—",
+          Brand: item.brand || "—",
+          Model: item.model || "—",
+          Size: item.size || "—",
+          "Standard Rate": item.standardRate,
+          "Physical Stock": item.trackStock ? item.physicalStock : "—",
+          "Reserved Stock": item.trackStock ? item.reservedStock : "—",
+          "Available Stock": item.trackStock ? item.availableStock : "—",
+          "Incoming Stock": item.incomingStock,
+          "Min Stock Alert": item.minStock ?? "—",
+          "Track Stock": item.trackStock ? "Yes" : "No",
+          Status: item.stockStatus,
+        };
+        if (canViewPurchasePrice) {
+          base["Purchase Rate"] = item.purchaseRate ?? 0;
+        }
+        return base;
+      });
       exportToExcel(rows, `Inventory_Summary_${dateStamp}`, "InventorySummary");
+      return;
+    }
+
+    if (activeTab === "returns") {
+      if (returnsList.length === 0) {
+        toast.warning("No return records to export.");
+        return;
+      }
+      const rows: ExcelExportData[] = returnsList.map((r, idx) => ({
+        "Sr. No": idx + 1,
+        "Return No": r.returnNumber,
+        Type: r.returnType,
+        "Item Code": r.itemCode,
+        "Product Name": r.productName,
+        Qty: r.quantity,
+        Party: r.partyName || "—",
+        Reference: r.referenceNo || "—",
+        Reason: r.reason,
+        Date: formatDateTime(r.createdAt),
+      }));
+      exportToExcel(rows, `Inventory_Returns_${dateStamp}`, "Returns");
+      return;
+    }
+
+    if (activeTab === "samples") {
+      if (samplesList.length === 0) {
+        toast.warning("No sample records to export.");
+        return;
+      }
+      const rows: ExcelExportData[] = samplesList.map((s, idx) => ({
+        "Sr. No": idx + 1,
+        "Sample No": s.sampleNumber,
+        "Item Code": s.itemCode,
+        "Product Name": s.productName,
+        Customer: s.customerName,
+        Issued: s.quantity,
+        Returned: s.returnedQuantity,
+        Pending: s.pendingQuantity,
+        Status: s.status,
+        "Issue Date": formatDateTime(s.issueDate),
+      }));
+      exportToExcel(rows, `Inventory_Samples_${dateStamp}`, "Samples");
+      return;
+    }
+
+    if (activeTab === "valuation") {
+      if (valuationList.length === 0) {
+        toast.warning("No valuation data to export.");
+        return;
+      }
+      const rows: ExcelExportData[] = valuationList.map((v, idx) => {
+        const row: ExcelExportData = {
+          "Sr. No": idx + 1,
+          "Item Code": v.itemCode,
+          "Product Name": v.productName,
+          Category: v.categoryName || "—",
+          Physical: v.physicalStock,
+          "Sale Rate": v.standardRate,
+          "Sale Value": v.saleValue,
+        };
+        if (canViewPurchasePrice) {
+          row["Purchase Rate"] = v.purchaseRate ?? 0;
+          row["Purchase Value"] = v.purchaseValue;
+        }
+        return row;
+      });
+      exportToExcel(rows, `Inventory_Valuation_${dateStamp}`, "Valuation");
+      return;
+    }
+
+    if (activeTab === "audit") {
+      if (auditsList.length === 0) {
+        toast.warning("No stock audit records to export.");
+        return;
+      }
+      const rows: ExcelExportData[] = auditsList.map((a, idx) => ({
+        "Sr. No": idx + 1,
+        "Audit No": a.auditNumber,
+        "Audit Date": formatDateTime(a.auditDate),
+        "Items Checked": a.totalItems,
+        Discrepancies: a.discrepancyCount,
+        "Stock Synced": a.adjustStock ? "Yes" : "No",
+        "Audited By": a.auditedByName || "System",
+        Notes: a.notes || "—",
+      }));
+      exportToExcel(rows, `Inventory_Audits_${dateStamp}`, "StockAudits");
       return;
     }
 
@@ -328,18 +661,27 @@ export const InventoryMaster: React.FC = () => {
     exportToExcel(rows, `Inventory_Scrap_History_${dateStamp}`, "ScrapHistory");
   };
 
-  return (
-    <div className="min-h-screen bg-[#f8f9fa] p-6">
-      <div className="mx-auto max-w-7xl space-y-5">
-        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="border-b-2 border-[#FF7900] pb-1.5 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
-                Inventory Management
-              </h2>
-            </div>
+  const handleSelectModuleTab = (tabId: InventoryModuleTab) => {
+    setSearchParams(tabId === "inventory" ? {} : { tab: tabId });
+    if (tabId === "inventory") {
+      fetchAllInventoryData();
+    }
+  };
 
+  return (
+    <div className="min-h-screen bg-[#f8f9fa] p-4 md:p-6">
+      <div className="mx-auto max-w-7xl space-y-5">
+        {/* Page Heading & Top Actions matching Customer Master */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
+              {moduleTab === "inventory"
+                ? "Inventory Management"
+                : moduleTabs.find((t) => t.id === moduleTab)?.label || "Inventory Management"}
+            </h2>
+          </div>
+
+          {moduleTab === "inventory" && (
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -360,57 +702,139 @@ export const InventoryMaster: React.FC = () => {
                 <FileSpreadsheet className="h-4 w-4" />
                 <span>Export Excel</span>
               </button>
+              {canEditInventory && (
+                <button
+                  type="button"
+                  onClick={() => setBulkImportOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#00234a] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#FF7900] cursor-pointer"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Bulk Stock Import</span>
+                </button>
+              )}
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Summary Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Top-level Module Tabs matching Customer Master (0 border-radius) */}
+        <div className="bg-white rounded-none shadow-xs border border-gray-200 px-4 pt-1 pb-0">
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+            {moduleTabs.map((tab) => {
+              const isActive = moduleTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectModuleTab(tab.id)}
+                  className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer rounded-none ${
+                    isActive
+                      ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50"
+                      : "border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300"
+                  }`}
+                >
+                  <span className={isActive ? "text-[#FF7900]" : "text-gray-400"}>
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {moduleTab === "sales-orders" && <SalesOrderMaster isTab={true} />}
+        {moduleTab === "delivery-challans" && <DeliveryChallanMaster isTab={true} />}
+        {moduleTab === "purchase-orders" && <PurchaseOrderMaster isTab={true} />}
+
+        {moduleTab === "inventory" && (
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          {/* Summary Cards (All 8 KPIs + Category Summary Tab) */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => {
                 setActiveTab("summary");
                 setStatusFilter("All");
               }}
-              className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition cursor-pointer ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === "summary" && statusFilter === "All"
                   ? "border-[#FF7900] bg-orange-50/40 shadow-xs"
                   : "border-slate-200 bg-white hover:bg-slate-50"
               }`}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#00234a]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#00234a]">
                 <Package className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Total Products
                 </span>
-                <span className="text-2xl font-bold text-[#00234a]">
-                  {stats.total}
-                </span>
+                <span className="text-xl font-bold text-[#00234a]">{stats.total}</span>
               </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("summary");
-                setStatusFilter("In Stock");
-              }}
-              className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition cursor-pointer ${
-                activeTab === "summary" && statusFilter === "In Stock"
-                  ? "border-emerald-500 bg-emerald-50/40 shadow-xs"
-                  : "border-slate-200 bg-white hover:bg-slate-50"
-              }`}
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-[#00234a]">
+                <Boxes className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Physical Stock
+                </span>
+                <span className="text-xl font-bold text-[#00234a]">{stats.physicalQty}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                 <CheckCircle2 className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  In Stock
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Available Stock
                 </span>
-                <span className="text-2xl font-bold text-emerald-600">
-                  {stats.inStock}
+                <span className="text-xl font-bold text-emerald-600">{stats.availableQty}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Reserved Stock
+                </span>
+                <span className="text-xl font-bold text-amber-600">{stats.reservedQty}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                <PackagePlus className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Incoming (PO)
+                </span>
+                <span className="text-xl font-bold text-sky-700">{stats.incomingQty}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("valuation")}
+              className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:bg-slate-50 cursor-pointer"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+                <IndianRupee className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Total Stock Value
+                </span>
+                <span className="text-lg font-bold text-[#00234a]">
+                  {canViewPurchasePrice ? formatINR(stats.totalStockValue) : "Restricted"}
                 </span>
               </div>
             </button>
@@ -421,20 +845,20 @@ export const InventoryMaster: React.FC = () => {
                 setActiveTab("summary");
                 setStatusFilter("Low Stock");
               }}
-              className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition cursor-pointer ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === "summary" && statusFilter === "Low Stock"
                   ? "border-amber-500 bg-amber-50/40 shadow-xs"
                   : "border-slate-200 bg-white hover:bg-slate-50"
               }`}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Low Stock
                 </span>
-                <span className="text-2xl font-bold text-amber-600">
+                <span className="text-xl font-bold text-amber-600">
                   {stats.lowStock}
                 </span>
               </div>
@@ -446,20 +870,20 @@ export const InventoryMaster: React.FC = () => {
                 setActiveTab("summary");
                 setStatusFilter("Out of Stock");
               }}
-              className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition cursor-pointer ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === "summary" && statusFilter === "Out of Stock"
                   ? "border-rose-500 bg-rose-50/40 shadow-xs"
                   : "border-slate-200 bg-white hover:bg-slate-50"
               }`}
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
                 <PackageX className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Out of Stock
                 </span>
-                <span className="text-2xl font-bold text-rose-600">
+                <span className="text-xl font-bold text-rose-600">
                   {stats.outOfStock}
                 </span>
               </div>
@@ -467,68 +891,166 @@ export const InventoryMaster: React.FC = () => {
           </div>
 
           {/* Search, View Tabs & Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-            <div className="relative w-full sm:w-80">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by code, product, user, remarks..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex rounded-xl border border-slate-200 bg-white p-1">
-                {(
-                  [
-                    { id: "summary", label: "Summary" },
-                    { id: "logs", label: "In/Out Logs" },
-                    { id: "scrap", label: "Scrap History" },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      activeTab === tab.id
-                        ? "bg-[#FF7900] text-white shadow-2xs"
-                        : "text-slate-600 hover:text-[#00234a]"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="relative w-full sm:w-96">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by item code, product, category, brand, model, size..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
+                />
               </div>
 
-              {activeTab === "summary" && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
+                  {(
+                    [
+                      { id: "summary", label: "Summary" },
+                      { id: "logs", label: "In/Out Logs" },
+                      { id: "returns", label: "Returns" },
+                      { id: "samples", label: "Samples" },
+                      { id: "audit", label: "Stock Audit" },
+                      { id: "valuation", label: "Valuation & Ageing" },
+                      { id: "scrap", label: "Scrap History" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        activeTab === tab.id
+                          ? "bg-[#FF7900] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-[#00234a]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {activeTab === "summary" && (
+                  <select
+                    value={statusFilter}
+                    onChange={(e) =>
+                      setStatusFilter(e.target.value as StockStatusFilter)
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
+                  >
+                    <option value="All">All Stock Status</option>
+                    <option value="In Stock">In Stock</option>
+                    <option value="Low Stock">Low Stock</option>
+                    <option value="Out of Stock">Out of Stock</option>
+                    <option value="Not Tracked">Not Tracked</option>
+                  </select>
+                )}
+
                 <select
-                  value={statusFilter}
-                  onChange={(e) =>
-                    setStatusFilter(e.target.value as StockStatusFilter)
-                  }
+                  value={itemsPerPage}
+                  onChange={(e) => setItemsPerPage(Number(e.target.value))}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
                 >
-                  <option value="All">All Stock Status</option>
-                  <option value="In Stock">In Stock</option>
-                  <option value="Low Stock">Low Stock</option>
-                  <option value="Out of Stock">Out of Stock</option>
-                  <option value="Not Tracked">Not Tracked</option>
+                  <option value={10}>10 / page</option>
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
                 </select>
-              )}
-
-              <select
-                value={itemsPerPage}
-                onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
-              >
-                <option value={10}>10 / page</option>
-                <option value={25}>25 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
+              </div>
             </div>
+
+            {activeTab === "summary" && (
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-200/80 pt-3">
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c.productCategoryId} value={String(c.productCategoryId)}>
+                      {c.productCategoryName}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={productFilter}
+                  onChange={(e) => setProductFilter(e.target.value)}
+                  className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Products</option>
+                  {summaryItems.map((p) => (
+                    <option key={p.productId} value={String(p.productId)}>
+                      {p.productName}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={brandFilter}
+                  onChange={(e) => setBrandFilter(e.target.value)}
+                  className="min-w-[130px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Brands</option>
+                  {brandOptions.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                  className="min-w-[130px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Models</option>
+                  {modelOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={sizeFilter}
+                  onChange={(e) => setSizeFilter(e.target.value)}
+                  className="min-w-[120px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Sizes</option>
+                  {sizeOptions.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={itemCodeFilter}
+                  onChange={(e) => setItemCodeFilter(e.target.value)}
+                  className="min-w-[140px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                >
+                  <option value="All">All Item Codes</option>
+                  {itemCodeOptions.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+
+                {hasActiveSummaryFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetSummaryFilters}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#00234a] cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Tables */}
@@ -547,13 +1069,36 @@ export const InventoryMaster: React.FC = () => {
                       Product Name
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                      Category
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
                       Brand
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                      Model
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                      Size
                     </th>
                     <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                       Rate (₹)
                     </th>
+                    {canViewPurchasePrice && (
+                      <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                        Purchase (₹)
+                      </th>
+                    )}
                     <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Stock
+                      Physical
+                    </th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                      Reserved
+                    </th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                      Available
+                    </th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                      Incoming
                     </th>
                     <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
                       Min Alert
@@ -569,14 +1114,14 @@ export const InventoryMaster: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <td colSpan={canViewPurchasePrice ? 16 : 15} className="py-12 text-center text-slate-500">
                         <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                         Loading inventory summary...
                       </td>
                     </tr>
                   ) : pagedSummary.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <td colSpan={canViewPurchasePrice ? 16 : 15} className="py-12 text-center text-slate-500">
                         No products match the selected filter.
                       </td>
                     </tr>
@@ -593,13 +1138,36 @@ export const InventoryMaster: React.FC = () => {
                           {item.productName}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {item.categoryName || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                           {item.brand || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {item.model || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {item.size || "—"}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-800">
                           {formatINR(item.standardRate)}
                         </td>
+                        {canViewPurchasePrice && (
+                          <td className="whitespace-nowrap px-4 py-3 text-right text-slate-600">
+                            {item.purchaseRate != null ? formatINR(item.purchaseRate) : "—"}
+                          </td>
+                        )}
                         <td className="whitespace-nowrap px-4 py-3 text-center text-base font-bold text-[#00234a]">
-                          {item.trackStock ? item.currentStock : "—"}
+                          {item.trackStock ? item.physicalStock : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-amber-700">
+                          {item.trackStock ? item.reservedStock : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-center text-base font-bold text-emerald-700">
+                          {item.trackStock ? item.availableStock : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-sky-700">
+                          {item.incomingStock}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-center text-slate-600">
                           {item.minStock != null ? item.minStock : "—"}
@@ -613,26 +1181,30 @@ export const InventoryMaster: React.FC = () => {
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={!item.trackStock}
-                              onClick={() => setAdjustTarget(item)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#00234a] transition hover:bg-[#00234a] hover:text-white disabled:opacity-40 cursor-pointer"
-                              title="Stock In / Out Adjustment"
-                            >
-                              <ArrowDownUp className="h-3.5 w-3.5" />
-                              <span>Adjust</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!item.trackStock || item.currentStock <= 0}
-                              onClick={() => setScrapTarget(item)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-40 cursor-pointer"
-                              title="Scrap Stock"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Scrap</span>
-                            </button>
+                            {canEditInventory && (
+                              <button
+                                type="button"
+                                disabled={!item.trackStock}
+                                onClick={() => setAdjustTarget(item)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#00234a] transition hover:bg-[#00234a] hover:text-white disabled:opacity-40 cursor-pointer"
+                                title="Stock In / Out Adjustment"
+                              >
+                                <ArrowDownUp className="h-3.5 w-3.5" />
+                                <span>Adjust</span>
+                              </button>
+                            )}
+                            {canEditInventory && (
+                              <button
+                                type="button"
+                                disabled={!item.trackStock || item.availableStock <= 0}
+                                onClick={() => setScrapTarget(item)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-40 cursor-pointer"
+                                title="Scrap Stock"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Scrap</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setHistoryTarget(item)}
@@ -838,7 +1410,44 @@ export const InventoryMaster: React.FC = () => {
             )}
           </div>
 
+          {activeTab === "returns" && (
+            <InventoryReturnsTab
+              returns={returnsList}
+              products={summaryItems}
+              canEdit={canEditInventory}
+              onRefresh={fetchAllInventoryData}
+            />
+          )}
+
+          {activeTab === "samples" && (
+            <InventorySamplesTab
+              samples={samplesList}
+              products={summaryItems}
+              canEdit={canEditInventory}
+              onRefresh={fetchAllInventoryData}
+            />
+          )}
+
+          {activeTab === "audit" && (
+            <StockAuditTab
+              audits={auditsList}
+              products={summaryItems}
+              canEdit={canEditInventory}
+              onRefresh={fetchAllInventoryData}
+            />
+          )}
+
+          {activeTab === "valuation" && (
+            <ValuationAndAgeingTab
+              valuation={valuationList}
+              ageing={ageingList}
+              categorySummary={dashboard?.categorySummary ?? []}
+              canViewPurchasePrice={canViewPurchasePrice}
+            />
+          )}
+
           {/* Pagination */}
+          {(activeTab === "summary" || activeTab === "logs" || activeTab === "scrap") && (
           <div className="flex flex-col items-center justify-between gap-3 text-sm text-slate-600 sm:flex-row">
             <span>
               Showing {activeTotalCount === 0 ? 0 : startIdx + 1} to{" "}
@@ -886,8 +1495,16 @@ export const InventoryMaster: React.FC = () => {
               </button>
             </div>
           </div>
+          )}
         </div>
+        )}
       </div>
+
+      <BulkStockImportModal
+        isOpen={bulkImportOpen}
+        onClose={() => setBulkImportOpen(false)}
+        onSuccess={handleStockUpdated}
+      />
 
       <StockAdjustmentModal
         isOpen={Boolean(adjustTarget)}

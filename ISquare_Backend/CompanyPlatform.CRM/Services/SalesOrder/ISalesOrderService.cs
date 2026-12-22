@@ -19,6 +19,16 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
             CreateSalesOrderDto dto,
             string? updatedBy);
 
+        Task<SalesOrderDto> ConfirmAsync(
+            int id,
+            int? userId,
+            string? userName);
+
+        Task<SalesOrderDto> CancelAsync(
+            int id,
+            int? userId,
+            string? userName);
+
         Task<bool> DeleteAsync(int id);
     }
 }

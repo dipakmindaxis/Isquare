@@ -63,6 +63,8 @@ export interface ApiEndpoints {
   Product: string;
   Products: string;
   Inventory: string;
+  PurchaseOrders: string;
+  DeliveryChallans: string;
   EnquiryPriorities: string;
   QuotationStatuses: string;
   Currencies: string;
@@ -190,6 +192,8 @@ export const API_ENDPOINTS: ApiEndpoints = {
   Products: `${BASE_URL}/product`,
   Product: `${BASE_URL}/product`,
   Inventory: `${BASE_URL}/Inventory`,
+  PurchaseOrders: `${BASE_URL}/purchase-order`,
+  DeliveryChallans: `${BASE_URL}/delivery-challan`,
   Director: `${BASE_URL}/employee`,
   Directors: `${BASE_URL}/employee`,
   SalesCoordinator: `${BASE_URL}/sales-coordinator`,

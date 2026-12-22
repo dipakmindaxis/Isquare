@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace CompanyPlatform.CRM.DTO.Quotation
 {
@@ -10,13 +10,19 @@ namespace CompanyPlatform.CRM.DTO.Quotation
 
         public int? QuotationId { get; set; }
 
+        public string? QuotationNumber { get; set; }
+
         public int CustomerId { get; set; }
+
+        public string? CustomerName { get; set; }
 
         public DateTime OrderDate { get; set; }
 
         public DateTime? ExpectedDeliveryDate { get; set; }
 
         public string OrderStatus { get; set; } = "Pending";
+
+        public bool IsStockReserved { get; set; }
 
         public decimal Subtotal { get; set; }
 

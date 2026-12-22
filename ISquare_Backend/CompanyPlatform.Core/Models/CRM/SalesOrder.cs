@@ -26,6 +26,8 @@ namespace CompanyPlatform.Core.Models.CRM
         [MaxLength(50)]
         public string OrderStatus { get; set; } = "Pending";
 
+        public bool IsStockReserved { get; set; } = false;
+
         [Column(TypeName = "decimal(18,2)")]
         public decimal Subtotal { get; set; }
 

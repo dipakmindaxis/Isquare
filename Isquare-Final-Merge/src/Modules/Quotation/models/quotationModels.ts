@@ -67,6 +67,8 @@ export interface QuotationItem {
   brand?: string | null;
   specification?: string | null;
   quantity: number;
+  reservedQty?: number;
+  dispatchedQty?: number;
   unitOfMeasurementId?: number | null;
   unitName?: string | null;
   rate: number;
@@ -233,6 +235,7 @@ export interface SalesOrder {
   orderDate?: string | null;
   expectedDeliveryDate?: string | null;
   orderStatus?: string | null;
+  isStockReserved?: boolean;
   subtotal?: number;
   discountAmount?: number;
   taxableAmount?: number;
@@ -268,6 +271,8 @@ export interface SalesOrderItem {
   brand?: string | null;
   specification?: string | null;
   quantity: number;
+  reservedQty?: number;
+  dispatchedQty?: number;
   unitOfMeasurement?: string | null; // string in SalesOrderItem
   rate: number;
   discountPercentage: number;
@@ -292,6 +297,8 @@ export interface CreateSalesOrderItemDto {
   brand?: string | null;
   specification?: string | null;
   quantity: number;
+  reservedQty?: number;
+  dispatchedQty?: number;
   unitOfMeasurement?: string | null;
   rate: number;
   discountPercentage?: number;
@@ -304,6 +311,10 @@ export interface Product {
   itemCode?: string | null;
   productName: string;
   brand?: string | null;
+  productCategoryId?: number | null;
+  categoryName?: string | null;
+  model?: string | null;
+  size?: string | null;
   specification?: string | null;
   unitOfMeasurementId?: number | null;
   unitName?: string | null;
@@ -323,6 +334,8 @@ export interface Product {
   profitPercentage?: number | null;
   profit?: number | null;
   stock?: number | null;
+  reservedStock?: number;
+  availableStock?: number;
   trackStock?: boolean;
   minStock?: number | null;
   isCustom?: boolean;
@@ -333,7 +346,11 @@ export interface ProductImportRow {
   rowIndex: number;
   itemCode?: string;
   productName: string;
+  categoryName?: string;
+  productCategoryId?: number;
   brand?: string;
+  model?: string;
+  size?: string;
   specification?: string;
   defaultUom?: string;
   unitOfMeasurementId?: number;

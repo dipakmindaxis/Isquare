@@ -65,61 +65,14 @@ namespace CompanyPlatform.CRM.Services.Quotation
                    s.Equals("Cancelled", StringComparison.OrdinalIgnoreCase);
         }
 
-        private async Task SyncQuotationStockOnStatusChangeAsync(
+        private Task SyncQuotationStockOnStatusChangeAsync(
             QuotationModel quotation,
             string? oldStatus,
             string? newStatus)
         {
-            bool wasReleased = IsReleasedQuotationStatus(oldStatus);
-            bool isNowReleased = IsReleasedQuotationStatus(newStatus);
-            if (wasReleased == isNowReleased)
-                return;
-
-            var items = await _context.QuotationItems
-                .AsNoTracking()
-                .Where(i => i.QuotationId == quotation.QuotationId && !i.IsDeleted)
-                .ToListAsync();
-
-            foreach (var item in items)
-            {
-                int? productId = item.ProductId;
-                if ((!productId.HasValue || productId.Value <= 0) && !string.IsNullOrWhiteSpace(item.ItemCode))
-                {
-                    var code = item.ItemCode.Trim();
-                    productId = await _context.Products
-                        .AsNoTracking()
-                        .Where(p => !p.IsDeleted && p.IsActive && p.ItemCode == code)
-                        .Select(p => (int?)p.ProductId)
-                        .FirstOrDefaultAsync();
-                }
-
-                int qty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
-                if (!productId.HasValue || productId.Value <= 0 || qty <= 0)
-                    continue;
-
-                if (isNowReleased)
-                {
-                    await _inventoryService.ApplyQuotationStockMovementAsync(
-                        productId.Value,
-                        qty,
-                        quotation.QuotationId,
-                        quotation.QuotationNumber,
-                        "Quotation Stock In",
-                        $"Quotation {quotation.QuotationNumber} marked {newStatus}",
-                        throwIfInsufficient: false);
-                }
-                else
-                {
-                    await _inventoryService.ApplyQuotationStockMovementAsync(
-                        productId.Value,
-                        -qty,
-                        quotation.QuotationId,
-                        quotation.QuotationNumber,
-                        "Quotation Stock Out",
-                        $"Quotation {quotation.QuotationNumber} reactivated ({newStatus})",
-                        throwIfInsufficient: true);
-                }
-            }
+            // Stock reservation happens on Confirmed Sales Order and physical deduction happens on Delivery Challan Dispatch
+            // to prevent duplicate stock deductions across Quotation, Sales Order, Delivery Challan, and Invoice.
+            return Task.CompletedTask;
         }
 
         private static string GetEmployeeFullName(EmployeeModel emp)

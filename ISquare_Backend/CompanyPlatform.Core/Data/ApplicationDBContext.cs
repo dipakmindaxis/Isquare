@@ -227,6 +227,14 @@ namespace CompanyPlatform.Core.Data
         public DbSet<Product> Products { get; set; }
         public DbSet<InventoryTransaction> InventoryTransactions { get; set; }
         public DbSet<InventoryScrap> InventoryScraps { get; set; }
+        public DbSet<PurchaseOrder> PurchaseOrders { get; set; }
+        public DbSet<PurchaseOrderItem> PurchaseOrderItems { get; set; }
+        public DbSet<DeliveryChallan> DeliveryChallans { get; set; }
+        public DbSet<DeliveryChallanItem> DeliveryChallanItems { get; set; }
+        public DbSet<InventoryReturn> InventoryReturns { get; set; }
+        public DbSet<InventorySample> InventorySamples { get; set; }
+        public DbSet<StockAudit> StockAudits { get; set; }
+        public DbSet<StockAuditItem> StockAuditItems { get; set; }
 
         public DbSet<Quotation> Quotations { get; set; }
         public DbSet<QuotationItem> QuotationItems { get; set; }
@@ -717,6 +725,58 @@ namespace CompanyPlatform.Core.Data
 
             builder.Entity<InventoryScrap>()
                 .HasIndex(s => new { s.ProductId, s.ScrappedAt });
+
+            builder.Entity<Product>()
+                .HasOne(p => p.Category)
+                .WithMany()
+                .HasForeignKey(p => p.ProductCategoryId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<Product>()
+                .HasIndex(p => p.ProductCategoryId);
+
+            builder.Entity<PurchaseOrder>()
+                .HasIndex(po => po.PurchaseOrderNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<PurchaseOrderItem>()
+                .HasOne(i => i.PurchaseOrder)
+                .WithMany(p => p.Items)
+                .HasForeignKey(i => i.PurchaseOrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<DeliveryChallan>()
+                .HasIndex(dc => dc.ChallanNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<DeliveryChallanItem>()
+                .HasOne(i => i.DeliveryChallan)
+                .WithMany(dc => dc.Items)
+                .HasForeignKey(i => i.DeliveryChallanId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<InventoryReturn>()
+                .HasIndex(r => r.ReturnNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<InventorySample>()
+                .HasIndex(s => s.SampleNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<StockAudit>()
+                .HasIndex(a => a.AuditNumber)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<StockAuditItem>()
+                .HasOne(i => i.StockAudit)
+                .WithMany(a => a.Items)
+                .HasForeignKey(i => i.StockAuditId)
+                .OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

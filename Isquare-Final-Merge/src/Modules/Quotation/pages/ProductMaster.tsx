@@ -13,6 +13,7 @@ import { ProductExcelImportModal } from "../components/ProductExcelImportModal";
 import { AddProductModal } from "../components/AddProductModal";
 import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal";
 import { UnitOfMeasureMaster } from "../../RSM/Pages/Master/EnquiryMaster/UnitOfMeasure/UnitOfMeasureMaster";
+import { usePermissions } from "../../../hooks/usePermissions";
 
 export type ProductMasterTab = "products" | "uom";
 
@@ -72,6 +73,8 @@ const ProductThumbnail: React.FC<{ src?: string | null; alt: string; itemCode?: 
 };
 
 export const ProductMaster: React.FC = () => {
+  const { hasPermission } = usePermissions();
+  const canViewPurchasePrice = hasPermission("InventoryPurchasePrice", "CanView");
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTabParam = searchParams.get("tab");
   const activeTab: ProductMasterTab = useMemo(() => {
@@ -132,13 +135,19 @@ export const ProductMaster: React.FC = () => {
       if (!query) return true;
       const name = (p.productName || "").toLowerCase();
       const code = (p.itemCode || "").toLowerCase();
+      const cat = (p.categoryName || "").toLowerCase();
       const b = (p.brand || "").toLowerCase();
+      const mdl = (p.model || "").toLowerCase();
+      const sz = (p.size || "").toLowerCase();
       const spec = (p.specification || "").toLowerCase();
       const hsn = (p.hsnCode || "").toLowerCase();
       return (
         name.includes(query) ||
         code.includes(query) ||
+        cat.includes(query) ||
         b.includes(query) ||
+        mdl.includes(query) ||
+        sz.includes(query) ||
         spec.includes(query) ||
         hsn.includes(query)
       );
@@ -399,12 +408,18 @@ export const ProductMaster: React.FC = () => {
                 <th className="p-3.5 w-14 text-center border-r border-[#e06800]">Image</th>
                 <th className="p-3.5 w-24 border-r border-[#e06800]">Item Code</th>
                 <th className="p-3.5 border-r border-[#e06800]">Product Name</th>
+                <th className="p-3.5 border-r border-[#e06800]">Category</th>
                 <th className="p-3.5 border-r border-[#e06800]">Brand / Make</th>
+                <th className="p-3.5 border-r border-[#e06800]">Model / Size</th>
                 <th className="p-3.5 border-r border-[#e06800] text-center w-24">HSN Code</th>
                 <th className="p-3.5 border-r border-[#e06800]">Specification</th>
                 <th className="p-3.5 text-right border-r border-[#e06800] w-32">Standard Rate (₹)</th>
-                <th className="p-3.5 text-right border-r border-[#e06800] w-32">Purchase Rate (₹)</th>
-                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Profit %</th>
+                {canViewPurchasePrice && (
+                  <th className="p-3.5 text-right border-r border-[#e06800] w-32">Purchase Rate (₹)</th>
+                )}
+                {canViewPurchasePrice && (
+                  <th className="p-3.5 text-center border-r border-[#e06800] w-24">Profit %</th>
+                )}
                 <th className="p-3.5 text-center border-r border-[#e06800] w-24">GST Rate %</th>
                 <th className="p-3.5 text-center border-r border-[#e06800] w-24">Stock</th>
                 <th className="p-3.5 text-center border-r border-[#e06800] w-24">Min Stock</th>
@@ -414,13 +429,13 @@ export const ProductMaster: React.FC = () => {
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={14} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={16} className="p-10 text-center text-gray-400 font-medium">
                     Loading products from API...
                   </td>
                 </tr>
               ) : filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={16} className="p-10 text-center text-gray-400 font-medium">
                     No products found. Click "Add Product" to create items.
                   </td>
                 </tr>
@@ -452,7 +467,13 @@ export const ProductMaster: React.FC = () => {
                         {p.itemCode || `PRD-${p.productId}`}
                       </td>
                       <td className="p-3.5 font-bold text-gray-900">{p.productName}</td>
+                      <td className="p-3.5 text-gray-600 font-medium">
+                        {p.categoryName || "—"}
+                      </td>
                       <td className="p-3.5 text-gray-600 font-medium">{p.brand || "ISQUARE"}</td>
+                      <td className="p-3.5 text-gray-600">
+                        {[p.model, p.size].filter(Boolean).join(" / ") || "—"}
+                      </td>
                       <td className="p-3.5 text-center text-gray-700 font-medium">
                         {p.hsnCode || "—"}
                       </td>
@@ -467,12 +488,16 @@ export const ProductMaster: React.FC = () => {
                       <td className="p-3.5 text-right font-semibold text-gray-900">
                         {formatINR(p.standardRate ?? 0)}
                       </td>
-                      <td className="p-3.5 text-right font-medium text-gray-700">
-                        {p.purchaseRate != null ? formatINR(p.purchaseRate) : "—"}
-                      </td>
-                      <td className="p-3.5 text-center font-medium text-gray-700">
-                        {p.profitPercentage != null ? `${p.profitPercentage}%` : "—"}
-                      </td>
+                      {canViewPurchasePrice && (
+                        <td className="p-3.5 text-right font-medium text-gray-700">
+                          {p.purchaseRate != null ? formatINR(p.purchaseRate) : "—"}
+                        </td>
+                      )}
+                      {canViewPurchasePrice && (
+                        <td className="p-3.5 text-center font-medium text-gray-700">
+                          {p.profitPercentage != null ? `${p.profitPercentage}%` : "—"}
+                        </td>
+                      )}
                       <td className="p-3.5 text-center font-semibold text-gray-700">
                         {p.gstRate ?? 0}%
                       </td>

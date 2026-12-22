@@ -47,15 +47,22 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
 
   if (!isOpen || !item) return null;
 
+  const physicalStock = item.physicalStock ?? item.currentStock;
+  const reservedStock = item.reservedStock ?? 0;
+  const availableStock = item.availableStock ?? Math.max(0, physicalStock - reservedStock);
   const trimmedQty = quantity.trim();
   const isWholePositive = /^\d+$/.test(trimmedQty) && Number(trimmedQty) > 0;
   const parsedQty = isWholePositive ? Number(trimmedQty) : 0;
   const movementDisplay =
     parsedQty > 0 ? (actionType === "StockIn" ? `+${parsedQty}` : `-${parsedQty}`) : "0";
-  const previewStock =
+  const previewPhysical =
     actionType === "StockIn"
-      ? item.currentStock + parsedQty
-      : item.currentStock - parsedQty;
+      ? physicalStock + parsedQty
+      : physicalStock - parsedQty;
+  const previewAvailable =
+    actionType === "StockIn"
+      ? availableStock + parsedQty
+      : availableStock - parsedQty;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,13 +86,13 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
       setErrorMsg("Adjustment quantity must be at least 1.");
       return;
     }
-    if (parsedQty > MAX_INT_32 || (actionType === "StockIn" && item.currentStock + parsedQty > MAX_INT_32)) {
+    if (parsedQty > MAX_INT_32 || (actionType === "StockIn" && physicalStock + parsedQty > MAX_INT_32)) {
       setErrorMsg("Quantity exceeds the maximum allowed stock limit.");
       return;
     }
-    if (actionType === "StockOut" && parsedQty > item.currentStock) {
+    if (actionType === "StockOut" && parsedQty > availableStock) {
       setErrorMsg(
-        `Insufficient stock. Available quantity is ${item.currentStock}.`,
+        `Insufficient available stock. Physical: ${physicalStock}, Reserved: ${reservedStock}, Available: ${availableStock}.`,
       );
       return;
     }
@@ -143,10 +150,10 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
           <div className="grid grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-center">
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Before
+                Physical ({reservedStock > 0 ? `Res: ${reservedStock}` : "Before"})
               </span>
               <span className="text-lg font-bold text-[#00234a]">
-                {item.currentStock}
+                {physicalStock}
               </span>
             </div>
             <div>
@@ -163,18 +170,18 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             </div>
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                After
+                After (Avail: {Math.max(0, previewAvailable)})
               </span>
               <span
                 className={`text-lg font-bold ${
-                  previewStock < 0
+                  previewAvailable < 0
                     ? "text-rose-600"
                     : actionType === "StockIn"
                       ? "text-emerald-600"
                       : "text-amber-600"
                 }`}
               >
-                {previewStock}
+                {previewPhysical}
               </span>
             </div>
           </div>
@@ -285,7 +292,7 @@ export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSaving || (actionType === "StockOut" && item.currentStock <= 0)}
+              disabled={isSaving || (actionType === "StockOut" && availableStock <= 0)}
               className="inline-flex items-center gap-2 rounded-xl bg-[#00234a] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}

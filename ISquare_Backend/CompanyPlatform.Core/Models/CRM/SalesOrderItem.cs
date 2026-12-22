@@ -36,6 +36,10 @@ namespace CompanyPlatform.Core.Models.CRM
         [Column(TypeName = "decimal(18,3)")]
         public decimal Quantity { get; set; }
 
+        public int ReservedQty { get; set; } = 0;
+
+        public int DispatchedQty { get; set; } = 0;
+
         [MaxLength(30)]
         public string? UnitOfMeasurement { get; set; }
 

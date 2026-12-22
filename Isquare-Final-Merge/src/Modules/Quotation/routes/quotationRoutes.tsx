@@ -9,6 +9,9 @@ import QuotationDefaults from "../pages/QuotationDefaults";
 import CompanyProfile from "../pages/CompanyProfile";
 import ProductMaster from "../pages/ProductMaster";
 import InventoryMaster from "../pages/InventoryMaster";
+import PurchaseOrderMaster from "../pages/PurchaseOrderMaster";
+import SalesOrderMaster from "../pages/SalesOrderMaster";
+import DeliveryChallanMaster from "../pages/DeliveryChallanMaster";
 import QuotationStatusMaster from "../pages/QuotationStatusMaster";
 
 export const quotationRoutes: RouteObject[] = [
@@ -66,6 +69,18 @@ export const quotationRoutes: RouteObject[] = [
   {
     path: "inventory",
     element: <InventoryMaster />,
+  },
+  {
+    path: "purchase-orders",
+    element: <PurchaseOrderMaster />,
+  },
+  {
+    path: "sales-orders",
+    element: <SalesOrderMaster />,
+  },
+  {
+    path: "delivery-challans",
+    element: <DeliveryChallanMaster />,
   },
   {
     path: "quotation-status",

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import type { QuotationItem, Product } from "../models/quotationModels";
 import QuotationAccessoryRow from "./QuotationAccessoryRow";
 import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
+import { usePermissions } from "../../../hooks/usePermissions";
 import {
   calculateItemTotals,
   calculateProfitPercentage,
@@ -96,15 +97,15 @@ export function getProductProfit(src: any): number | null {
 export function getProductStock(src: any): number | null {
   if (!src) return null;
   const val =
+    src.availableStock ??
+    src.AvailableStock ??
     src.stock ??
     src.Stock ??
     src.STOCK ??
     src.stockQty ??
     src.StockQty ??
     src.stockQuantity ??
-    src.StockQuantity ??
-    src.availableStock ??
-    src.AvailableStock;
+    src.StockQuantity;
   const num = parseSafeNumeric(val);
   return num != null && Number.isFinite(num) && num >= 0 ? Math.round(num) : null;
 }
@@ -171,6 +172,8 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
   disabled = false,
   onEnterCustomItem,
 }) => {
+  const { hasPermission } = usePermissions();
+  const canViewPurchasePrice = hasPermission("InventoryPurchasePrice", "CanView");
   const uomList = useMemo(() => {
     if (availableUoms && availableUoms.length > 0) return availableUoms;
     return STANDARD_UOMS;
@@ -1359,7 +1362,7 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
         <td className="p-3 align-top w-28 min-w-[110px] border-r border-gray-100">
           {isProductSelected ? (
             <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-right text-gray-800 flex items-center justify-end select-none">
-              {displayPurchaseRate}
+              {canViewPurchasePrice ? displayPurchaseRate : "Restricted"}
             </div>
           ) : (
             <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
@@ -1370,18 +1373,20 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
         <td className="p-3 align-top w-20 min-w-[80px] border-r border-gray-100">
           {isProductSelected ? (
             <div className="w-full text-sm h-9 py-1.5 px-2 bg-gray-50 border border-gray-200 rounded-lg font-medium text-center text-gray-800 flex items-center justify-center select-none">
-              {displayProfit}
+              {canViewPurchasePrice ? displayProfit : "—"}
             </div>
           ) : (
             <div className="py-2 text-center text-sm text-gray-300 font-medium select-none">—</div>
           )}
         </td>
 
-        {/* 13. Stock (Live Read-Only from Product Master + Insufficient Stock Warning) */}
+        {/* 13. Stock (Live Read-Only Available Stock from Product Master + Insufficient Stock Warning) */}
         <td className="p-3 align-top w-24 min-w-[88px] border-r border-gray-100">
           {isProductSelected ? (
             (() => {
               const liveProduct = targetProduct || selectedProduct;
+              const physicalQty = liveProduct?.stock ?? item.stock ?? null;
+              const reservedQty = liveProduct?.reservedStock ?? 0;
               const liveStock = getProductStock(liveProduct) ?? item.stock ?? null;
               const isTracked = liveProduct?.trackStock !== false;
               const minLimit = liveProduct?.minStock ?? null;
@@ -1405,6 +1410,8 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
                 );
               }
 
+              const stockTooltip = `Physical: ${physicalQty ?? "—"} | Reserved: ${reservedQty} | Available: ${liveStock ?? "—"}`;
+
               return (
                 <div className="flex flex-col items-center gap-1">
                   <div
@@ -1417,8 +1424,8 @@ export const QuotationItemRow: React.FC<QuotationItemRowProps> = ({
                     }`}
                     title={
                       isInsufficient
-                        ? `Insufficient stock: Available ${liveStock}, Quoted ${currentQty}`
-                        : `Available Stock: ${liveStock ?? "—"}`
+                        ? `Insufficient available stock (${stockTooltip}, Quoted: ${currentQty})`
+                        : stockTooltip
                     }
                   >
                     {liveStock != null ? liveStock : "—"}

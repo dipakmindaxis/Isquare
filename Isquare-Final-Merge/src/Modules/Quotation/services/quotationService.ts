@@ -872,6 +872,16 @@ export const salesOrderService = {
   delete: async (id: number): Promise<void> => {
     await apiClient.delete(`${API_ENDPOINTS.SalesOrders}/${id}`);
   },
+
+  confirm: async (id: number): Promise<SalesOrder> => {
+    const response = await apiClient.post<SalesOrder>(`${API_ENDPOINTS.SalesOrders}/${id}/confirm`);
+    return response.data;
+  },
+
+  cancel: async (id: number): Promise<SalesOrder> => {
+    const response = await apiClient.post<SalesOrder>(`${API_ENDPOINTS.SalesOrders}/${id}/cancel`);
+    return response.data;
+  },
 };
 
 // ==========================================
@@ -1159,6 +1169,20 @@ export function mapProductFromApi(raw: any): Product {
   const itemCode = (raw.itemCode ?? raw.ItemCode ?? raw.code ?? raw.Code ?? "") || "";
   const productName = (raw.productName ?? raw.ProductName ?? raw.name ?? raw.Name ?? "") || "";
   const brand = (raw.brand ?? raw.Brand ?? "") || "";
+  const rawCategoryId = raw.productCategoryId ?? raw.ProductCategoryId;
+  const productCategoryId =
+    rawCategoryId != null && !isNaN(Number(rawCategoryId)) && Number(rawCategoryId) > 0
+      ? Number(rawCategoryId)
+      : null;
+  const rawCategoryName = raw.categoryName ?? raw.CategoryName;
+  const categoryName =
+    rawCategoryName != null && String(rawCategoryName).trim() !== ""
+      ? String(rawCategoryName).trim()
+      : null;
+  const rawModel = raw.model ?? raw.Model;
+  const model = rawModel != null && String(rawModel).trim() !== "" ? String(rawModel).trim() : null;
+  const rawSize = raw.size ?? raw.Size;
+  const size = rawSize != null && String(rawSize).trim() !== "" ? String(rawSize).trim() : null;
   const specification =
     (raw.specification ?? raw.Specification ?? raw.description ?? raw.Description ?? "") || "";
   const rawUom = raw.unitOfMeasurementId ?? raw.UnitOfMeasurementId;
@@ -1285,12 +1309,27 @@ export function mapProductFromApi(raw: any): Product {
   const rawMinStock = raw.minStock ?? raw.MinStock;
   const parsedMinStock = parseSafeNumeric(rawMinStock);
   const minStock = parsedMinStock != null ? Math.round(parsedMinStock) : null;
+  const rawReservedStock = raw.reservedStock ?? raw.ReservedStock;
+  const parsedReservedStock = parseSafeNumeric(rawReservedStock);
+  const reservedStock = parsedReservedStock != null ? Math.max(0, Math.round(parsedReservedStock)) : 0;
+  const rawAvailableStock = raw.availableStock ?? raw.AvailableStock;
+  const parsedAvailableStock = parseSafeNumeric(rawAvailableStock);
+  const availableStock =
+    parsedAvailableStock != null
+      ? Math.max(0, Math.round(parsedAvailableStock))
+      : trackStock
+        ? Math.max(0, (stock ?? 0) - reservedStock)
+        : 0;
 
   return {
     productId,
     itemCode,
     productName,
     brand,
+    productCategoryId,
+    categoryName,
+    model,
+    size,
     specification,
     unitOfMeasurementId,
     unitName,
@@ -1302,6 +1341,8 @@ export function mapProductFromApi(raw: any): Product {
     profitPercentage,
     profit: profitPercentage,
     stock,
+    reservedStock,
+    availableStock,
     trackStock,
     minStock,
     isActive: Boolean(isActive),
@@ -1355,6 +1396,12 @@ export const productService = {
       productName: payload.productName?.trim() || "",
       itemCode: payload.itemCode?.trim() || null,
       brand: payload.brand?.trim() || null,
+      productCategoryId:
+        payload.productCategoryId != null && Number(payload.productCategoryId) > 0
+          ? Number(payload.productCategoryId)
+          : null,
+      model: payload.model?.trim() || null,
+      size: payload.size?.trim() || null,
       specification: payload.specification?.trim() || null,
       unitOfMeasurementId:
         payload.unitOfMeasurementId != null ? Number(payload.unitOfMeasurementId) : 1,
@@ -1448,6 +1495,24 @@ export const productService = {
       productName: payload.productName?.trim() || "",
       itemCode: payload.itemCode != null ? payload.itemCode.trim() : "",
       brand: payload.brand?.trim() || null,
+      productCategoryId:
+        payload.productCategoryId !== undefined
+          ? payload.productCategoryId != null && Number(payload.productCategoryId) > 0
+            ? Number(payload.productCategoryId)
+            : null
+          : undefined,
+      model:
+        payload.model !== undefined
+          ? payload.model != null && payload.model.trim() !== ""
+            ? payload.model.trim()
+            : null
+          : undefined,
+      size:
+        payload.size !== undefined
+          ? payload.size != null && payload.size.trim() !== ""
+            ? payload.size.trim()
+            : null
+          : undefined,
       specification: payload.specification?.trim() || null,
       unitOfMeasurementId:
         payload.unitOfMeasurementId != null ? Number(payload.unitOfMeasurementId) : 1,

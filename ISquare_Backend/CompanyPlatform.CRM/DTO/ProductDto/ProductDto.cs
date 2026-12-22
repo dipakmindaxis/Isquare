@@ -13,6 +13,14 @@ namespace CompanyPlatform.CRM.DTO.Product
 
         public string? Brand { get; set; }
 
+        public int? ProductCategoryId { get; set; }
+
+        public string? CategoryName { get; set; }
+
+        public string? Model { get; set; }
+
+        public string? Size { get; set; }
+
         public string? Specification { get; set; }
 
         public int? UnitOfMeasurementId { get; set; }
@@ -45,6 +53,11 @@ namespace CompanyPlatform.CRM.DTO.Product
 
         [Range(0, int.MaxValue)]
         public int? Stock { get; set; }
+
+        [Range(0, int.MaxValue)]
+        public int ReservedStock { get; set; } = 0;
+
+        public int AvailableStock { get; set; }
 
         public bool TrackStock { get; set; } = true;
 

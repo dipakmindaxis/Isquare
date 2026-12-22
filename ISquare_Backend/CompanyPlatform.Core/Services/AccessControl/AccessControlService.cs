@@ -18,7 +18,12 @@ namespace CompanyPlatform.Core.Services.AccessControl
             {
                 ["RSM"] = new List<string>
                 {
-                    "Dashboard"
+                    "Dashboard",
+                    "Inventory",
+                    "InventoryPurchasePrice",
+                    "SalesOrder",
+                    "PurchaseOrder",
+                    "DeliveryChallan"
                 },
 
                 ["HRMS"] = new List<string>

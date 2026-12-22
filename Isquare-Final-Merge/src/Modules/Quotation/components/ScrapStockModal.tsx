@@ -41,10 +41,13 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
 
   if (!isOpen || !item) return null;
 
+  const physicalStock = item.physicalStock ?? item.currentStock;
+  const reservedStock = item.reservedStock ?? 0;
+  const availableStock = item.availableStock ?? Math.max(0, physicalStock - reservedStock);
   const trimmedQty = quantity.trim();
   const isWholePositive = /^\d+$/.test(trimmedQty) && Number(trimmedQty) > 0;
   const parsedQty = isWholePositive ? Number(trimmedQty) : 0;
-  const remainingStock = item.currentStock - parsedQty;
+  const remainingStock = availableStock - parsedQty;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,9 +67,9 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
       setErrorMsg("Scrap quantity must be at least 1.");
       return;
     }
-    if (parsedQty > item.currentStock) {
+    if (parsedQty > availableStock) {
       setErrorMsg(
-        `Insufficient stock to scrap. Available quantity is ${item.currentStock}.`,
+        `Insufficient available stock to scrap. Physical: ${physicalStock}, Reserved: ${reservedStock}, Available: ${availableStock}.`,
       );
       return;
     }
@@ -136,7 +139,8 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
               </p>
               <p className="text-xs text-rose-700">
                 Warning: Scrapping permanently deducts units from stock. Available:{" "}
-                <span className="font-bold">{item.currentStock}</span> Units
+                <span className="font-bold">{availableStock}</span> Units
+                {reservedStock > 0 ? ` (Reserved: ${reservedStock})` : ""}
               </p>
             </div>
           </div>
@@ -147,7 +151,7 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
                 Available
               </span>
               <span className="text-lg font-bold text-[#00234a]">
-                {item.currentStock}
+                {availableStock}
               </span>
             </div>
             <div>
@@ -179,7 +183,7 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
             <input
               type="number"
               min="1"
-              max={Math.max(1, item.currentStock)}
+              max={Math.max(1, availableStock)}
               step="1"
               value={quantity}
               onChange={(e) => {
@@ -225,7 +229,7 @@ export const ScrapStockModal: React.FC<ScrapStockModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSaving || item.currentStock <= 0}
+              disabled={isSaving || availableStock <= 0}
               className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60 cursor-pointer"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}

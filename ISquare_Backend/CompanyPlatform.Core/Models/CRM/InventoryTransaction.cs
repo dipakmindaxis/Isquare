@@ -28,9 +28,18 @@ namespace CompanyPlatform.Core.Models.CRM
         [StringLength(100)]
         public string? ReferenceNo { get; set; }
 
+        [StringLength(40)]
+        public string? ReferenceType { get; set; }
+
         public int? QuotationId { get; set; }
 
         public int? InvoiceId { get; set; }
+
+        public int? SalesOrderId { get; set; }
+
+        public int? PurchaseOrderId { get; set; }
+
+        public int? DeliveryChallanId { get; set; }
 
         [StringLength(500)]
         public string? Remarks { get; set; }
