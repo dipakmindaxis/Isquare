@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using CompanyPlatform.Core.Data;
+using CompanyPlatform.Core.Models.CRM;
 using CompanyPlatform.Core.Repository;
 using CompanyPlatform.CRM.DTO.Quotation;
 
@@ -39,13 +41,32 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
 
         public async Task<IEnumerable<SalesOrderDto>> GetAllAsync()
         {
-            var orders = await _repository.GetAll();
-
-            return orders
+            var orders = (await _repository.GetAll())
                 .Where(x => !x.IsDeleted)
                 .OrderByDescending(x => x.OrderDate)
-                .Select(MapToDto)
                 .ToList();
+
+            var customerMap = await _context.Companies
+                .AsNoTracking()
+                .ToDictionaryAsync(
+                    c => c.CompanyId,
+                    c => !string.IsNullOrWhiteSpace(c.CustomerName) ? c.CustomerName : c.CompanyName);
+
+            var quotationIds = orders.Where(o => o.QuotationId.HasValue).Select(o => o.QuotationId!.Value).Distinct().ToList();
+            var quotationMap = quotationIds.Count > 0
+                ? await _context.Quotations
+                    .AsNoTracking()
+                    .Where(q => quotationIds.Contains(q.QuotationId))
+                    .ToDictionaryAsync(q => q.QuotationId, q => q.QuotationNumber ?? string.Empty)
+                : new Dictionary<int, string>();
+
+            return orders.Select(o =>
+            {
+                var dto = MapToDto(o);
+                dto.CustomerName = customerMap.TryGetValue(o.CustomerId, out var cName) ? cName : null;
+                dto.QuotationNumber = o.QuotationId.HasValue && quotationMap.TryGetValue(o.QuotationId.Value, out var qNum) ? qNum : null;
+                return dto;
+            }).ToList();
         }
 
         public async Task<SalesOrderDto?> GetByIdAsync(int id)
@@ -55,7 +76,21 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
             if (order == null || order.IsDeleted)
                 return null;
 
-            return MapToDto(order);
+            var dto = MapToDto(order);
+            dto.CustomerName = await _context.Companies
+                .AsNoTracking()
+                .Where(c => c.CompanyId == order.CustomerId)
+                .Select(c => !string.IsNullOrWhiteSpace(c.CustomerName) ? c.CustomerName : c.CompanyName)
+                .FirstOrDefaultAsync();
+            if (order.QuotationId.HasValue)
+            {
+                dto.QuotationNumber = await _context.Quotations
+                    .AsNoTracking()
+                    .Where(q => q.QuotationId == order.QuotationId.Value)
+                    .Select(q => q.QuotationNumber)
+                    .FirstOrDefaultAsync();
+            }
+            return dto;
         }
 
 
@@ -432,11 +467,209 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
             return MapToDto(order);
         }
 
+        public async Task<SalesOrderDto> ConfirmAsync(int id, int? userId, string? userName)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            var order = await _context.SalesOrders
+                .FirstOrDefaultAsync(x => x.SalesOrderId == id && !x.IsDeleted);
+
+            if (order == null)
+                throw new KeyNotFoundException("Sales order not found.");
+
+            if (order.OrderStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase) ||
+                order.OrderStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Cannot confirm a sales order in '{order.OrderStatus}' status.");
+            }
+
+            if (order.IsStockReserved && order.OrderStatus.Equals("Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                await transaction.CommitAsync();
+                return (await GetByIdAsync(order.SalesOrderId))!;
+            }
+
+            var items = await _context.SalesOrderItems
+                .Where(x => x.SalesOrderId == order.SalesOrderId && !x.IsDeleted)
+                .ToListAsync();
+
+            var productIds = items
+                .Where(i => i.ProductId.HasValue && i.ProductId.Value > 0)
+                .Select(i => i.ProductId!.Value)
+                .Distinct()
+                .OrderBy(pid => pid)
+                .ToList();
+
+            foreach (int pid in productIds)
+            {
+                if (_context.Database.IsRelational())
+                {
+                    string lockResource = $"Inventory_Product_{pid}";
+                    await _context.Database.ExecuteSqlInterpolatedAsync(
+                        $"EXEC sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000");
+                }
+            }
+
+            var products = await _context.Products
+                .Where(p => productIds.Contains(p.ProductId) && !p.IsDeleted)
+                .ToDictionaryAsync(p => p.ProductId);
+
+            DateTime now = DateTime.UtcNow;
+            string? cleanUser = string.IsNullOrWhiteSpace(userName) ? null : userName.Trim();
+
+            foreach (var item in items)
+            {
+                if (!item.ProductId.HasValue || item.ProductId.Value <= 0)
+                    continue;
+
+                if (!products.TryGetValue(item.ProductId.Value, out var product) || !product.TrackStock)
+                    continue;
+
+                int orderedQty = (int)Math.Round(item.Quantity, MidpointRounding.AwayFromZero);
+                int remainingToReserve = Math.Max(0, orderedQty - item.DispatchedQty - item.ReservedQty);
+                if (remainingToReserve <= 0)
+                    continue;
+
+                int physical = product.Stock ?? 0;
+                int reserved = Math.Max(0, product.ReservedStock);
+                int available = Math.Max(0, physical - reserved);
+
+                if (remainingToReserve > available)
+                {
+                    throw new InvalidOperationException(
+                        $"Insufficient available stock to confirm order for '{product.ProductName}'. Available: {available}, Required: {remainingToReserve}.");
+                }
+
+                product.ReservedStock = checked(reserved + remainingToReserve);
+                item.ReservedQty += remainingToReserve;
+                item.UpdatedAt = now;
+
+                _context.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    ProductId = product.ProductId,
+                    TransactionType = "Stock Reserved",
+                    Quantity = remainingToReserve,
+                    PreviousStock = physical,
+                    NewStock = physical,
+                    ReferenceNo = order.SalesOrderNumber,
+                    ReferenceType = "SalesOrder",
+                    SalesOrderId = order.SalesOrderId,
+                    Remarks = $"Reserved {remainingToReserve} unit(s) for Sales Order {order.SalesOrderNumber}",
+                    CreatedBy = userId,
+                    CreatedByName = cleanUser,
+                    CreatedAt = now,
+                    IsDeleted = false
+                });
+            }
+
+            order.OrderStatus = "Confirmed";
+            order.IsStockReserved = true;
+            order.UpdatedAt = now;
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return (await GetByIdAsync(order.SalesOrderId))!;
+        }
+
+        public async Task<SalesOrderDto> CancelAsync(int id, int? userId, string? userName)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            var order = await _context.SalesOrders
+                .FirstOrDefaultAsync(x => x.SalesOrderId == id && !x.IsDeleted);
+
+            if (order == null)
+                throw new KeyNotFoundException("Sales order not found.");
+
+            if (order.OrderStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("A completed sales order cannot be cancelled.");
+
+            await ReleaseReservedStockForOrderAsync(order, userId, userName, "Cancelled");
+            order.OrderStatus = "Cancelled";
+            order.IsStockReserved = false;
+            order.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return (await GetByIdAsync(order.SalesOrderId))!;
+        }
+
+        private async Task ReleaseReservedStockForOrderAsync(
+            SalesOrderModel order,
+            int? userId,
+            string? userName,
+            string reasonTag)
+        {
+            var items = await _context.SalesOrderItems
+                .Where(x => x.SalesOrderId == order.SalesOrderId && !x.IsDeleted && x.ReservedQty > 0)
+                .ToListAsync();
+
+            var productIds = items
+                .Where(i => i.ProductId.HasValue && i.ProductId.Value > 0)
+                .Select(i => i.ProductId!.Value)
+                .Distinct()
+                .OrderBy(pid => pid)
+                .ToList();
+
+            foreach (int pid in productIds)
+            {
+                if (_context.Database.IsRelational())
+                {
+                    string lockResource = $"Inventory_Product_{pid}";
+                    await _context.Database.ExecuteSqlInterpolatedAsync(
+                        $"EXEC sp_getapplock @Resource = {lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000");
+                }
+            }
+
+            var products = productIds.Count > 0
+                ? await _context.Products
+                    .Where(p => productIds.Contains(p.ProductId) && !p.IsDeleted)
+                    .ToDictionaryAsync(p => p.ProductId)
+                : new Dictionary<int, CompanyPlatform.Core.Models.CRM.Product>();
+
+            DateTime now = DateTime.UtcNow;
+            string? cleanUser = string.IsNullOrWhiteSpace(userName) ? null : userName.Trim();
+
+            foreach (var item in items)
+            {
+                int releaseQty = item.ReservedQty;
+                if (item.ProductId.HasValue && products.TryGetValue(item.ProductId.Value, out var product))
+                {
+                    product.ReservedStock = Math.Max(0, product.ReservedStock - releaseQty);
+                    int physical = product.Stock ?? 0;
+
+                    _context.InventoryTransactions.Add(new InventoryTransaction
+                    {
+                        ProductId = product.ProductId,
+                        TransactionType = "Reservation Released",
+                        Quantity = releaseQty,
+                        PreviousStock = physical,
+                        NewStock = physical,
+                        ReferenceNo = order.SalesOrderNumber,
+                        ReferenceType = "SalesOrder",
+                        SalesOrderId = order.SalesOrderId,
+                        Remarks = $"Released {releaseQty} reserved unit(s) ({reasonTag}) for {order.SalesOrderNumber}",
+                        CreatedBy = userId,
+                        CreatedByName = cleanUser,
+                        CreatedAt = now,
+                        IsDeleted = false
+                    });
+                }
+                item.ReservedQty = 0;
+                item.UpdatedAt = now;
+            }
+        }
+
         public async Task<bool> DeleteAsync(int id)
         {
-            var order = await _repository.GetByIdAsync(id);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-            if (order == null || order.IsDeleted)
+            var order = await _context.SalesOrders
+                .FirstOrDefaultAsync(x => x.SalesOrderId == id && !x.IsDeleted);
+
+            if (order == null)
                 return false;
 
             if (order.OrderStatus.Equals(
@@ -447,11 +680,18 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
                     "A completed sales order cannot be deleted.");
             }
 
+            if (order.IsStockReserved)
+            {
+                await ReleaseReservedStockForOrderAsync(order, null, null, "Deleted");
+                order.IsStockReserved = false;
+            }
+
             order.IsDeleted = true;
             order.IsActive = false;
             order.UpdatedAt = DateTime.UtcNow;
 
-            await _repository.Update(order);
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return true;
         }
@@ -467,6 +707,7 @@ namespace CompanyPlatform.CRM.Services.SalesOrder
                 OrderDate = model.OrderDate,
                 ExpectedDeliveryDate = model.ExpectedDeliveryDate,
                 OrderStatus = model.OrderStatus,
+                IsStockReserved = model.IsStockReserved,
                 Subtotal = model.Subtotal,
                 DiscountAmount = model.DiscountAmount,
                 TaxableAmount = model.TaxableAmount,

@@ -11,6 +11,10 @@ namespace CompanyPlatform.CRM.DTO.Product
         public string ProductName { get; set; } = string.Empty;
 
         public string? Brand { get; set; }
+        public string? CategoryName { get; set; }
+        public int? ProductCategoryId { get; set; }
+        public string? Model { get; set; }
+        public string? Size { get; set; }
         public string? Specification { get; set; }
         public string? DefaultUom { get; set; }
         public int? UnitOfMeasurementId { get; set; }

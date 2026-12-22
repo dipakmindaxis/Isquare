@@ -21,6 +21,17 @@ namespace CompanyPlatform.Core.Models.CRM
         [StringLength(100)]
         public string? Brand { get; set; }
 
+        public int? ProductCategoryId { get; set; }
+
+        [ForeignKey(nameof(ProductCategoryId))]
+        public virtual ProductCategory? Category { get; set; }
+
+        [StringLength(100)]
+        public string? Model { get; set; }
+
+        [StringLength(50)]
+        public string? Size { get; set; }
+
         [StringLength(1000)]
         public string? Specification { get; set; }
 
@@ -42,6 +53,9 @@ namespace CompanyPlatform.Core.Models.CRM
         public decimal? ProfitPercentage { get; set; }
 
         public int? Stock { get; set; }
+
+        [DefaultValue(0)]
+        public int ReservedStock { get; set; } = 0;
 
         [DefaultValue(true)]
         public bool TrackStock { get; set; } = true;

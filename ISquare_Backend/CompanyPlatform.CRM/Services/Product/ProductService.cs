@@ -58,35 +58,66 @@ namespace CompanyPlatform.CRM.Services.Product
             return $"PRD-{maxNumber + 1:D3}";
         }
 
+        private async Task<Dictionary<int, string>> GetCategoryNameMapAsync()
+        {
+            if (_context == null)
+                return new Dictionary<int, string>();
+
+            return await _context.ProductCategories
+                .AsNoTracking()
+                .Where(c => !c.ProductCategoryIsDeleted)
+                .ToDictionaryAsync(c => c.ProductCategoryId, c => c.ProductCategoryName);
+        }
+
+        private static ProductDto MapToDto(ProductModel x, IReadOnlyDictionary<int, string> categoryNames)
+        {
+            int physicalStock = x.Stock ?? 0;
+            int reservedStock = Math.Max(0, x.ReservedStock);
+            int availableStock = x.TrackStock ? Math.Max(0, physicalStock - reservedStock) : 0;
+            string? categoryName = x.ProductCategoryId.HasValue &&
+                categoryNames.TryGetValue(x.ProductCategoryId.Value, out var name)
+                    ? name
+                    : null;
+
+            return new ProductDto
+            {
+                ProductId = x.ProductId,
+                ItemCode = x.ItemCode,
+                ProductName = x.ProductName,
+                Brand = x.Brand,
+                ProductCategoryId = x.ProductCategoryId,
+                CategoryName = categoryName,
+                Model = x.Model,
+                Size = x.Size,
+                Specification = x.Specification,
+                UnitOfMeasurementId = x.UnitOfMeasurementId,
+                StandardRate = x.StandardRate,
+                GSTRate = x.GSTRate,
+                HsnCode = x.HsnCode,
+                PurchaseRate = x.PurchaseRate,
+                ProfitPercentage = x.ProfitPercentage,
+                Stock = x.Stock,
+                ReservedStock = reservedStock,
+                AvailableStock = availableStock,
+                TrackStock = x.TrackStock,
+                MinStock = x.MinStock,
+                ProductImage = x.ProductImage,
+                IsActive = x.IsActive,
+                IsDeleted = x.IsDeleted
+            };
+        }
+
         // GET ALL
         public async Task<IEnumerable<ProductDto>> GetAllProductsAsync()
         {
             _logger.LogInformation("Fetching active products.");
 
             var products = await _repository.GetAll();
+            var categoryNames = await GetCategoryNameMapAsync();
 
             return products
                 .Where(x => !x.IsDeleted)
-                .Select(x => new ProductDto
-                {
-                    ProductId = x.ProductId,
-                    ItemCode = x.ItemCode,
-                    ProductName = x.ProductName,
-                    Brand = x.Brand,
-                    Specification = x.Specification,
-                    UnitOfMeasurementId = x.UnitOfMeasurementId,
-                    StandardRate = x.StandardRate,
-                    GSTRate = x.GSTRate,
-                    HsnCode = x.HsnCode,
-                    PurchaseRate = x.PurchaseRate,
-                    ProfitPercentage = x.ProfitPercentage,
-                    Stock = x.Stock,
-                    TrackStock = x.TrackStock,
-                    MinStock = x.MinStock,
-                    ProductImage = x.ProductImage,
-                    IsActive = x.IsActive,
-                    IsDeleted = x.IsDeleted
-                })
+                .Select(x => MapToDto(x, categoryNames))
                 .ToList();
         }
 
@@ -101,26 +132,8 @@ namespace CompanyPlatform.CRM.Services.Product
             if (product == null || product.IsDeleted)
                 return null;
 
-            return new ProductDto
-            {
-                ProductId = product.ProductId,
-                ItemCode = product.ItemCode,
-                ProductName = product.ProductName,
-                Brand = product.Brand,
-                Specification = product.Specification,
-                UnitOfMeasurementId = product.UnitOfMeasurementId,
-                StandardRate = product.StandardRate,
-                GSTRate = product.GSTRate,
-                HsnCode = product.HsnCode,
-                PurchaseRate = product.PurchaseRate,
-                ProfitPercentage = product.ProfitPercentage,
-                Stock = product.Stock,
-                TrackStock = product.TrackStock,
-                MinStock = product.MinStock,
-                ProductImage = product.ProductImage,
-                IsActive = product.IsActive,
-                IsDeleted = product.IsDeleted
-            };
+            var categoryNames = await GetCategoryNameMapAsync();
+            return MapToDto(product, categoryNames);
         }
 
         // CREATE
@@ -136,6 +149,9 @@ namespace CompanyPlatform.CRM.Services.Product
                 ItemCode = generatedCode,
                 ProductName = dto.ProductName,
                 Brand = dto.Brand,
+                ProductCategoryId = dto.ProductCategoryId,
+                Model = string.IsNullOrWhiteSpace(dto.Model) ? null : dto.Model.Trim(),
+                Size = string.IsNullOrWhiteSpace(dto.Size) ? null : dto.Size.Trim(),
                 Specification = dto.Specification,
                 UnitOfMeasurementId = dto.UnitOfMeasurementId,
                 StandardRate = dto.StandardRate,
@@ -144,6 +160,7 @@ namespace CompanyPlatform.CRM.Services.Product
                 PurchaseRate = dto.PurchaseRate,
                 ProfitPercentage = dto.ProfitPercentage,
                 Stock = dto.Stock,
+                ReservedStock = 0,
                 TrackStock = dto.TrackStock,
                 MinStock = dto.MinStock,
                 ProductImage = dto.ProductImage ?? dto.ProductImagePath,
@@ -163,6 +180,7 @@ namespace CompanyPlatform.CRM.Services.Product
                     PreviousStock = 0,
                     NewStock = product.Stock.Value,
                     ReferenceNo = product.ItemCode,
+                    ReferenceType = "Opening Stock",
                     Remarks = "Initial opening stock on product creation.",
                     CreatedAt = DateTime.UtcNow,
                     IsDeleted = false
@@ -170,19 +188,8 @@ namespace CompanyPlatform.CRM.Services.Product
                 await _context.SaveChangesAsync();
             }
 
-            dto.ProductId = product.ProductId;
-            dto.ItemCode = product.ItemCode;
-            dto.HsnCode = product.HsnCode;
-            dto.PurchaseRate = product.PurchaseRate;
-            dto.ProfitPercentage = product.ProfitPercentage;
-            dto.Stock = product.Stock;
-            dto.TrackStock = product.TrackStock;
-            dto.MinStock = product.MinStock;
-            dto.ProductImage = product.ProductImage;
-            dto.IsActive = product.IsActive;
-            dto.IsDeleted = product.IsDeleted;
-
-            return dto;
+            var categoryNames = await GetCategoryNameMapAsync();
+            return MapToDto(product, categoryNames);
         }
 
         // UPDATE
@@ -202,6 +209,9 @@ namespace CompanyPlatform.CRM.Services.Product
 
             product.ProductName = dto.ProductName;
             product.Brand = dto.Brand;
+            product.ProductCategoryId = dto.ProductCategoryId;
+            product.Model = string.IsNullOrWhiteSpace(dto.Model) ? null : dto.Model.Trim();
+            product.Size = string.IsNullOrWhiteSpace(dto.Size) ? null : dto.Size.Trim();
             product.Specification = dto.Specification;
             product.UnitOfMeasurementId = dto.UnitOfMeasurementId;
             product.StandardRate = dto.StandardRate;
@@ -229,6 +239,7 @@ namespace CompanyPlatform.CRM.Services.Product
                     PreviousStock = oldStock,
                     NewStock = newStock,
                     ReferenceNo = product.ItemCode,
+                    ReferenceType = "Product Master",
                     Remarks = "Stock updated via Product Master.",
                     CreatedAt = DateTime.UtcNow,
                     IsDeleted = false
@@ -572,6 +583,23 @@ namespace CompanyPlatform.CRM.Services.Product
                 }
             }
 
+            var categoryNames = await GetCategoryNameMapAsync();
+            var categoryLookup = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (_context != null)
+            {
+                var categories = await _context.ProductCategories
+                    .AsNoTracking()
+                    .Where(c => !c.ProductCategoryIsDeleted)
+                    .ToListAsync();
+                foreach (var c in categories)
+                {
+                    if (!string.IsNullOrWhiteSpace(c.ProductCategoryName))
+                        categoryLookup[c.ProductCategoryName.Trim()] = c.ProductCategoryId;
+                    if (!string.IsNullOrWhiteSpace(c.ProductCategoryCode))
+                        categoryLookup[c.ProductCategoryCode.Trim()] = c.ProductCategoryId;
+                }
+            }
+
             var seenNamesInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var productsToAdd = new List<ProductModel>();
 
@@ -704,11 +732,21 @@ namespace CompanyPlatform.CRM.Services.Product
                     else if (uomLower.StartsWith("ltr") || uomLower.StartsWith("liter")) uomId = 8;
                 }
 
+                int? categoryId = row.ProductCategoryId;
+                if (!categoryId.HasValue && !string.IsNullOrWhiteSpace(row.CategoryName) &&
+                    categoryLookup.TryGetValue(row.CategoryName.Trim(), out int matchedCatId))
+                {
+                    categoryId = matchedCatId;
+                }
+
                 var entity = new ProductModel
                 {
                     ItemCode = code,
                     ProductName = row.ProductName.Trim(),
                     Brand = row.Brand?.Trim(),
+                    ProductCategoryId = categoryId,
+                    Model = string.IsNullOrWhiteSpace(row.Model) ? null : row.Model.Trim(),
+                    Size = string.IsNullOrWhiteSpace(row.Size) ? null : row.Size.Trim(),
                     Specification = row.Specification?.Trim(),
                     UnitOfMeasurementId = uomId,
                     StandardRate = row.StandardRate,
@@ -717,6 +755,7 @@ namespace CompanyPlatform.CRM.Services.Product
                     PurchaseRate = row.PurchaseRate,
                     ProfitPercentage = row.ProfitPercentage,
                     Stock = row.Stock,
+                    ReservedStock = 0,
                     TrackStock = true,
                     ProductImage = row.ProductImage?.Trim(),
                     IsActive = true,
@@ -748,6 +787,7 @@ namespace CompanyPlatform.CRM.Services.Product
                                 PreviousStock = 0,
                                 NewStock = p.Stock.Value,
                                 ReferenceNo = p.ItemCode,
+                                ReferenceType = "Opening Stock",
                                 Remarks = "Opening stock added via Excel import.",
                                 CreatedAt = DateTime.UtcNow,
                                 IsDeleted = false
@@ -776,26 +816,7 @@ namespace CompanyPlatform.CRM.Services.Product
                 }
 
                 result.SuccessCount = productsToAdd.Count;
-                result.ImportedProducts = productsToAdd.Select(p => new ProductDto
-                {
-                    ProductId = p.ProductId,
-                    ItemCode = p.ItemCode,
-                    ProductName = p.ProductName,
-                    Brand = p.Brand,
-                    Specification = p.Specification,
-                    UnitOfMeasurementId = p.UnitOfMeasurementId,
-                    StandardRate = p.StandardRate,
-                    GSTRate = p.GSTRate,
-                    HsnCode = p.HsnCode,
-                    PurchaseRate = p.PurchaseRate,
-                    ProfitPercentage = p.ProfitPercentage,
-                    Stock = p.Stock,
-                    TrackStock = p.TrackStock,
-                    MinStock = p.MinStock,
-                    ProductImage = p.ProductImage,
-                    IsActive = p.IsActive,
-                    IsDeleted = p.IsDeleted
-                }).ToList();
+                result.ImportedProducts = productsToAdd.Select(p => MapToDto(p, categoryNames)).ToList();
             }
 
             result.Message = $"Import completed: {result.SuccessCount} imported, {result.DuplicateCount} duplicates, {result.FailedCount} failed.";

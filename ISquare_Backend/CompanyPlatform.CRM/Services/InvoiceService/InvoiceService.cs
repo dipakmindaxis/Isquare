@@ -103,6 +103,8 @@ namespace CompanyPlatform.CRM.Services.InvoiceService
                 {
                     InvoiceId = x.InvoiceId,
                     CompanyId = x.CompanyId,
+                    SalesOrderId = x.SalesOrderId,
+                    DeliveryChallanId = x.DeliveryChallanId,
                     InvoiceNumber = x.InvoiceNumber,
                     InvoiceDate = x.InvoiceDate,
                     ClientTypeId = x.ClientTypeId,
@@ -136,6 +138,8 @@ namespace CompanyPlatform.CRM.Services.InvoiceService
             {
                 InvoiceId = invoice.InvoiceId,
                 CompanyId = invoice.CompanyId,
+                SalesOrderId = invoice.SalesOrderId,
+                DeliveryChallanId = invoice.DeliveryChallanId,
                 InvoiceNumber = invoice.InvoiceNumber,
                 InvoiceDate = invoice.InvoiceDate,
                 ClientTypeId = invoice.ClientTypeId,
@@ -177,6 +181,8 @@ namespace CompanyPlatform.CRM.Services.InvoiceService
             var invoice = new Invoice
             {
                 CompanyId = dto.CompanyId,
+                SalesOrderId = dto.SalesOrderId,
+                DeliveryChallanId = dto.DeliveryChallanId,
                 InvoiceNumber = dto.InvoiceNumber,
                 InvoiceDate = dto.InvoiceDate,
                 ClientTypeId = dto.ClientTypeId,
@@ -221,6 +227,8 @@ namespace CompanyPlatform.CRM.Services.InvoiceService
             }
 
             invoice.CompanyId = dto.CompanyId;
+            invoice.SalesOrderId = dto.SalesOrderId;
+            invoice.DeliveryChallanId = dto.DeliveryChallanId;
             if (!string.IsNullOrWhiteSpace(dto.InvoiceNumber))
             {
                 invoice.InvoiceNumber = dto.InvoiceNumber;

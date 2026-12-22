@@ -52,9 +52,15 @@ namespace CompanyPlatform.CRM.Controllers
         }
 
         [HttpGet("summary")]
-        public async Task<IActionResult> GetSummary([FromQuery] string? status = null)
+        public async Task<IActionResult> GetSummary(
+            [FromQuery] string? status = null,
+            [FromQuery] int? categoryId = null,
+            [FromQuery] string? brand = null,
+            [FromQuery] string? model = null,
+            [FromQuery] string? size = null,
+            [FromQuery] string? search = null)
         {
-            var summary = await _inventoryService.GetSummaryAsync(status);
+            var summary = await _inventoryService.GetSummaryAsync(status, categoryId, brand, model, size, search);
             return Ok(summary);
         }
 
@@ -142,6 +148,125 @@ namespace CompanyPlatform.CRM.Controllers
                 _logger.LogError(ex, "Error scrapping stock for Product {ProductId}", dto.ProductId);
                 return StatusCode(500, new { message = "An error occurred while scrapping stock." });
             }
+        }
+
+        [HttpGet("dashboard")]
+        public async Task<IActionResult> GetDashboard()
+        {
+            return Ok(await _inventoryService.GetDashboardAsync());
+        }
+
+        [HttpGet("returns")]
+        public async Task<IActionResult> GetReturns([FromQuery] string? returnType = null)
+        {
+            return Ok(await _inventoryService.GetReturnsAsync(returnType));
+        }
+
+        [HttpPost("returns")]
+        public async Task<IActionResult> CreateReturn([FromBody] CreateInventoryReturnDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            try
+            {
+                var (userId, userName) = await GetCurrentActorAsync();
+                var created = await _inventoryService.CreateReturnAsync(dto, userId, userName);
+                return Ok(created);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
+        [HttpGet("samples")]
+        public async Task<IActionResult> GetSamples()
+        {
+            return Ok(await _inventoryService.GetSamplesAsync());
+        }
+
+        [HttpPost("samples")]
+        public async Task<IActionResult> IssueSample([FromBody] CreateInventorySampleDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            try
+            {
+                var (userId, userName) = await GetCurrentActorAsync();
+                var created = await _inventoryService.IssueSampleAsync(dto, userId, userName);
+                return Ok(created);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
+        [HttpPost("samples/{id:int}/return")]
+        public async Task<IActionResult> ReturnSample(int id, [FromBody] ReturnInventorySampleDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            try
+            {
+                var (userId, userName) = await GetCurrentActorAsync();
+                var updated = await _inventoryService.ReturnSampleAsync(id, dto, userId, userName);
+                return Ok(updated);
+            }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
+        [HttpPost("samples/{id:int}/close")]
+        public async Task<IActionResult> CloseSample(int id)
+        {
+            var (userId, userName) = await GetCurrentActorAsync();
+            bool ok = await _inventoryService.CloseSampleAsync(id, userId, userName);
+            return ok ? Ok(new { message = "Sample closed." }) : NotFound(new { message = "Sample not found." });
+        }
+
+        [HttpGet("audits")]
+        public async Task<IActionResult> GetAudits()
+        {
+            return Ok(await _inventoryService.GetAuditsAsync());
+        }
+
+        [HttpGet("audits/{id:int}")]
+        public async Task<IActionResult> GetAuditById(int id)
+        {
+            var audit = await _inventoryService.GetAuditByIdAsync(id);
+            return audit == null ? NotFound(new { message = "Stock audit not found." }) : Ok(audit);
+        }
+
+        [HttpPost("audits")]
+        public async Task<IActionResult> CreateAudit([FromBody] CreateStockAuditDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            try
+            {
+                var (userId, userName) = await GetCurrentActorAsync();
+                var created = await _inventoryService.CreateAuditAsync(dto, userId, userName);
+                return Ok(created);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        }
+
+        [HttpGet("valuation")]
+        public async Task<IActionResult> GetValuation()
+        {
+            return Ok(await _inventoryService.GetValuationAsync());
+        }
+
+        [HttpGet("ageing")]
+        public async Task<IActionResult> GetAgeing()
+        {
+            return Ok(await _inventoryService.GetAgeingAsync());
+        }
+
+        [HttpPost("bulk-adjust")]
+        public async Task<IActionResult> BulkAdjust([FromBody] List<BulkStockImportRowDto> rows)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            var (userId, userName) = await GetCurrentActorAsync();
+            var result = await _inventoryService.BulkImportAdjustmentsAsync(rows, userId, userName);
+            return Ok(result);
         }
     }
 }

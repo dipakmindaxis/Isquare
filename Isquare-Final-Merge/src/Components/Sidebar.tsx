@@ -252,6 +252,7 @@ export const rsmMenuConfig: MenuItem[] = [
     icon: <Package />,
     label: "INVENTORY",
     to: "/rsm/inventory",
+    formName: "Inventory",
   },
 
   {

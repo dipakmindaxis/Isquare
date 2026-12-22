@@ -14,6 +14,10 @@ import {
 } from "../services/quotationService";
 import type { Product } from "../models/quotationModels";
 import { STANDARD_UOMS } from "../utils/quotationCalculations";
+import {
+  getAllProductCategories,
+  type ProductCategoryItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
@@ -39,7 +43,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   // Form fields
   const [itemCode, setItemCode] = useState<string>("");
   const [productName, setProductName] = useState<string>("");
+  const [productCategoryId, setProductCategoryId] = useState<number | "">("");
+  const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [brand, setBrand] = useState<string>("");
+  const [model, setModel] = useState<string>("");
+  const [size, setSize] = useState<string>("");
   const [specification, setSpecification] = useState<string>("");
   const [standardRate, setStandardRate] = useState<number>(0);
   const [gstRate, setGstRate] = useState<number>(18);
@@ -59,6 +67,26 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [imagePreviewError, setImagePreviewError] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Load active product categories dynamically when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    getAllProductCategories().then((list) => {
+      if (cancelled) return;
+      const active = list
+        .filter((c) => c.productCategoryIsActive && !c.productCategoryIsDeleted)
+        .sort((a, b) => {
+          const orderDiff = (a.productCategorySortOrder ?? 0) - (b.productCategorySortOrder ?? 0);
+          if (orderDiff !== 0) return orderDiff;
+          return a.productCategoryName.localeCompare(b.productCategoryName);
+        });
+      setCategories(active);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
   // Initialize form state when opened or when editingProduct changes
   useEffect(() => {
     if (!isOpen) return;
@@ -66,7 +94,14 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     if (editingProduct) {
       setItemCode(editingProduct.itemCode || "");
       setProductName(editingProduct.productName || "");
+      setProductCategoryId(
+        editingProduct.productCategoryId != null && editingProduct.productCategoryId > 0
+          ? editingProduct.productCategoryId
+          : "",
+      );
       setBrand(editingProduct.brand || "");
+      setModel(editingProduct.model || "");
+      setSize(editingProduct.size || "");
       setSpecification(editingProduct.specification || "");
       setStandardRate(
         editingProduct.standardRate != null && !isNaN(Number(editingProduct.standardRate))
@@ -80,7 +115,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       );
       const existingUom =
         editingProduct.unitName ||
-        (editingProduct as any).uom ||
+        editingProduct.uom ||
         getProductUom(editingProduct.productId, editingProduct) ||
         STANDARD_UOMS.find((u) => u.id === editingProduct.unitOfMeasurementId)?.name ||
         "Nos";
@@ -120,7 +155,10 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     } else {
       setItemCode(`PRD-${String(existingProductsCount + 1).padStart(2, "0")}`);
       setProductName("");
+      setProductCategoryId("");
       setBrand("ISQUARE");
+      setModel("");
+      setSize("");
       setSpecification("");
       setStandardRate(25000);
       setGstRate(18);
@@ -222,7 +260,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       const payload: Partial<Product> = {
         itemCode: itemCode.trim() || undefined,
         productName: productName.trim(),
+        productCategoryId:
+          productCategoryId !== "" ? Number(productCategoryId) : null,
         brand: brand.trim() || undefined,
+        model: model.trim() || null,
+        size: size.trim() || null,
         specification: specification.trim() || undefined,
         hsnCode: hsnCode.trim() || null,
         purchaseRate:
@@ -416,18 +458,66 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
-              Product Name <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={productName}
-              onChange={(e) => setProductName(e.target.value)}
-              placeholder="e.g. CNC Spindle Motor 5kW"
-              className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs font-medium"
-            />
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Product Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={productName}
+                onChange={(e) => setProductName(e.target.value)}
+                placeholder="e.g. CNC Spindle Motor 5kW"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs font-medium"
+              />
+            </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Category
+              </label>
+              <select
+                value={productCategoryId}
+                onChange={(e) =>
+                  setProductCategoryId(e.target.value ? Number(e.target.value) : "")
+                }
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              >
+                <option value="">Select Category</option>
+                {categories.map((c) => (
+                  <option key={c.productCategoryId} value={c.productCategoryId}>
+                    {c.productCategoryName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Model
+              </label>
+              <input
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="e.g. SH-500"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Size
+              </label>
+              <input
+                type="text"
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                placeholder="e.g. L / 9 / 50mm"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              />
+            </div>
           </div>
 
           <div>

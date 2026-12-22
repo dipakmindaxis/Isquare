@@ -108,7 +108,10 @@ namespace CompanyPlatform.CRM.Services.Product
             }
 
             int productNameCol = GetCol("Product Name", "ProductName", "Item Name", "ItemName", "Name of item", "Code Name of item", "Name", "Product", "Item");
+            int categoryCol = GetCol("Category", "Product Category", "Category Name", "CategoryName");
             int brandCol = GetCol("Brand", "Manufacturer", "Make", "Vendor");
+            int modelCol = GetCol("Model", "Model Name", "Model Number");
+            int sizeCol = GetCol("Size", "Product Size", "Dimensions");
             int specCol = GetCol("Technical Specification", "Specification", "Description", "Spec", "Details");
             int hsnCol = GetCol("HSN Code", "HsnCode", "HSN", "Hsn", "SAC");
             int uomCol = GetCol("Default UOM", "UOM", "Unit", "UnitName", "Unit of measurement");
@@ -148,7 +151,10 @@ namespace CompanyPlatform.CRM.Services.Product
 
                 rowDto.ItemCode = GetVal(itemCodeCol);
                 rowDto.ProductName = GetVal(productNameCol);
+                rowDto.CategoryName = GetVal(categoryCol);
                 rowDto.Brand = GetVal(brandCol);
+                rowDto.Model = GetVal(modelCol);
+                rowDto.Size = GetVal(sizeCol);
                 rowDto.Specification = GetVal(specCol);
                 rowDto.HsnCode = GetVal(hsnCol);
                 rowDto.DefaultUom = GetVal(uomCol);
@@ -258,7 +264,10 @@ namespace CompanyPlatform.CRM.Services.Product
             {
                 "Item Code",
                 "Product Name *",
+                "Category",
                 "Brand",
+                "Model",
+                "Size",
                 "Technical Specification",
                 "HSN Code",
                 "Default UOM",
@@ -285,30 +294,36 @@ namespace CompanyPlatform.CRM.Services.Product
             // Sample Row 1
             ws.Cells[2, 1].Value = "PRD-101";
             ws.Cells[2, 2].Value = "Safety Helmet with Ratchet";
-            ws.Cells[2, 3].Value = "ISQUARE";
-            ws.Cells[2, 4].Value = "High-density polymer with 4-point suspension";
-            ws.Cells[2, 5].Value = "650610";
-            ws.Cells[2, 6].Value = "Nos";
-            ws.Cells[2, 7].Value = 450.00;
-            ws.Cells[2, 8].Value = 18;
-            ws.Cells[2, 9].Value = 320.00;
-            ws.Cells[2, 10].Value = 28.89;
-            ws.Cells[2, 11].Value = 150;
-            ws.Cells[2, 12].Value = "";
+            ws.Cells[2, 3].Value = "Head Protection";
+            ws.Cells[2, 4].Value = "ISQUARE";
+            ws.Cells[2, 5].Value = "SH-500";
+            ws.Cells[2, 6].Value = "Standard";
+            ws.Cells[2, 7].Value = "High-density polymer with 4-point suspension";
+            ws.Cells[2, 8].Value = "650610";
+            ws.Cells[2, 9].Value = "Nos";
+            ws.Cells[2, 10].Value = 450.00;
+            ws.Cells[2, 11].Value = 18;
+            ws.Cells[2, 12].Value = 320.00;
+            ws.Cells[2, 13].Value = 28.89;
+            ws.Cells[2, 14].Value = 150;
+            ws.Cells[2, 15].Value = "";
 
             // Sample Row 2
             ws.Cells[3, 1].Value = "PRD-102";
             ws.Cells[3, 2].Value = "Industrial Safety Shoes (Steel Toe)";
-            ws.Cells[3, 3].Value = "ISQUARE";
-            ws.Cells[3, 4].Value = "Genuine leather, oil-resistant PU sole, 200J steel toe";
-            ws.Cells[3, 5].Value = "640340";
-            ws.Cells[3, 6].Value = "Pair";
-            ws.Cells[3, 7].Value = 1850.00;
-            ws.Cells[3, 8].Value = 18;
-            ws.Cells[3, 9].Value = 1350.00;
-            ws.Cells[3, 10].Value = 27.03;
-            ws.Cells[3, 11].Value = 85;
-            ws.Cells[3, 12].Value = "";
+            ws.Cells[3, 3].Value = "Foot Protection";
+            ws.Cells[3, 4].Value = "ISQUARE";
+            ws.Cells[3, 5].Value = "ST-900";
+            ws.Cells[3, 6].Value = "9";
+            ws.Cells[3, 7].Value = "Genuine leather, oil-resistant PU sole, 200J steel toe";
+            ws.Cells[3, 8].Value = "640340";
+            ws.Cells[3, 9].Value = "Pair";
+            ws.Cells[3, 10].Value = 1850.00;
+            ws.Cells[3, 11].Value = 18;
+            ws.Cells[3, 12].Value = 1350.00;
+            ws.Cells[3, 13].Value = 27.03;
+            ws.Cells[3, 14].Value = 85;
+            ws.Cells[3, 15].Value = "";
 
             ws.Row(1).Height = 26;
             ws.Row(2).Height = 20;

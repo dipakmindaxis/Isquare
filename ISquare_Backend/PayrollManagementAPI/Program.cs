@@ -389,6 +389,8 @@ builder.Services.AddScoped<IBDEUserService, BDEUserService>();
 
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<CompanyPlatform.CRM.Services.PurchaseOrder.IPurchaseOrderService, CompanyPlatform.CRM.Services.PurchaseOrder.PurchaseOrderService>();
+builder.Services.AddScoped<CompanyPlatform.CRM.Services.DeliveryChallan.IDeliveryChallanService, CompanyPlatform.CRM.Services.DeliveryChallan.DeliveryChallanService>();
 builder.Services.AddScoped<IQuotationService, QuotationService>();
 builder.Services.AddScoped<IQuotationItemService,QuotationItemService>();
 builder.Services.AddScoped<IQuotationDefaultService,QuotationDefaultService>();

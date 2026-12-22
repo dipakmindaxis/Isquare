@@ -286,6 +286,8 @@ namespace CompanyPlatform.CRM.Services.Quotation
                 Brand = model.Brand,
                 Specification = model.Specification,
                 Quantity = model.Quantity,
+                ReservedQty = model.ReservedQty,
+                DispatchedQty = model.DispatchedQty,
                 UnitOfMeasurement = model.UnitOfMeasurement,
                 Rate = model.Rate,
                 DiscountPercentage = model.DiscountPercentage,

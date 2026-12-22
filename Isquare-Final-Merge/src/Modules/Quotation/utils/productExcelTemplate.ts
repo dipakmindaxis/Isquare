@@ -24,8 +24,11 @@ export const IMAGE5_TEMPLATE_COLUMNS = [
  */
 export const STANDARD_TEMPLATE_COLUMNS = [
   { header: "Item Code", width: 14 },
+  { header: "Category", width: 20 },
   { header: "Brand / Manufacturer", width: 22 },
   { header: "Product Name *", width: 34 },
+  { header: "Model", width: 16 },
+  { header: "Size", width: 14 },
   { header: "Technical Specification", width: 45 },
   { header: "Product Image URL", width: 24 },
   { header: "HSN Code", width: 14 },
@@ -96,8 +99,11 @@ export function generateProductExcelTemplateBlob(): Blob {
     STANDARD_TEMPLATE_COLUMNS.map((c) => c.header),
     [
       "PRD-001",
+      "Lockout Tagout",
       "ISQUARE",
       "ES-VCH-S Vinyl Coated Hasp - Small - Red (5 mm Shackle)",
+      "ES-VCH-S",
+      "Small (5mm)",
       "Vinyl Coated Hasp - Small - Red (5 mm Shackle)",
       "",
       "8466.94.00",
@@ -110,8 +116,11 @@ export function generateProductExcelTemplateBlob(): Blob {
     ],
     [
       "PRD-101",
+      "Head Protection",
       "ISQUARE",
       "Safety Helmet with Ratchet",
+      "SH-500",
+      "Standard",
       "High-density polymer with 4-point suspension",
       "",
       "650610",

@@ -10,6 +10,10 @@ namespace CompanyPlatform.CRM.DTO.Invoice
         [Required]
         public int CompanyId { get; set; }
 
+        public int? SalesOrderId { get; set; }
+
+        public int? DeliveryChallanId { get; set; }
+
         [Required]
         public string InvoiceNumber { get; set; } = string.Empty;
 

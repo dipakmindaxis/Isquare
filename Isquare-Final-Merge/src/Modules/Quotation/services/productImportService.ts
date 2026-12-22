@@ -300,7 +300,10 @@ export async function parseProductWorkbook(
     "material description"
   );
 
+  const categoryIdx = getColIdx("category", "product category", "category name", "categoryname");
   const brandIdx = getColIdx("brand", "manufacturer", "make", "vendor", "company");
+  const modelIdx = getColIdx("model", "model name", "model number");
+  const sizeIdx = getColIdx("size", "product size", "dimensions");
   const specIdx = getColIdx("technical specification", "specification", "description", "spec", "details", "specs");
   const hsnIdx = getColIdx("hsn code", "hsncode", "hsn", "sac", "sac code");
   const uomIdx = getColIdx("default uom", "uom", "unit", "unitname", "unit of measurement", "measurement unit");
@@ -357,7 +360,10 @@ export async function parseProductWorkbook(
 
     let rawCode = getVal(itemCodeIdx);
     let rawName = getVal(productNameIdx);
+    const rawCategory = getVal(categoryIdx);
     const rawBrand = getVal(brandIdx);
+    const rawModel = getVal(modelIdx);
+    const rawSize = getVal(sizeIdx);
     const rawSpec = getVal(specIdx);
     const rawHsn = getVal(hsnIdx);
     const rawUom = getVal(uomIdx) || "Nos";
@@ -510,7 +516,10 @@ export async function parseProductWorkbook(
       rowIndex: rowNum,
       itemCode: rawCode || undefined,
       productName: rawName,
+      categoryName: rawCategory || undefined,
       brand: rawBrand || "ISQUARE",
+      model: rawModel || undefined,
+      size: rawSize || undefined,
       specification: rawSpec || undefined,
       defaultUom: rawUom,
       unitOfMeasurementId: uomId,
@@ -631,6 +640,8 @@ export const productImportService = {
         if (row.isExisting && row.existingProductId) {
           await productService.update(row.existingProductId, {
             productImage: row.productImage?.trim() || undefined,
+            model: row.model?.trim() || undefined,
+            size: row.size?.trim() || undefined,
             standardRate: Number(row.standardRate) || 0,
             gstRate: row.gstRate != null ? Number(row.gstRate) : 18,
             purchaseRate: row.purchaseRate != null ? Number(row.purchaseRate) : null,
@@ -652,7 +663,10 @@ export const productImportService = {
         const created = await productService.create({
           itemCode: row.itemCode?.trim() || undefined,
           productName: row.productName.trim(),
+          productCategoryId: row.productCategoryId ?? null,
           brand: row.brand?.trim() || undefined,
+          model: row.model?.trim() || undefined,
+          size: row.size?.trim() || undefined,
           specification: row.specification?.trim() || undefined,
           hsnCode: row.hsnCode?.trim() || null,
           unitOfMeasurementId: row.unitOfMeasurementId || 1,

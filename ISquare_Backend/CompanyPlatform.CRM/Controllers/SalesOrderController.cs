@@ -147,6 +147,42 @@ namespace CompanyPlatform.CRM.Controllers
             }
         }
 
+        [HttpPost("{id:int}/confirm")]
+        public async Task<IActionResult> Confirm(int id)
+        {
+            try
+            {
+                var empClaim = User.FindFirstValue("EmployeeId");
+                int? empId = int.TryParse(empClaim, out int parsedId) && parsedId > 0 ? parsedId : null;
+                string? userName = User.FindFirstValue("FullName")
+                    ?? User.FindFirstValue(ClaimTypes.Name)
+                    ?? User.FindFirstValue(ClaimTypes.Email);
+
+                var result = await _service.ConfirmAsync(id, empId, userName);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        }
+
+        [HttpPost("{id:int}/cancel")]
+        public async Task<IActionResult> Cancel(int id)
+        {
+            try
+            {
+                var empClaim = User.FindFirstValue("EmployeeId");
+                int? empId = int.TryParse(empClaim, out int parsedId) && parsedId > 0 ? parsedId : null;
+                string? userName = User.FindFirstValue("FullName")
+                    ?? User.FindFirstValue(ClaimTypes.Name)
+                    ?? User.FindFirstValue(ClaimTypes.Email);
+
+                var result = await _service.CancelAsync(id, empId, userName);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+            catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        }
+
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> Delete(int id)
         {
