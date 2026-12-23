@@ -7,6 +7,7 @@ import {
   Boxes,
   CheckCircle2,
   ClipboardList,
+  Eye,
   FileSpreadsheet,
   History,
   IndianRupee,
@@ -21,6 +22,7 @@ import {
   Trash2,
   Truck,
   Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -49,6 +51,8 @@ import { StockAdjustmentModal } from "../components/StockAdjustmentModal";
 import { ScrapStockModal } from "../components/ScrapStockModal";
 import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal";
 import { BulkStockImportModal } from "../components/BulkStockImportModal";
+import { ProductDetailsModal } from "../components/ProductDetailsModal";
+import Pagination from "../../../Components/Common/Pagination";
 import {
   InventoryReturnsTab,
   InventorySamplesTab,
@@ -58,6 +62,7 @@ import {
 import { SalesOrderMaster } from "./SalesOrderMaster";
 import { DeliveryChallanMaster } from "./DeliveryChallanMaster";
 import { PurchaseOrderMaster } from "./PurchaseOrderMaster";
+import { ProductMaster } from "./ProductMaster";
 import { usePermissions } from "../../../hooks/usePermissions";
 import {
   getAllProductCategories,
@@ -68,7 +73,8 @@ type InventoryModuleTab =
   | "inventory"
   | "sales-orders"
   | "delivery-challans"
-  | "purchase-orders";
+  | "purchase-orders"
+  | "product-master";
 
 type InventoryTab =
   | "summary"
@@ -97,19 +103,6 @@ const formatDateTime = (iso: string): string => {
     minute: "2-digit",
     hour12: true,
   });
-};
-
-const getStatusBadgeClasses = (status: string): string => {
-  if (status === "In Stock") {
-    return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  }
-  if (status === "Low Stock") {
-    return "bg-amber-50 text-amber-700 border-amber-200";
-  }
-  if (status === "Out of Stock") {
-    return "bg-rose-50 text-rose-700 border-rose-200";
-  }
-  return "bg-slate-100 text-slate-600 border-slate-200";
 };
 
 const getTransactionVisuals = (
@@ -157,7 +150,8 @@ export const InventoryMaster: React.FC = () => {
     if (
       rawModuleTab === "sales-orders" ||
       rawModuleTab === "delivery-challans" ||
-      rawModuleTab === "purchase-orders"
+      rawModuleTab === "purchase-orders" ||
+      rawModuleTab === "product-master"
     ) {
       return rawModuleTab;
     }
@@ -169,6 +163,7 @@ export const InventoryMaster: React.FC = () => {
     { id: "sales-orders", label: "Sales Orders", icon: <ShoppingCart size={16} /> },
     { id: "delivery-challans", label: "Delivery Challans", icon: <Truck size={16} /> },
     { id: "purchase-orders", label: "Purchase Orders", icon: <ClipboardList size={16} /> },
+    { id: "product-master", label: "Product Master", icon: <PackagePlus size={16} /> },
   ];
 
   const [activeTab, setActiveTab] = useState<InventoryTab>("summary");
@@ -203,6 +198,12 @@ export const InventoryMaster: React.FC = () => {
   );
   const [historyTarget, setHistoryTarget] =
     useState<InventorySummaryItem | null>(null);
+  const [viewTarget, setViewTarget] =
+    useState<InventorySummaryItem | null>(null);
+  const [viewLogTarget, setViewLogTarget] =
+    useState<InventoryTransactionItem | null>(null);
+  const [viewScrapTarget, setViewScrapTarget] =
+    useState<InventoryScrapItem | null>(null);
 
   const fetchAllInventoryData = useCallback(async () => {
     setIsLoading(true);
@@ -480,20 +481,6 @@ export const InventoryMaster: React.FC = () => {
     [filteredScraps, startIdx, itemsPerPage],
   );
 
-  const pageNumbers = useMemo(() => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => i + 1);
-    }
-    const pages: (number | "...")[] = [1];
-    const start = Math.max(2, safePage - 1);
-    const end = Math.min(totalPages - 1, safePage + 1);
-    if (start > 2) pages.push("...");
-    for (let p = start; p <= end; p++) pages.push(p);
-    if (end < totalPages - 1) pages.push("...");
-    pages.push(totalPages);
-    return pages;
-  }, [safePage, totalPages]);
-
   const handleStockUpdated = () => {
     setAdjustTarget(null);
     setScrapTarget(null);
@@ -670,7 +657,7 @@ export const InventoryMaster: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#f8f9fa] p-4 md:p-6">
-      <div className="mx-auto max-w-7xl space-y-5">
+      <div className="mx-auto max-w-[1440px] space-y-5">
         {/* Page Heading & Top Actions matching Customer Master */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -726,7 +713,7 @@ export const InventoryMaster: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => handleSelectModuleTab(tab.id)}
-                  className={`flex items-center gap-2.5 px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer rounded-none ${
+                  className={`flex items-center gap-2.5 px-4 py-3 text-[15px] font-medium border-b-2 whitespace-nowrap transition-all cursor-pointer rounded-none ${
                     isActive
                       ? "border-[#FF7900] text-[#FF7900] font-semibold bg-orange-50/50"
                       : "border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300"
@@ -745,6 +732,7 @@ export const InventoryMaster: React.FC = () => {
         {moduleTab === "sales-orders" && <SalesOrderMaster isTab={true} />}
         {moduleTab === "delivery-challans" && <DeliveryChallanMaster isTab={true} />}
         {moduleTab === "purchase-orders" && <PurchaseOrderMaster isTab={true} />}
+        {moduleTab === "product-master" && <ProductMaster isTab={true} />}
 
         {moduleTab === "inventory" && (
         <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
@@ -766,10 +754,10 @@ export const InventoryMaster: React.FC = () => {
                 <Package className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Total Products
                 </span>
-                <span className="text-xl font-bold text-[#00234a]">{stats.total}</span>
+                <span className="text-2xl font-bold text-[#00234a]">{stats.total}</span>
               </div>
             </button>
 
@@ -778,10 +766,10 @@ export const InventoryMaster: React.FC = () => {
                 <Boxes className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Physical Stock
                 </span>
-                <span className="text-xl font-bold text-[#00234a]">{stats.physicalQty}</span>
+                <span className="text-2xl font-bold text-[#00234a]">{stats.physicalQty}</span>
               </div>
             </div>
 
@@ -790,10 +778,10 @@ export const InventoryMaster: React.FC = () => {
                 <CheckCircle2 className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Available Stock
                 </span>
-                <span className="text-xl font-bold text-emerald-600">{stats.availableQty}</span>
+                <span className="text-2xl font-bold text-emerald-600">{stats.availableQty}</span>
               </div>
             </div>
 
@@ -802,10 +790,10 @@ export const InventoryMaster: React.FC = () => {
                 <Lock className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Reserved Stock
                 </span>
-                <span className="text-xl font-bold text-amber-600">{stats.reservedQty}</span>
+                <span className="text-2xl font-bold text-amber-600">{stats.reservedQty}</span>
               </div>
             </div>
 
@@ -814,10 +802,10 @@ export const InventoryMaster: React.FC = () => {
                 <PackagePlus className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Incoming (PO)
                 </span>
-                <span className="text-xl font-bold text-sky-700">{stats.incomingQty}</span>
+                <span className="text-2xl font-bold text-sky-700">{stats.incomingQty}</span>
               </div>
             </div>
 
@@ -830,10 +818,10 @@ export const InventoryMaster: React.FC = () => {
                 <IndianRupee className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Total Stock Value
                 </span>
-                <span className="text-lg font-bold text-[#00234a]">
+                <span className="text-xl font-bold text-[#00234a]">
                   {canViewPurchasePrice ? formatINR(stats.totalStockValue) : "Restricted"}
                 </span>
               </div>
@@ -855,10 +843,10 @@ export const InventoryMaster: React.FC = () => {
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Low Stock
                 </span>
-                <span className="text-xl font-bold text-amber-600">
+                <span className="text-2xl font-bold text-amber-600">
                   {stats.lowStock}
                 </span>
               </div>
@@ -880,10 +868,10 @@ export const InventoryMaster: React.FC = () => {
                 <PackageX className="h-5 w-5" />
               </div>
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   Out of Stock
                 </span>
-                <span className="text-xl font-bold text-rose-600">
+                <span className="text-2xl font-bold text-rose-600">
                   {stats.outOfStock}
                 </span>
               </div>
@@ -893,7 +881,7 @@ export const InventoryMaster: React.FC = () => {
           {/* Search, View Tabs & Filters */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative w-full sm:w-96">
+              <div className="relative min-w-[260px] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
@@ -904,41 +892,14 @@ export const InventoryMaster: React.FC = () => {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
-                  {(
-                    [
-                      { id: "summary", label: "Summary" },
-                      { id: "logs", label: "In/Out Logs" },
-                      { id: "returns", label: "Returns" },
-                      { id: "samples", label: "Samples" },
-                      { id: "audit", label: "Stock Audit" },
-                      { id: "valuation", label: "Valuation & Ageing" },
-                      { id: "scrap", label: "Scrap History" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                        activeTab === tab.id
-                          ? "bg-[#FF7900] text-white shadow-2xs"
-                          : "text-slate-600 hover:text-[#00234a]"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                {activeTab === "summary" && (
+              {activeTab === "summary" && (
+                <div className="flex flex-wrap items-center gap-2.5">
                   <select
                     value={statusFilter}
                     onChange={(e) =>
                       setStatusFilter(e.target.value as StockStatusFilter)
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                   >
                     <option value="All">All Stock Status</option>
                     <option value="In Stock">In Stock</option>
@@ -946,26 +907,43 @@ export const InventoryMaster: React.FC = () => {
                     <option value="Out of Stock">Out of Stock</option>
                     <option value="Not Tracked">Not Tracked</option>
                   </select>
-                )}
+                </div>
+              )}
+            </div>
 
-                <select
-                  value={itemsPerPage}
-                  onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#FF7900]"
+            <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:grid-cols-4 lg:grid-cols-7">
+              {(
+                [
+                  { id: "summary", label: "Summary" },
+                  { id: "logs", label: "In/Out Logs" },
+                  { id: "returns", label: "Returns" },
+                  { id: "samples", label: "Samples" },
+                  { id: "audit", label: "Stock Audit" },
+                  { id: "valuation", label: "Valuation & Ageing" },
+                  { id: "scrap", label: "Scrap History" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full rounded-lg px-3 py-2 text-center text-[13px] font-bold whitespace-nowrap transition cursor-pointer ${
+                    activeTab === tab.id
+                      ? "bg-[#FF7900] text-white shadow-2xs"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-[#00234a]"
+                  }`}
                 >
-                  <option value={10}>10 / page</option>
-                  <option value={25}>25 / page</option>
-                  <option value={50}>50 / page</option>
-                </select>
-              </div>
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             {activeTab === "summary" && (
-              <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-200/80 pt-3">
+              <div className="grid grid-cols-2 gap-2.5 border-t border-slate-200/80 pt-3 sm:grid-cols-3 lg:grid-cols-6">
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                 >
                   <option value="All">All Categories</option>
                   {categories.map((c) => (
@@ -978,7 +956,7 @@ export const InventoryMaster: React.FC = () => {
                 <select
                   value={productFilter}
                   onChange={(e) => setProductFilter(e.target.value)}
-                  className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                 >
                   <option value="All">All Products</option>
                   {summaryItems.map((p) => (
@@ -991,7 +969,7 @@ export const InventoryMaster: React.FC = () => {
                 <select
                   value={brandFilter}
                   onChange={(e) => setBrandFilter(e.target.value)}
-                  className="min-w-[130px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                 >
                   <option value="All">All Brands</option>
                   {brandOptions.map((b) => (
@@ -1004,7 +982,7 @@ export const InventoryMaster: React.FC = () => {
                 <select
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
-                  className="min-w-[130px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                 >
                   <option value="All">All Models</option>
                   {modelOptions.map((m) => (
@@ -1017,7 +995,7 @@ export const InventoryMaster: React.FC = () => {
                 <select
                   value={sizeFilter}
                   onChange={(e) => setSizeFilter(e.target.value)}
-                  className="min-w-[120px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                 >
                   <option value="All">All Sizes</option>
                   {sizeOptions.map((s) => (
@@ -1027,86 +1005,71 @@ export const InventoryMaster: React.FC = () => {
                   ))}
                 </select>
 
-                <select
-                  value={itemCodeFilter}
-                  onChange={(e) => setItemCodeFilter(e.target.value)}
-                  className="min-w-[140px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Item Codes</option>
-                  {itemCodeOptions.map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
-                </select>
-
-                {hasActiveSummaryFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetSummaryFilters}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#00234a] cursor-pointer"
+                <div className="flex items-center gap-2">
+                  <select
+                    value={itemCodeFilter}
+                    onChange={(e) => setItemCodeFilter(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
                   >
-                    Reset Filters
-                  </button>
-                )}
+                    <option value="All">All Item Codes</option>
+                    {itemCodeOptions.map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+
+                  {hasActiveSummaryFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetSummaryFilters}
+                      className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#00234a] cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
 
           {/* Tables */}
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="overflow-x-auto rounded-none border border-slate-200">
             {activeTab === "summary" && (
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <table className="w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-[#FF7900] text-white">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Sr. No
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Sr. No.
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Code
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Item Code
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide">
                       Product Name
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Category
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Brand
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Model
+                    <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Model / Size
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Size
+                    <th className="px-2.5 py-3 text-right text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Std. Rate
                     </th>
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
-                      Rate (₹)
-                    </th>
-                    {canViewPurchasePrice && (
-                      <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
-                        Purchase (₹)
-                      </th>
-                    )}
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2 py-3 text-center text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Physical
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2 py-3 text-center text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Reserved
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2 py-3 text-center text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Available
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Incoming
-                    </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Min Alert
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-2.5 py-3 text-right text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Actions
                     </th>
                   </tr>
@@ -1114,83 +1077,69 @@ export const InventoryMaster: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={canViewPurchasePrice ? 16 : 15} className="py-12 text-center text-slate-500">
+                      <td colSpan={11} className="py-12 text-center text-[15px] text-slate-500">
                         <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                         Loading inventory summary...
                       </td>
                     </tr>
                   ) : pagedSummary.length === 0 ? (
                     <tr>
-                      <td colSpan={canViewPurchasePrice ? 16 : 15} className="py-12 text-center text-slate-500">
+                      <td colSpan={11} className="py-12 text-center text-[15px] text-slate-500">
                         No products match the selected filter.
                       </td>
                     </tr>
                   ) : (
                     pagedSummary.map((item, idx) => (
-                      <tr key={item.productId} className="hover:bg-slate-50/80">
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      <tr key={item.productId} className="transition-colors hover:bg-slate-50/80">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-sm font-medium text-slate-600">
                           {startIdx + idx + 1}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-[#00234a]">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-[#00234a]">
                           {item.itemCode}
                         </td>
-                        <td className="px-4 py-3 font-bold text-slate-800">
+                        <td className="px-2.5 py-3 text-[14.5px] font-bold text-slate-900 leading-snug">
                           {item.productName}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="px-2.5 py-3 text-sm font-medium text-slate-700">
                           {item.categoryName || "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="px-2.5 py-3 text-sm text-slate-700">
                           {item.brand || "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                          {item.model || "—"}
+                        <td className="px-2.5 py-3 text-sm text-slate-700">
+                          {[item.model, item.size].filter(Boolean).join(" / ") || "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                          {item.size || "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-800">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right text-sm font-semibold text-slate-900">
                           {formatINR(item.standardRate)}
                         </td>
-                        {canViewPurchasePrice && (
-                          <td className="whitespace-nowrap px-4 py-3 text-right text-slate-600">
-                            {item.purchaseRate != null ? formatINR(item.purchaseRate) : "—"}
-                          </td>
-                        )}
-                        <td className="whitespace-nowrap px-4 py-3 text-center text-base font-bold text-[#00234a]">
+                        <td className="whitespace-nowrap px-2 py-3 text-center text-base font-bold text-[#00234a]">
                           {item.trackStock ? item.physicalStock : "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-amber-700">
+                        <td className="whitespace-nowrap px-2 py-3 text-center text-base font-semibold text-amber-700">
                           {item.trackStock ? item.reservedStock : "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center text-base font-bold text-emerald-700">
+                        <td className="whitespace-nowrap px-2 py-3 text-center text-base font-bold text-emerald-700">
                           {item.trackStock ? item.availableStock : "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-sky-700">
-                          {item.incomingStock}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center text-slate-600">
-                          {item.minStock != null ? item.minStock : "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getStatusBadgeClasses(item.stockStatus)}`}
-                          >
-                            {item.stockStatus}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                        <td className="whitespace-nowrap px-2.5 py-3 text-right">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewTarget(item)}
+                              className="inline-flex items-center justify-center rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-700 transition hover:bg-sky-600 hover:text-white cursor-pointer"
+                              title="View Full Product Details"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
                             {canEditInventory && (
                               <button
                                 type="button"
                                 disabled={!item.trackStock}
                                 onClick={() => setAdjustTarget(item)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#00234a] transition hover:bg-[#00234a] hover:text-white disabled:opacity-40 cursor-pointer"
-                                title="Stock In / Out Adjustment"
+                                className="inline-flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50 p-1.5 text-[#00234a] transition hover:bg-[#00234a] hover:text-white disabled:opacity-40 cursor-pointer"
+                                title="Adjust Stock (In / Out)"
                               >
-                                <ArrowDownUp className="h-3.5 w-3.5" />
-                                <span>Adjust</span>
+                                <ArrowDownUp className="h-4 w-4" />
                               </button>
                             )}
                             {canEditInventory && (
@@ -1198,11 +1147,10 @@ export const InventoryMaster: React.FC = () => {
                                 type="button"
                                 disabled={!item.trackStock || item.availableStock <= 0}
                                 onClick={() => setScrapTarget(item)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-40 cursor-pointer"
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 transition hover:bg-rose-600 hover:text-white disabled:opacity-40 cursor-pointer"
                                 title="Scrap Stock"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Scrap</span>
+                                <Trash2 className="h-4 w-4" />
                               </button>
                             )}
                             <button
@@ -1211,7 +1159,7 @@ export const InventoryMaster: React.FC = () => {
                               className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-600 transition hover:bg-slate-200 cursor-pointer"
                               title="Stock Ledger History"
                             >
-                              <History className="h-3.5 w-3.5" />
+                              <History className="h-4 w-4" />
                             </button>
                           </div>
                         </td>
@@ -1223,55 +1171,46 @@ export const InventoryMaster: React.FC = () => {
             )}
 
             {activeTab === "logs" && (
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <table className="w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-[#FF7900] text-white">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Sr. No
+                    <th className="w-14 px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Sr. No.
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Date &amp; Time
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Item Code
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">
                       Product Name
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Reference
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Action
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Qty
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Prev
+                    <th className="px-3 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Prev &rarr; New
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Current
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Updated By
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Remarks
+                    <th className="w-20 px-3 py-3.5 text-right text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      View
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-500">
+                      <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                         <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                         Loading stock logs...
                       </td>
                     </tr>
                   ) : pagedTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-500">
+                      <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                         No stock movements recorded yet.
                       </td>
                     </tr>
@@ -1280,44 +1219,42 @@ export const InventoryMaster: React.FC = () => {
                       const vis = getTransactionVisuals(log);
                       return (
                         <tr key={log.transactionId} className="hover:bg-slate-50/80">
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          <td className="whitespace-nowrap px-3 py-3.5 text-sm font-medium text-slate-600">
                             {startIdx + idx + 1}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          <td className="whitespace-nowrap px-3 py-3.5 text-sm text-slate-600">
                             {formatDateTime(log.createdAt)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-semibold text-[#00234a]">
+                          <td className="whitespace-nowrap px-3 py-3.5 text-sm font-bold text-[#00234a]">
                             {log.itemCode}
                           </td>
-                          <td className="px-4 py-3 font-bold text-slate-800">
+                          <td className="px-3 py-3.5 text-[15px] font-bold text-slate-900">
                             {log.productName}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                            {log.referenceNo || "Manual"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
+                          <td className="whitespace-nowrap px-3 py-3.5">
                             <span
-                              className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${vis.badgeClass}`}
+                              className={`inline-flex rounded-full border px-3 py-0.5 text-xs font-semibold ${vis.badgeClass}`}
                             >
                               {log.transactionType}
                             </span>
                           </td>
                           <td
-                            className={`whitespace-nowrap px-4 py-3 text-center font-bold ${vis.qtyClass}`}
+                            className={`whitespace-nowrap px-3 py-3.5 text-center text-base font-bold ${vis.qtyClass}`}
                           >
                             {vis.signedQty}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-center text-slate-500">
-                            {log.previousStock}
+                          <td className="whitespace-nowrap px-3 py-3.5 text-center text-sm font-semibold text-slate-700">
+                            {log.previousStock} &rarr; <span className="text-[#00234a] font-bold">{log.newStock}</span>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-center font-bold text-slate-800">
-                            {log.newStock}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                            {log.createdByName || "System"}
-                          </td>
-                          <td className="px-4 py-3 text-slate-600">
-                            {log.remarks || "—"}
+                          <td className="whitespace-nowrap px-3 py-3.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setViewLogTarget(log)}
+                              className="inline-flex items-center justify-center rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-700 transition hover:bg-sky-600 hover:text-white cursor-pointer"
+                              title="View Full Log Details"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1328,80 +1265,83 @@ export const InventoryMaster: React.FC = () => {
             )}
 
             {activeTab === "scrap" && (
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <table className="w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-[#FF7900] text-white">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Sr. No
+                    <th className="w-14 px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Sr. No.
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Scrap Date
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Item Code
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">
                       Product Name
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Qty
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Prev
+                    <th className="px-3 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Prev &rarr; New
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider">
-                      Current
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    <th className="px-3 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Scrapped By
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                      Reason
+                    <th className="w-20 px-3 py-3.5 text-right text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      View
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                         <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                         Loading scrap history...
                       </td>
                     </tr>
                   ) : pagedScraps.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                         No scrapped stock records found.
                       </td>
                     </tr>
                   ) : (
                     pagedScraps.map((s, idx) => (
                       <tr key={s.scrapId} className="hover:bg-slate-50/80">
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-3 py-3.5 text-sm font-medium text-slate-600">
                           {startIdx + idx + 1}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-3 py-3.5 text-sm text-slate-600">
                           {formatDateTime(s.scrappedAt)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-[#00234a]">
+                        <td className="whitespace-nowrap px-3 py-3.5 text-sm font-bold text-[#00234a]">
                           {s.itemCode}
                         </td>
-                        <td className="px-4 py-3 font-bold text-slate-800">
+                        <td className="px-3 py-3.5 text-[15px] font-bold text-slate-900">
                           {s.productName}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center font-bold text-rose-600">
+                        <td className="whitespace-nowrap px-3 py-3.5 text-center text-base font-bold text-rose-600">
                           -{s.quantity}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center text-slate-500">
-                          {s.previousStock}
+                        <td className="whitespace-nowrap px-3 py-3.5 text-center text-sm font-semibold text-slate-700">
+                          {s.previousStock} &rarr; <span className="text-[#00234a] font-bold">{s.newStock}</span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-slate-800">
-                          {s.newStock}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                        <td className="whitespace-nowrap px-3 py-3.5 text-sm text-slate-700">
                           {s.scrappedByName || "System"}
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{s.reason}</td>
+                        <td className="whitespace-nowrap px-3 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setViewScrapTarget(s)}
+                            className="inline-flex items-center justify-center rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-700 transition hover:bg-sky-600 hover:text-white cursor-pointer"
+                            title="View Full Scrap Details"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -1446,55 +1386,14 @@ export const InventoryMaster: React.FC = () => {
             />
           )}
 
-          {/* Pagination */}
           {(activeTab === "summary" || activeTab === "logs" || activeTab === "scrap") && (
-          <div className="flex flex-col items-center justify-between gap-3 text-sm text-slate-600 sm:flex-row">
-            <span>
-              Showing {activeTotalCount === 0 ? 0 : startIdx + 1} to{" "}
-              {Math.min(startIdx + itemsPerPage, activeTotalCount)} of{" "}
-              {activeTotalCount} entries (Page {safePage} of {totalPages})
-            </span>
-            <div className="inline-flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                Prev
-              </button>
-              {pageNumbers.map((pg, idx) =>
-                pg === "..." ? (
-                  <span key={`ellipsis-${idx}`} className="px-1.5 text-slate-400">
-                    ...
-                  </span>
-                ) : (
-                  <button
-                    key={pg}
-                    type="button"
-                    onClick={() => setCurrentPage(pg)}
-                    className={`min-w-[30px] rounded-lg border px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      pg === safePage
-                        ? "border-[#FF7900] bg-[#FF7900] text-white shadow-2xs"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                  >
-                    {pg}
-                  </button>
-                ),
-              )}
-              <button
-                type="button"
-                disabled={safePage >= totalPages}
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(totalPages, p + 1))
-                }
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+            <Pagination
+              totalItems={activeTotalCount}
+              rowsPerPage={itemsPerPage}
+              setRowsPerPage={setItemsPerPage}
+              currentPage={safePage}
+              setCurrentPage={setCurrentPage}
+            />
           )}
         </div>
         )}
@@ -1529,6 +1428,158 @@ export const InventoryMaster: React.FC = () => {
           currentStock={historyTarget.currentStock}
           onClose={() => setHistoryTarget(null)}
         />
+      )}
+
+      <ProductDetailsModal
+        isOpen={Boolean(viewTarget)}
+        productId={viewTarget?.productId ?? null}
+        summaryItem={viewTarget}
+        canViewPurchasePrice={canViewPurchasePrice}
+        onClose={() => setViewTarget(null)}
+        onOpenAdjust={
+          canEditInventory && viewTarget?.trackStock
+            ? () => setAdjustTarget(viewTarget)
+            : undefined
+        }
+        onOpenHistory={
+          viewTarget ? () => setHistoryTarget(viewTarget) : undefined
+        }
+      />
+
+      {viewLogTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#FF7900] px-6 py-4 text-white">
+              <h3 className="text-lg font-bold text-white">Stock Movement Details</h3>
+              <button
+                type="button"
+                onClick={() => setViewLogTarget(null)}
+                className="rounded-lg p-1.5 text-white/85 hover:bg-white/15 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-4 p-6">
+              <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Item Code</span>
+                  <span className="mt-0.5 block text-sm font-bold text-[#00234a]">{viewLogTarget.itemCode}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Action</span>
+                  <span className={`mt-1 inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getTransactionVisuals(viewLogTarget).badgeClass}`}>
+                    {viewLogTarget.transactionType}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Product Name</span>
+                  <span className="mt-0.5 block text-[15px] font-bold text-slate-900">{viewLogTarget.productName}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Reference No</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{viewLogTarget.referenceNo || "Manual"}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Reference Type</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{viewLogTarget.referenceType || "—"}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Movement Qty</span>
+                  <span className={`mt-0.5 block text-base font-bold ${getTransactionVisuals(viewLogTarget).qtyClass}`}>
+                    {getTransactionVisuals(viewLogTarget).signedQty}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Stock Change</span>
+                  <span className="mt-0.5 block text-sm font-bold text-slate-800">
+                    {viewLogTarget.previousStock} &rarr; {viewLogTarget.newStock}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Updated By</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{viewLogTarget.createdByName || "System"}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Date &amp; Time</span>
+                  <span className="mt-0.5 block text-sm text-slate-700">{formatDateTime(viewLogTarget.createdAt)}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Remarks</span>
+                  <span className="mt-0.5 block text-sm leading-relaxed text-slate-700">{viewLogTarget.remarks || "—"}</span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewLogTarget(null)}
+                  className="rounded-xl bg-[#00234a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#FF7900] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewScrapTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#FF7900] px-6 py-4 text-white">
+              <h3 className="text-lg font-bold text-white">Scrap Record Details</h3>
+              <button
+                type="button"
+                onClick={() => setViewScrapTarget(null)}
+                className="rounded-lg p-1.5 text-white/85 hover:bg-white/15 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-4 p-6">
+              <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Item Code</span>
+                  <span className="mt-0.5 block text-sm font-bold text-[#00234a]">{viewScrapTarget.itemCode}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Scrap Date</span>
+                  <span className="mt-0.5 block text-sm text-slate-700">{formatDateTime(viewScrapTarget.scrappedAt)}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Product Name</span>
+                  <span className="mt-0.5 block text-[15px] font-bold text-slate-900">{viewScrapTarget.productName}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Scrapped Qty</span>
+                  <span className="mt-0.5 block text-base font-bold text-rose-600">-{viewScrapTarget.quantity}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Stock Change</span>
+                  <span className="mt-0.5 block text-sm font-bold text-slate-800">
+                    {viewScrapTarget.previousStock} &rarr; {viewScrapTarget.newStock}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Scrapped By</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{viewScrapTarget.scrappedByName || "System"}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Reason</span>
+                  <span className="mt-0.5 block text-sm leading-relaxed text-slate-700">{viewScrapTarget.reason}</span>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewScrapTarget(null)}
+                  className="rounded-xl bg-[#00234a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#FF7900] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

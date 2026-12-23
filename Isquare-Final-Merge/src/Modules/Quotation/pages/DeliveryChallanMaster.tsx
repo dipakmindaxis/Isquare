@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
+  Eye,
   FileSpreadsheet,
   Loader2,
   Plus,
@@ -24,6 +25,7 @@ import type { Product } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import { exportToExcel, type ExcelExportData } from "../../../Utils/exportToExcel";
 import { usePermissions } from "../../../hooks/usePermissions";
+import Pagination from "../../../Components/Common/Pagination";
 
 const formatDate = (iso?: string | null): string => {
   if (!iso) return "—";
@@ -53,6 +55,9 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
   const [statusFilter, setStatusFilter] = useState<string>("All");
 
   const [createOpen, setCreateOpen] = useState<boolean>(false);
+  const [viewTarget, setViewTarget] = useState<DeliveryChallanRecord | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [customerId, setCustomerId] = useState<number>(0);
   const [vehicleNumber, setVehicleNumber] = useState<string>("");
   const [transporterName, setTransporterName] = useState<string>("");
@@ -102,6 +107,17 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
       return matchStatus && matchSearch;
     });
   }, [challans, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredChallans.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedChallans = useMemo(() => {
+    const start = (safePage - 1) * rowsPerPage;
+    return filteredChallans.slice(start, start + rowsPerPage);
+  }, [filteredChallans, safePage, rowsPerPage]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,7 +211,7 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
         <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             {isTab ? (
-              <h3 className="text-lg font-bold text-[#00234a]">Delivery Challans</h3>
+              <h3 className="text-xl font-bold text-[#00234a]">Delivery Challans</h3>
             ) : (
               <h2 className="border-b-2 border-[#FF7900] pb-1.5 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
                 Delivery Challans
@@ -255,64 +271,56 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
+          <div className="overflow-x-auto rounded-none border border-slate-200">
+            <table className="w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-[#FF7900] text-white">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Challan No</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Customer</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Sales Order</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Date</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Items</th>
-                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase">Total Qty</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Transport</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Status</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Actions</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Challan No.</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">Customer</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Sales Order</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Date</th>
+                  <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Total Qty</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Status</th>
+                  <th className="px-3.5 py-3.5 text-right text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={7} className="py-12 text-center text-[15px] text-slate-500">
                       <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                       Loading delivery challans...
                     </td>
                   </tr>
                 ) : filteredChallans.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={7} className="py-12 text-center text-[15px] text-slate-500">
                       No delivery challans found.
                     </td>
                   </tr>
                 ) : (
-                  filteredChallans.map((dc) => {
+                  pagedChallans.map((dc) => {
                     const totalQty = dc.items.reduce((s, i) => s + i.quantity, 0);
                     return (
                       <tr key={dc.deliveryChallanId} className="hover:bg-slate-50/80">
-                        <td className="whitespace-nowrap px-4 py-3 font-bold text-[#00234a]">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-sm font-bold text-[#00234a]">
                           {dc.challanNumber}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-slate-800">
+                        <td className="px-3.5 py-3.5 text-[15px] font-bold text-slate-900">
                           {dc.customerName || `Customer #${dc.customerId}`}
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-sm text-slate-700">
                           {dc.salesOrderNumber || "Direct"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-sm text-slate-700">
                           {formatDate(dc.challanDate)}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {dc.items.map((i) => `${i.itemCode} (${i.quantity})`).join(", ")}
-                        </td>
-                        <td className="px-4 py-3 text-center font-bold text-[#00234a]">
+                        <td className="px-3.5 py-3.5 text-center text-base font-bold text-[#00234a]">
                           {totalQty}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {[dc.vehicleNumber, dc.transporterName].filter(Boolean).join(" • ") || "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
+                        <td className="whitespace-nowrap px-3.5 py-3.5">
                           <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${dc.status === "Dispatched"
+                            className={`inline-flex rounded-full border px-3 py-0.5 text-xs font-semibold ${dc.status === "Dispatched"
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                 : "border-rose-200 bg-rose-50 text-rose-700"
                               }`}
@@ -320,17 +328,27 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                             {dc.status}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          {canEdit && dc.status === "Dispatched" && (
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleCancel(dc)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-600 hover:text-white cursor-pointer"
+                              onClick={() => setViewTarget(dc)}
+                              className="rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-700 hover:bg-sky-600 hover:text-white cursor-pointer"
+                              title="View Full Challan Details"
                             >
-                              <XCircle className="h-3.5 w-3.5" />
-                              <span>Cancel</span>
+                              <Eye className="h-4 w-4" />
                             </button>
-                          )}
+                            {canEdit && dc.status === "Dispatched" && (
+                              <button
+                                type="button"
+                                onClick={() => handleCancel(dc)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-600 hover:text-white cursor-pointer"
+                              >
+                                <XCircle className="h-4 w-4" />
+                                <span>Cancel</span>
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -338,9 +356,136 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                 )}
               </tbody>
             </table>
+            <Pagination
+              totalItems={filteredChallans.length}
+              rowsPerPage={rowsPerPage}
+              setRowsPerPage={setRowsPerPage}
+              currentPage={safePage}
+              setCurrentPage={setCurrentPage}
+            />
           </div>
         </div>
       </div>
+
+      {viewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#FF7900] px-6 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <Truck className="h-5 w-5 text-white" />
+                <h3 className="text-lg font-bold text-white">
+                  Delivery Challan Details — {viewTarget.challanNumber}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                className="rounded-lg p-1.5 text-white/85 hover:bg-white/15 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-6">
+              <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3">
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Customer</span>
+                  <span className="mt-0.5 block text-[15px] font-bold text-[#00234a]">
+                    {viewTarget.customerName || `Customer #${viewTarget.customerId}`}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Sales Order Ref</span>
+                  <span className="mt-0.5 block text-[15px] font-semibold text-slate-800">
+                    {viewTarget.salesOrderNumber || "Direct Dispatch"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Status</span>
+                  <span
+                    className={`mt-1 inline-flex rounded-full border px-3 py-0.5 text-xs font-bold ${
+                      viewTarget.status === "Dispatched"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                    }`}
+                  >
+                    {viewTarget.status}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Challan Date</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">
+                    {formatDate(viewTarget.challanDate)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Vehicle Number</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">
+                    {viewTarget.vehicleNumber || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Transporter / Courier</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">
+                    {viewTarget.transporterName || "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Dispatched By</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">
+                    {viewTarget.createdByName || "System"}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Delivery Address</span>
+                  <span className="mt-0.5 block text-sm text-slate-700">
+                    {viewTarget.deliveryAddress || "—"}
+                  </span>
+                </div>
+                {viewTarget.remarks && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="block text-xs font-semibold uppercase text-slate-500">Remarks</span>
+                    <span className="mt-0.5 block text-sm text-slate-700">{viewTarget.remarks}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-x-auto rounded-none border border-slate-200">
+                <table className="w-full divide-y divide-slate-200 text-sm">
+                  <thead className="bg-[#00234a] text-white">
+                    <tr>
+                      <th className="px-3.5 py-3 text-left text-[13px] font-bold uppercase">Item Code</th>
+                      <th className="px-3.5 py-3 text-left text-[13px] font-bold uppercase">Product Name</th>
+                      <th className="px-3.5 py-3 text-center text-[13px] font-bold uppercase">Dispatched Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {viewTarget.items.map((item) => (
+                      <tr key={item.deliveryChallanItemId}>
+                        <td className="px-3.5 py-3 text-sm font-bold text-[#00234a]">{item.itemCode}</td>
+                        <td className="px-3.5 py-3 text-[15px] font-semibold text-slate-800">{item.itemName}</td>
+                        <td className="px-3.5 py-3 text-center text-base font-bold text-emerald-700">
+                          {item.quantity}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                className="rounded-xl bg-[#00234a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#FF7900] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

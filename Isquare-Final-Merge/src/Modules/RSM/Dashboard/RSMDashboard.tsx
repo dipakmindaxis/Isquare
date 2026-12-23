@@ -19,6 +19,14 @@ import {
   Building2,
   UserCheck,
   Tag,
+  Package,
+  Boxes,
+  Lock,
+  Truck,
+  AlertTriangle,
+  IndianRupee,
+  Layers,
+  ArrowDownUp,
 } from "lucide-react";
 
 import {
@@ -38,6 +46,7 @@ import { Line, Doughnut } from "react-chartjs-2";
 
 import LogoLoader from "../../../Components/Common/LogoLoader";
 import { useAuth } from "../../../hooks/useAuth";
+import { usePermissions } from "../../../hooks/usePermissions";
 import { getAllCustomers, type Customer } from "../Pages/Customer/Services/CustomerService";
 import {
   getDirectors,
@@ -52,6 +61,14 @@ import type { EnquiryDto, MasterItem } from "../Pages/Enquiry/Types/EnquiryTypes
 import { quotationService, salesOrderService } from "../../Quotation/services/quotationService";
 import { getActiveQuotationStatuses, type QuotationStatusItem } from "../../Quotation/services/quotationStatusService";
 import type { Quotation, SalesOrder } from "../../Quotation/models/quotationModels";
+import {
+  getInventoryDashboard,
+  getInventorySummary,
+  getInventoryTransactions,
+  type InventoryDashboardData,
+  type InventorySummaryItem,
+  type InventoryTransactionItem,
+} from "../../Quotation/services/inventoryService";
 import { getAllTasks, isTaskCompletedStatus } from "../Pages/SalesActivities/Services/TaskService";
 import type { TaskItem } from "../Pages/SalesActivities/Types/TaskTypes";
 
@@ -230,6 +247,8 @@ const isWithinRange = (
 const RSMDashboard: React.FC = () => {
   const navigate = useNavigate();
   const { isAuthenticated, token } = useAuth();
+  const { hasPermission } = usePermissions();
+  const canViewPurchasePrice = hasPermission("InventoryPurchasePrice", "CanView");
 
   // Primary loading state
   const [loading, setLoading] = useState<boolean>(true);
@@ -245,6 +264,10 @@ const RSMDashboard: React.FC = () => {
   const [directorMasters, setDirectorMasters] = useState<any[]>([]);
   const [bdeUserMasters, setBdeUserMasters] = useState<MasterItem[]>([]);
   const [employeeMasters, setEmployeeMasters] = useState<any[]>([]);
+  const [inventoryDashboard, setInventoryDashboard] = useState<InventoryDashboardData | null>(null);
+  const [inventorySummary, setInventorySummary] = useState<InventorySummaryItem[]>([]);
+  const [inventoryTransactions, setInventoryTransactions] = useState<InventoryTransactionItem[]>([]);
+  const [inventoryFeedTab, setInventoryFeedTab] = useState<"alerts" | "logs">("alerts");
 
   // Filter States
   const [selectedRange, setSelectedRange] = useState<DateRangeOption>("all");
@@ -326,6 +349,9 @@ const RSMDashboard: React.FC = () => {
           getBdeUsers(),
           getEmployees(),
           getActiveQuotationStatuses(),
+          getInventoryDashboard(),
+          getInventorySummary(),
+          getInventoryTransactions(),
         ]),
         new Promise((resolve) => setTimeout(resolve, 500)), // Smooth rotation feel
       ]);
@@ -341,6 +367,9 @@ const RSMDashboard: React.FC = () => {
         bdeRes,
         empRes,
         qStatusRes,
+        invDashRes,
+        invSumRes,
+        invTxRes,
       ] = results;
 
       // Fail condition: if core entities completely failed
@@ -380,6 +409,15 @@ const RSMDashboard: React.FC = () => {
       }
       if (qStatusRes.status === "fulfilled" && Array.isArray(qStatusRes.value)) {
         setQuotationStatusMasters(qStatusRes.value);
+      }
+      if (invDashRes.status === "fulfilled" && invDashRes.value) {
+        setInventoryDashboard(invDashRes.value);
+      }
+      if (invSumRes.status === "fulfilled" && Array.isArray(invSumRes.value)) {
+        setInventorySummary(invSumRes.value);
+      }
+      if (invTxRes.status === "fulfilled" && Array.isArray(invTxRes.value)) {
+        setInventoryTransactions(invTxRes.value);
       }
 
       // Success Toast (Design 3)
@@ -429,6 +467,9 @@ const RSMDashboard: React.FC = () => {
         bdeRes,
         empRes,
         qStatusRes,
+        invDashRes,
+        invSumRes,
+        invTxRes,
       ] = await Promise.allSettled([
         getAllCustomers(),
         getEnquiries(),
@@ -440,7 +481,20 @@ const RSMDashboard: React.FC = () => {
         getBdeUsers(),
         getEmployees(),
         getActiveQuotationStatuses(),
+        getInventoryDashboard(),
+        getInventorySummary(),
+        getInventoryTransactions(),
       ]);
+
+      if (invDashRes.status === "fulfilled" && invDashRes.value) {
+        setInventoryDashboard(invDashRes.value);
+      }
+      if (invSumRes.status === "fulfilled" && Array.isArray(invSumRes.value)) {
+        setInventorySummary(invSumRes.value);
+      }
+      if (invTxRes.status === "fulfilled" && Array.isArray(invTxRes.value)) {
+        setInventoryTransactions(invTxRes.value);
+      }
 
       if (custRes.status === "fulfilled" && Array.isArray(custRes.value)) {
         setCustomers(custRes.value);
@@ -471,6 +525,15 @@ const RSMDashboard: React.FC = () => {
       }
       if (qStatusRes.status === "fulfilled" && Array.isArray(qStatusRes.value)) {
         setQuotationStatusMasters(qStatusRes.value);
+      }
+      if (invDashRes.status === "fulfilled" && invDashRes.value) {
+        setInventoryDashboard(invDashRes.value);
+      }
+      if (invSumRes.status === "fulfilled" && Array.isArray(invSumRes.value)) {
+        setInventorySummary(invSumRes.value);
+      }
+      if (invTxRes.status === "fulfilled" && Array.isArray(invTxRes.value)) {
+        setInventoryTransactions(invTxRes.value);
       }
     } catch (err: any) {
       console.error("CRM Dashboard API fetch error:", err);
@@ -1339,6 +1402,96 @@ const RSMDashboard: React.FC = () => {
     return list.slice(0, 5);
   }, [openTasksList]);
 
+  // =====================================================
+  // INVENTORY STOCK MAPPING & ANALYTICS (100% Live API)
+  // =====================================================
+  const inventoryStats = useMemo(() => {
+    if (inventoryDashboard) {
+      return inventoryDashboard;
+    }
+    const tracked = inventorySummary.filter((i) => i.trackStock);
+    return {
+      totalProducts: inventorySummary.length,
+      totalPhysicalStock: tracked.reduce((sum, i) => sum + i.physicalStock, 0),
+      availableStock: tracked.reduce((sum, i) => sum + i.availableStock, 0),
+      reservedStock: tracked.reduce((sum, i) => sum + i.reservedStock, 0),
+      incomingStock: inventorySummary.reduce((sum, i) => sum + i.incomingStock, 0),
+      totalStockValue: tracked.reduce(
+        (sum, i) => sum + i.physicalStock * (i.purchaseRate ?? 0),
+        0,
+      ),
+      lowStockProducts: tracked.filter((i) => i.stockStatus === "Low Stock").length,
+      outOfStockProducts: tracked.filter((i) => i.stockStatus === "Out of Stock").length,
+      categorySummary: [],
+    };
+  }, [inventoryDashboard, inventorySummary]);
+
+  const stockStatusDistribution = useMemo(() => {
+    const counts: Record<string, { label: string; count: number; color: string }> = {
+      "In Stock": { label: "In Stock", count: 0, color: "#10B981" },
+      "Low Stock": { label: "Low Stock", count: 0, color: "#F59E0B" },
+      "Out of Stock": { label: "Out of Stock", count: 0, color: "#EF4444" },
+      "Not Tracked": { label: "Not Tracked", count: 0, color: "#94A3B8" },
+    };
+
+    for (const item of inventorySummary) {
+      const key = item.stockStatus in counts ? item.stockStatus : "Not Tracked";
+      counts[key].count += 1;
+    }
+
+    const total = inventorySummary.length;
+    const items = Object.values(counts)
+      .filter((c) => c.count > 0 || total === 0)
+      .map((c) => ({
+        ...c,
+        percentage: total > 0 ? Math.round((c.count / total) * 100) : 0,
+      }));
+
+    return { total, items };
+  }, [inventorySummary]);
+
+  const stockDonutData = useMemo(() => {
+    const hasData = stockStatusDistribution.total > 0;
+    return {
+      labels: hasData
+        ? stockStatusDistribution.items.map((i) => i.label)
+        : ["No Products"],
+      datasets: [
+        {
+          data: hasData
+            ? stockStatusDistribution.items.map((i) => i.count)
+            : [1],
+          backgroundColor: hasData
+            ? stockStatusDistribution.items.map((i) => i.color)
+            : ["#E2E8F0"],
+          borderWidth: 2,
+          borderColor: "#FFFFFF",
+          cutout: "74%",
+        },
+      ],
+    };
+  }, [stockStatusDistribution]);
+
+  const stockAlertProducts = useMemo(() => {
+    const tracked = inventorySummary.filter((i) => i.trackStock);
+    const prioritized = [
+      ...tracked.filter((i) => i.stockStatus === "Out of Stock"),
+      ...tracked.filter((i) => i.stockStatus === "Low Stock"),
+    ];
+    if (prioritized.length > 0) {
+      return prioritized.slice(0, 6);
+    }
+    return [...tracked]
+      .sort((a, b) => a.availableStock - b.availableStock)
+      .slice(0, 6);
+  }, [inventorySummary]);
+
+  const recentStockLogs = useMemo(() => {
+    return inventoryTransactions
+      .filter((t) => isWithinRange(t.createdAt, selectedRange, fromDate, toDate))
+      .slice(0, 6);
+  }, [inventoryTransactions, selectedRange, fromDate, toDate]);
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
@@ -2038,6 +2191,444 @@ const RSMDashboard: React.FC = () => {
                   No upcoming tasks scheduled.
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ========================================================= */}
+      {/* 5. STOCK & INVENTORY OVERVIEW (Live Inventory Mapping)    */}
+      {/* ========================================================= */}
+      <div className="space-y-5 pt-2">
+        {/* Section Heading & Quick Module Shortcuts */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-1.5 h-7 bg-[#FF7900] rounded-full flex-shrink-0" />
+            <h2 className="text-xl font-bold text-[#00234a] tracking-tight">
+              Stock &amp; Inventory Overview
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/inventory")}
+              className="px-3 py-1.5 rounded-xl bg-[#00234a] hover:bg-[#FF7900] text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            >
+              <Package size={14} />
+              <span>Open Inventory</span>
+              <ArrowRight size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/inventory?tab=sales-orders")}
+              className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:border-[#FF7900] hover:text-[#FF7900] text-xs font-semibold text-[#00234a] transition cursor-pointer"
+            >
+              Sales Orders
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/inventory?tab=delivery-challans")}
+              className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:border-[#FF7900] hover:text-[#FF7900] text-xs font-semibold text-[#00234a] transition cursor-pointer"
+            >
+              Delivery Challans
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/inventory?tab=purchase-orders")}
+              className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:border-[#FF7900] hover:text-[#FF7900] text-xs font-semibold text-[#00234a] transition cursor-pointer"
+            >
+              Purchase Orders
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/rsm/inventory?tab=product-master")}
+              className="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:border-[#FF7900] hover:text-[#FF7900] text-xs font-semibold text-[#00234a] transition cursor-pointer"
+            >
+              Product Master
+            </button>
+          </div>
+        </div>
+
+        {/* Inventory KPI Cards (4 Gradient Cards in One Row) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {/* Card 1: Physical & Available Stock */}
+          <div
+            onClick={() => navigate("/rsm/inventory")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/rsm/inventory");
+              }
+            }}
+            className="group relative overflow-hidden bg-gradient-to-br from-white via-[#F4F8FF] to-[#E8F2FF] rounded-2xl border border-[#BFDBFE]/90 hover:border-[#3B82F6] p-5 shadow-[0_4px_20px_rgba(59,130,246,0.06)] hover:shadow-[0_12px_28px_-6px_rgba(59,130,246,0.22)] hover:-translate-y-1 transition-all duration-300 ease-in-out cursor-pointer flex items-center gap-4"
+          >
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#2563EB] to-[#60A5FA] transform scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-in-out origin-left rounded-b-2xl pointer-events-none" />
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#2563EB] to-[#60A5FA] text-white shadow-[0_4px_14px_rgba(37,99,235,0.35)] flex items-center justify-center flex-shrink-0 transition-transform duration-300 group-hover:scale-105">
+              <Boxes size={24} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[#00234a] block">Physical Stock</span>
+              <span className="text-3xl font-black text-[#00234a] mt-0.5 block leading-none">
+                {inventoryStats.totalPhysicalStock}
+              </span>
+              <span className="text-[11px] font-semibold text-emerald-700 mt-1.5 block">
+                Available: {inventoryStats.availableStock}
+              </span>
+            </div>
+          </div>
+
+          {/* Card 2: Reserved & Incoming Stock */}
+          <div
+            onClick={() => navigate("/rsm/inventory?tab=sales-orders")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/rsm/inventory?tab=sales-orders");
+              }
+            }}
+            className="group relative overflow-hidden bg-gradient-to-br from-white via-[#FFF9F3] to-[#FFF0E2] rounded-2xl border border-[#FFD8B3]/90 hover:border-[#FF7900] p-5 shadow-[0_4px_20px_rgba(255,121,0,0.06)] hover:shadow-[0_12px_28px_-6px_rgba(255,121,0,0.22)] hover:-translate-y-1 transition-all duration-300 ease-in-out cursor-pointer flex items-center gap-4"
+          >
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#FF7900] to-[#FFA74D] transform scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-in-out origin-left rounded-b-2xl pointer-events-none" />
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#FF7900] to-[#FFA74D] text-white shadow-[0_4px_14px_rgba(255,121,0,0.35)] flex items-center justify-center flex-shrink-0 transition-transform duration-300 group-hover:scale-105">
+              <Lock size={24} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[#00234a] block">Reserved Stock</span>
+              <span className="text-3xl font-black text-[#00234a] mt-0.5 block leading-none">
+                {inventoryStats.reservedStock}
+              </span>
+              <span className="text-[11px] font-semibold text-sky-700 mt-1.5 flex items-center gap-1">
+                <Truck size={12} />
+                <span>Incoming PO: {inventoryStats.incomingStock}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Total Stock Value */}
+          <div
+            onClick={() => navigate("/rsm/inventory")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/rsm/inventory");
+              }
+            }}
+            className="group relative overflow-hidden bg-gradient-to-br from-white via-[#F0FDF4] to-[#E3F9EC] rounded-2xl border border-[#A7F3D0]/90 hover:border-[#10B981] p-5 shadow-[0_4px_20px_rgba(16,185,129,0.06)] hover:shadow-[0_12px_28px_-6px_rgba(16,185,129,0.22)] hover:-translate-y-1 transition-all duration-300 ease-in-out cursor-pointer flex items-center gap-4"
+          >
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#059669] to-[#34D399] transform scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-in-out origin-left rounded-b-2xl pointer-events-none" />
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#059669] to-[#34D399] text-white shadow-[0_4px_14px_rgba(5,150,105,0.35)] flex items-center justify-center flex-shrink-0 transition-transform duration-300 group-hover:scale-105">
+              <IndianRupee size={24} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[#00234a] block">Total Stock Value</span>
+              <span className="text-2xl font-black text-[#00234a] mt-0.5 block leading-tight truncate">
+                {canViewPurchasePrice
+                  ? formatCurrency(inventoryStats.totalStockValue)
+                  : "Restricted"}
+              </span>
+              <span className="text-[11px] font-semibold text-gray-600 mt-1 block">
+                {inventoryStats.totalProducts} Active Products
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Low & Out of Stock Alerts */}
+          <div
+            onClick={() => navigate("/rsm/inventory")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/rsm/inventory");
+              }
+            }}
+            className="group relative overflow-hidden bg-gradient-to-br from-white via-[#FFF5F5] to-[#FFE8E8] rounded-2xl border border-[#FECACA]/90 hover:border-[#EF4444] p-5 shadow-[0_4px_20px_rgba(239,68,68,0.06)] hover:shadow-[0_12px_28px_-6px_rgba(239,68,68,0.22)] hover:-translate-y-1 transition-all duration-300 ease-in-out cursor-pointer flex items-center gap-4"
+          >
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#DC2626] to-[#F87171] transform scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-in-out origin-left rounded-b-2xl pointer-events-none" />
+            <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#DC2626] to-[#F87171] text-white shadow-[0_4px_14px_rgba(220,38,38,0.35)] flex items-center justify-center flex-shrink-0 transition-transform duration-300 group-hover:scale-105">
+              <AlertTriangle size={24} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[#00234a] block">Stock Alerts</span>
+              <span className="text-3xl font-black text-[#DC2626] mt-0.5 block leading-none">
+                {inventoryStats.lowStockProducts + inventoryStats.outOfStockProducts}
+              </span>
+              <span className="text-[11px] font-semibold text-gray-600 mt-1.5 block">
+                <span className="text-amber-700">{inventoryStats.lowStockProducts} Low</span>
+                {" · "}
+                <span className="text-rose-700">{inventoryStats.outOfStockProducts} Out</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Inventory Mapping Row: Stock Health Donut + Category-wise Mapping + Alerts/Logs */}
+        <div className="flex flex-col lg:flex-row gap-5 items-stretch">
+          {/* Card 1: Stock Status Donut (~28%) */}
+          <div className="w-full lg:w-[28%] bg-white hover:border-[#10B981]/40 rounded-2xl border border-gray-100 p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_25px_-5px_rgba(16,185,129,0.12)] transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <Package size={18} className="text-[#10B981]" />
+                  <h3 className="text-sm font-bold text-[#00234a]">Stock Health</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/rsm/inventory")}
+                  className="text-xs font-bold text-[#FF7900] hover:text-[#e06b00] flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Summary</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <div className="relative w-32 sm:w-36 h-32 sm:h-36 flex-shrink-0 flex items-center justify-center">
+                  <Doughnut data={stockDonutData} options={donutOptions} />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-2xl font-black text-[#00234a] leading-none">
+                      {stockStatusDistribution.total}
+                    </span>
+                    <span className="text-[10px] font-bold text-gray-400 mt-1 uppercase tracking-wider">
+                      Products
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-2.5">
+                  {stockStatusDistribution.items.length > 0 ? (
+                    stockStatusDistribution.items.map((item) => (
+                      <div key={item.label} className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="text-gray-700 font-medium truncate">{item.label}</span>
+                        </div>
+                        <div className="flex items-center gap-1 font-bold text-[#00234a] ml-2 flex-shrink-0">
+                          <span>{item.count}</span>
+                          <span className="text-gray-400 font-normal">({item.percentage}%)</span>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-gray-400">No inventory products found</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Category-wise Stock Mapping (~38%) */}
+          <div className="w-full lg:w-[38%] bg-white hover:border-[#FF7900]/40 rounded-2xl border border-gray-100 p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_25px_-5px_rgba(255,121,0,0.12)] transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                <div className="flex items-center gap-2">
+                  <Layers size={18} className="text-[#FF7900]" />
+                  <h3 className="text-sm font-bold text-[#00234a]">Category-wise Stock Mapping</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/rsm/inventory")}
+                  className="text-xs font-bold text-[#FF7900] hover:text-[#e06b00] flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Explore</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+
+              <div className="mt-3 space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                {inventoryStats.categorySummary.length > 0 ? (
+                  inventoryStats.categorySummary.map((cat) => {
+                    const availPct =
+                      cat.physicalStock > 0
+                        ? Math.min(100, Math.round((cat.availableStock / cat.physicalStock) * 100))
+                        : 0;
+                    return (
+                      <div
+                        key={cat.categoryName}
+                        onClick={() => navigate("/rsm/inventory")}
+                        className="rounded-xl border border-gray-100 bg-slate-50/60 hover:bg-orange-50/40 hover:border-[#FF7900]/30 p-3 transition cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xs font-bold text-[#00234a] truncate">
+                              {cat.categoryName}
+                            </span>
+                            <span className="rounded-full bg-white border border-gray-200 px-2 py-0.5 text-[10px] font-semibold text-gray-600">
+                              {cat.productCount} Items
+                            </span>
+                          </div>
+                          {canViewPurchasePrice && (
+                            <span className="text-xs font-bold text-[#00234a] whitespace-nowrap">
+                              {formatCurrency(cat.stockValue)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#FF7900] to-[#10B981]"
+                            style={{ width: `${availPct}%` }}
+                          />
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                          <span className="text-[#00234a]">Physical: {cat.physicalStock}</span>
+                          <span className="text-emerald-700">Available: {cat.availableStock}</span>
+                          <span className="text-amber-700">Reserved: {cat.reservedStock}</span>
+                          <span className="text-sky-700">Incoming: {cat.incomingStock}</span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-xs text-gray-400">
+                    <Layers size={24} className="mx-auto text-gray-300 mb-2" />
+                    No category stock summary available.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Stock Alerts & Recent Movements (~34%) */}
+          <div className="w-full lg:w-[34%] bg-white hover:border-[#3B82F6]/40 rounded-2xl border border-gray-100 p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_10px_25px_-5px_rgba(59,130,246,0.12)] transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-3 border-b border-gray-100 gap-2">
+                <div className="flex items-center gap-2">
+                  <ArrowDownUp size={18} className="text-[#FF7900]" />
+                  <h3 className="text-sm font-bold text-[#00234a]">
+                    {inventoryFeedTab === "alerts" ? "Low & Out Stock" : "Recent Movements"}
+                  </h3>
+                </div>
+
+                <div className="flex items-center rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setInventoryFeedTab("alerts")}
+                    className={`rounded-md px-2 py-1 transition cursor-pointer ${
+                      inventoryFeedTab === "alerts"
+                        ? "bg-[#FF7900] text-white shadow-2xs"
+                        : "text-gray-600 hover:text-[#00234a]"
+                    }`}
+                  >
+                    Stock Watch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInventoryFeedTab("logs")}
+                    className={`rounded-md px-2 py-1 transition cursor-pointer ${
+                      inventoryFeedTab === "logs"
+                        ? "bg-[#FF7900] text-white shadow-2xs"
+                        : "text-gray-600 hover:text-[#00234a]"
+                    }`}
+                  >
+                    In/Out Logs
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-2 max-h-60 overflow-y-auto pr-1">
+                {inventoryFeedTab === "alerts" ? (
+                  stockAlertProducts.length > 0 ? (
+                    stockAlertProducts.map((p) => {
+                      const isOut = p.stockStatus === "Out of Stock";
+                      const isLow = p.stockStatus === "Low Stock";
+                      return (
+                        <div
+                          key={p.productId}
+                          onClick={() => navigate("/rsm/inventory")}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white hover:bg-[#F0F7FF] p-2.5 transition cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#00234a] truncate">
+                              {p.productName}
+                            </p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">
+                              {p.itemCode}
+                              {p.minStock != null ? ` · Min Alert: ${p.minStock}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <span className="text-xs font-bold text-[#00234a]">
+                              Avail: {p.availableStock}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                isOut
+                                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                                  : isLow
+                                    ? "border-amber-200 bg-amber-50 text-amber-700"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              }`}
+                            >
+                              {p.stockStatus}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="py-10 text-center text-xs text-gray-400">
+                      <Boxes size={24} className="mx-auto text-gray-300 mb-2" />
+                      No tracked stock items yet.
+                    </div>
+                  )
+                ) : recentStockLogs.length > 0 ? (
+                  recentStockLogs.map((log) => {
+                    const delta = log.newStock - log.previousStock;
+                    const signedQty =
+                      delta > 0 ? `+${log.quantity}` : delta < 0 ? `-${log.quantity}` : String(log.quantity);
+                    return (
+                      <div
+                        key={log.transactionId}
+                        onClick={() => navigate("/rsm/inventory")}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white hover:bg-[#F0F7FF] p-2.5 transition cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#00234a] truncate">
+                            {log.productName}
+                          </p>
+                          <p className="text-[11px] text-gray-500 mt-0.5 truncate">
+                            {log.transactionType} · {log.referenceNo || "Manual"}
+                          </p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <span
+                            className={`block text-xs font-bold ${
+                              delta > 0
+                                ? "text-emerald-700"
+                                : delta < 0
+                                  ? "text-rose-700"
+                                  : "text-slate-600"
+                            }`}
+                          >
+                            {signedQty}
+                          </span>
+                          <span className="text-[10px] text-gray-400">
+                            {log.previousStock} &rarr; {log.newStock}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-xs text-gray-400">
+                    <ArrowDownUp size={24} className="mx-auto text-gray-300 mb-2" />
+                    No stock movements in selected range.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
