@@ -348,8 +348,10 @@ export const getAllEmployees = async (): Promise<Employee[]> => {
   let employees = records.map(mapCrmEmployeeToHrms);
 
   // If any employees are missing PAN or Aadhaar, attempt bulk lookup from statutory details
+  let bulkStatutoryLoaded = false;
   try {
     const statRes = await apiClient.get<any[]>(API_ENDPOINTS.EmployeeStatutoryDetails);
+    bulkStatutoryLoaded = true;
     const statList = Array.isArray(statRes.data)
       ? statRes.data
       : Array.isArray((statRes.data as any)?.data)
@@ -375,10 +377,10 @@ export const getAllEmployees = async (): Promise<Employee[]> => {
     }
   } catch {}
 
-  // Parallel fallback: fetch statutory details per employee for any remaining records missing PAN or Aadhaar
-  const missingStatutory = employees.filter(
-    (emp) => (!emp.panNumber || !emp.aadhaarNumber) && emp.id > 0
-  );
+  // Parallel fallback: only when bulk endpoint is unavailable
+  const missingStatutory = bulkStatutoryLoaded
+    ? []
+    : employees.filter((emp) => (!emp.panNumber || !emp.aadhaarNumber) && emp.id > 0);
 
   if (missingStatutory.length > 0) {
     await Promise.allSettled(

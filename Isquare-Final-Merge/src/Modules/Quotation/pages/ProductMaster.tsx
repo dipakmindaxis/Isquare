@@ -1,19 +1,20 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale, History } from "lucide-react";
+import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale, History, Eye } from "lucide-react";
 import { toast } from "sonner";
 import {
   productService,
   getApiErrorMessage,
-  resolveImageUrl,
 } from "../services/quotationService";
 import type { Product } from "../models/quotationModels";
 import { formatINR } from "../utils/quotationCalculations";
 import { ProductExcelImportModal } from "../components/ProductExcelImportModal";
 import { AddProductModal } from "../components/AddProductModal";
 import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal";
+import { ProductDetailsModal } from "../components/ProductDetailsModal";
 import { UnitOfMeasureMaster } from "../../RSM/Pages/Master/EnquiryMaster/UnitOfMeasure/UnitOfMeasureMaster";
 import { usePermissions } from "../../../hooks/usePermissions";
+import Pagination from "../../../Components/Common/Pagination";
 
 export type ProductMasterTab = "products" | "uom";
 
@@ -36,63 +37,40 @@ const TABS: TabConfig[] = [
   },
 ];
 
-const ProductThumbnail: React.FC<{ src?: string | null; alt: string; itemCode?: string | null }> = ({ src, alt, itemCode }) => {
-  const [hasError, setHasError] = useState(false);
-  const cleanCode = itemCode ? itemCode.trim() : null;
-  const namePrefix = alt ? alt.split(/\s+/)[0]?.trim() : null;
-  const resolved =
-    resolveImageUrl(src) ||
-    (cleanCode ? resolveImageUrl(cleanCode) : null) ||
-    (cleanCode ? resolveImageUrl(cleanCode.replace(/\s+/g, "-")) : null) ||
-    (cleanCode ? resolveImageUrl(cleanCode.replace(/-/g, " ")) : null) ||
-    (namePrefix ? resolveImageUrl(namePrefix) : null) ||
-    (namePrefix ? resolveImageUrl(namePrefix.replace(/\s+/g, "-")) : null) ||
-    (alt ? resolveImageUrl(alt) : null) ||
-    (itemCode ? resolveImageUrl(`/images/products/${itemCode.trim().replace(/\s+/g, "-")}.png`) : null) ||
-    (itemCode ? resolveImageUrl(`/images/products/${itemCode.trim().replace(/-/g, " ")}.png`) : null) ||
-    src;
+export interface ProductMasterProps {
+  isTab?: boolean;
+}
 
-  useEffect(() => {
-    setHasError(false);
-  }, [src, resolved, itemCode, alt]);
-
-  return (
-    <div className="w-9 h-9 rounded-lg bg-gray-100 border border-gray-200/90 flex items-center justify-center overflow-hidden mx-auto shadow-2xs">
-      {resolved && !hasError ? (
-        <img
-          src={resolved}
-          alt={alt}
-          className="w-full h-full object-contain p-0.5"
-          onError={() => setHasError(true)}
-        />
-      ) : (
-        <Package size={16} className="text-gray-400" />
-      )}
-    </div>
-  );
-};
-
-export const ProductMaster: React.FC = () => {
+export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) => {
   const { hasPermission } = usePermissions();
   const canViewPurchasePrice = hasPermission("InventoryPurchasePrice", "CanView");
   const [searchParams, setSearchParams] = useSearchParams();
+  const [localTab, setLocalTab] = useState<ProductMasterTab>("products");
   const rawTabParam = searchParams.get("tab");
   const activeTab: ProductMasterTab = useMemo(() => {
+    if (isTab) return localTab;
     return rawTabParam === "uom" ? "uom" : "products";
-  }, [rawTabParam]);
+  }, [isTab, localTab, rawTabParam]);
 
   const handleSelectTab = (tabId: ProductMasterTab) => {
+    if (isTab) {
+      setLocalTab(tabId);
+      return;
+    }
     setSearchParams(tabId === "products" ? {} : { tab: tabId });
   };
 
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchText, setSearchText] = useState<string>("");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(10);
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
+  const [viewProduct, setViewProduct] = useState<Product | null>(null);
 
   // Delete Modal
   const [deleteModalOpen, setDeleteModalOpen] = useState<boolean>(false);
@@ -154,25 +132,37 @@ export const ProductMaster: React.FC = () => {
     });
   }, [products, searchText]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchText, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * rowsPerPage;
+  const pagedProducts = useMemo(
+    () => filteredProducts.slice(startIdx, startIdx + rowsPerPage),
+    [filteredProducts, startIdx, rowsPerPage],
+  );
+
   const isAllSelected = useMemo(() => {
     return (
-      filteredProducts.length > 0 &&
-      filteredProducts.every((p) => selectedIds.includes(p.productId))
+      pagedProducts.length > 0 &&
+      pagedProducts.every((p) => selectedIds.includes(p.productId))
     );
-  }, [filteredProducts, selectedIds]);
+  }, [pagedProducts, selectedIds]);
 
   const isSomeSelected = useMemo(() => {
     return (
-      filteredProducts.some((p) => selectedIds.includes(p.productId)) && !isAllSelected
+      pagedProducts.some((p) => selectedIds.includes(p.productId)) && !isAllSelected
     );
-  }, [filteredProducts, selectedIds, isAllSelected]);
+  }, [pagedProducts, selectedIds, isAllSelected]);
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      const displayedIds = filteredProducts.map((p) => p.productId);
+      const displayedIds = pagedProducts.map((p) => p.productId);
       setSelectedIds((prev) => Array.from(new Set([...prev, ...displayedIds])));
     } else {
-      const displayedSet = new Set(filteredProducts.map((p) => p.productId));
+      const displayedSet = new Set(pagedProducts.map((p) => p.productId));
       setSelectedIds((prev) => prev.filter((id) => !displayedSet.has(id)));
     }
   };
@@ -255,24 +245,26 @@ export const ProductMaster: React.FC = () => {
   };
 
   return (
-    <div className="p-4 md:p-6 bg-[#F5F7F5] min-h-full space-y-6">
+    <div className={isTab ? "space-y-5" : "p-4 md:p-6 bg-[#F5F7F5] min-h-full space-y-6"}>
       {/* Top Header Card matching Customer Master */}
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200/80 p-4 md:p-5 pb-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-              <Package size={24} />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-[#00234a] tracking-tight">
-                Product Master
-              </h1>
+      <div className={isTab ? "bg-white rounded-xl shadow-xs border border-gray-200/80 px-4 pt-2 pb-0" : "bg-white rounded-xl shadow-xs border border-gray-200/80 p-4 md:p-5 pb-0"}>
+        {!isTab && (
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-gray-100">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-orange-50 border border-[#FF7900]/30 text-[#FF7900] rounded-xl flex items-center justify-center shrink-0 shadow-xs">
+                <Package size={24} />
+              </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-[#00234a] tracking-tight">
+                  Product Master
+                </h1>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-2">
+        <div className={`flex items-center gap-1 overflow-x-auto scrollbar-none ${isTab ? "" : "pt-2"}`}>
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -388,12 +380,12 @@ export const ProductMaster: React.FC = () => {
       )}
 
       {/* Table Container */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-none border border-gray-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-[#FF7900] text-white font-semibold uppercase text-[13px] tracking-wider">
-                <th className="p-3.5 w-10 text-center border-r border-[#e06800]">
+              <tr className="bg-[#FF7900] text-white font-bold uppercase text-[12.5px] tracking-wide">
+                <th className="p-2.5 w-10 text-center border-r border-[#e06800]">
                   <input
                     type="checkbox"
                     checked={isAllSelected}
@@ -405,50 +397,45 @@ export const ProductMaster: React.FC = () => {
                     title={isAllSelected ? "Deselect All" : "Select All Displayed"}
                   />
                 </th>
-                <th className="p-3.5 w-14 text-center border-r border-[#e06800]">Image</th>
-                <th className="p-3.5 w-24 border-r border-[#e06800]">Item Code</th>
-                <th className="p-3.5 border-r border-[#e06800]">Product Name</th>
-                <th className="p-3.5 border-r border-[#e06800]">Category</th>
-                <th className="p-3.5 border-r border-[#e06800]">Brand / Make</th>
-                <th className="p-3.5 border-r border-[#e06800]">Model / Size</th>
-                <th className="p-3.5 border-r border-[#e06800] text-center w-24">HSN Code</th>
-                <th className="p-3.5 border-r border-[#e06800]">Specification</th>
-                <th className="p-3.5 text-right border-r border-[#e06800] w-32">Standard Rate (₹)</th>
-                {canViewPurchasePrice && (
-                  <th className="p-3.5 text-right border-r border-[#e06800] w-32">Purchase Rate (₹)</th>
-                )}
-                {canViewPurchasePrice && (
-                  <th className="p-3.5 text-center border-r border-[#e06800] w-24">Profit %</th>
-                )}
-                <th className="p-3.5 text-center border-r border-[#e06800] w-24">GST Rate %</th>
-                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Stock</th>
-                <th className="p-3.5 text-center border-r border-[#e06800] w-24">Min Stock</th>
-                <th className="p-3.5 text-right w-28">Actions</th>
+                <th className="p-2.5 text-center border-r border-[#e06800] whitespace-nowrap">Sr. No.</th>
+                <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Item Code</th>
+                <th className="p-2.5 border-r border-[#e06800]">Product Name</th>
+                <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Category</th>
+                <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Brand</th>
+                <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Model / Size</th>
+                <th className="p-2.5 text-right border-r border-[#e06800] whitespace-nowrap">Std. Rate</th>
+                <th className="p-2 text-center border-r border-[#e06800] whitespace-nowrap">Physical</th>
+                <th className="p-2 text-center border-r border-[#e06800] whitespace-nowrap">Reserved</th>
+                <th className="p-2 text-center border-r border-[#e06800] whitespace-nowrap">Available</th>
+                <th className="p-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={16} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={12} className="p-10 text-center text-[15px] text-gray-400 font-medium">
                     Loading products from API...
                   </td>
                 </tr>
               ) : filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="p-10 text-center text-gray-400 font-medium">
+                  <td colSpan={12} className="p-10 text-center text-[15px] text-gray-400 font-medium">
                     No products found. Click "Add Product" to create items.
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((p) => {
+                pagedProducts.map((p, idx) => {
                   const isSelected = selectedIds.includes(p.productId);
+                  const physicalStock = p.stock ?? 0;
+                  const reservedStock = p.reservedStock ?? 0;
+                  const availableStock = p.availableStock ?? Math.max(0, physicalStock - reservedStock);
                   return (
                     <tr
                       key={p.productId}
-                      className={`transition duration-150 min-h-[52px] ${isSelected ? "bg-orange-50/50 hover:bg-orange-50/80" : "hover:bg-[#f0f7ff]"
+                      className={`transition duration-150 ${isSelected ? "bg-orange-50/50 hover:bg-orange-50/80" : "hover:bg-[#f0f7ff]"
                         }`}
                     >
-                      <td className="p-3.5 text-center w-10">
+                      <td className="p-2.5 text-center w-10">
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -456,90 +443,69 @@ export const ProductMaster: React.FC = () => {
                           className="w-4 h-4 rounded border-gray-300 text-[#FF7900] focus:ring-[#FF7900] cursor-pointer accent-[#FF7900]"
                         />
                       </td>
-                      <td className="p-3.5 text-center w-14">
-                        <ProductThumbnail
-                          src={p.productImage || p.productImagePath || p.imageUrl}
-                          alt={p.productName}
-                          itemCode={p.itemCode}
-                        />
+                      <td className="p-2.5 text-center text-sm font-medium text-gray-600">
+                        {startIdx + idx + 1}
                       </td>
-                      <td className="p-3.5 font-semibold text-[#00234a]">
+                      <td className="p-2.5 text-sm font-bold text-[#00234a] whitespace-nowrap">
                         {p.itemCode || `PRD-${p.productId}`}
                       </td>
-                      <td className="p-3.5 font-bold text-gray-900">{p.productName}</td>
-                      <td className="p-3.5 text-gray-600 font-medium">
+                      <td className="p-2.5 text-[14.5px] font-bold text-gray-900 leading-snug">
+                        {p.productName}
+                      </td>
+                      <td className="p-2.5 text-sm text-gray-700 font-medium">
                         {p.categoryName || "—"}
                       </td>
-                      <td className="p-3.5 text-gray-600 font-medium">{p.brand || "ISQUARE"}</td>
-                      <td className="p-3.5 text-gray-600">
+                      <td className="p-2.5 text-sm text-gray-700 font-medium">
+                        {p.brand || "ISQUARE"}
+                      </td>
+                      <td className="p-2.5 text-sm text-gray-700">
                         {[p.model, p.size].filter(Boolean).join(" / ") || "—"}
                       </td>
-                      <td className="p-3.5 text-center text-gray-700 font-medium">
-                        {p.hsnCode || "—"}
-                      </td>
-                      <td className="p-3.5 text-gray-500 max-w-xs align-top">
-                        <div
-                          className="truncate"
-                          title={p.specification || "No specification"}
-                        >
-                          {p.specification || "—"}
-                        </div>
-                      </td>
-                      <td className="p-3.5 text-right font-semibold text-gray-900">
+                      <td className="p-2.5 text-right text-sm font-semibold text-gray-900 whitespace-nowrap">
                         {formatINR(p.standardRate ?? 0)}
                       </td>
-                      {canViewPurchasePrice && (
-                        <td className="p-3.5 text-right font-medium text-gray-700">
-                          {p.purchaseRate != null ? formatINR(p.purchaseRate) : "—"}
-                        </td>
-                      )}
-                      {canViewPurchasePrice && (
-                        <td className="p-3.5 text-center font-medium text-gray-700">
-                          {p.profitPercentage != null ? `${p.profitPercentage}%` : "—"}
-                        </td>
-                      )}
-                      <td className="p-3.5 text-center font-semibold text-gray-700">
-                        {p.gstRate ?? 0}%
+                      <td className="p-2 text-center text-base font-bold text-[#00234a]">
+                        {p.trackStock === false ? "—" : physicalStock}
                       </td>
-                      <td className="p-3.5 text-center font-semibold">
+                      <td className="p-2 text-center text-base font-semibold text-amber-700">
+                        {p.trackStock === false ? "—" : reservedStock}
+                      </td>
+                      <td className="p-2 text-center text-base font-bold text-emerald-700">
                         {p.trackStock === false ? (
-                          <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                          <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
                             Untracked
                           </span>
                         ) : (
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                              (p.stock ?? 0) <= 0
-                                ? "bg-rose-50 text-rose-700 border border-rose-200"
-                                : p.minStock != null && (p.stock ?? 0) <= p.minStock
-                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                  : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            }`}
-                          >
-                            {p.stock ?? 0}
-                          </span>
+                          availableStock
                         )}
                       </td>
-                      <td className="p-3.5 text-center font-medium text-gray-600">
-                        {p.minStock != null ? p.minStock : "—"}
-                      </td>
-                      <td className="p-3.5 text-right space-x-1.5 whitespace-nowrap">
+                      <td className="p-2.5 text-right space-x-1 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setViewProduct(p)}
+                          className="p-1.5 bg-sky-50 hover:bg-sky-600 hover:text-white text-sky-700 rounded-lg transition cursor-pointer shadow-2xs"
+                          title="View Product Details"
+                        >
+                          <Eye size={15} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setHistoryProduct(p)}
                           className="p-1.5 bg-blue-50 hover:bg-[#00234a] hover:text-white text-[#00234a] rounded-lg transition cursor-pointer shadow-2xs"
                           title="Stock History"
                         >
-                          <History size={14} />
+                          <History size={15} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleOpenEdit(p)}
                           className="p-1.5 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-600 rounded-lg transition cursor-pointer shadow-2xs"
                           title="Edit Product"
                         >
-                          <Edit size={14} />
+                          <Edit size={15} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setProductToDelete(p);
                             setDeleteModalOpen(true);
@@ -547,7 +513,7 @@ export const ProductMaster: React.FC = () => {
                           className="p-1.5 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 rounded-lg transition cursor-pointer shadow-2xs"
                           title="Delete Product"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={15} />
                         </button>
                       </td>
                     </tr>
@@ -557,6 +523,13 @@ export const ProductMaster: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          totalItems={filteredProducts.length}
+          rowsPerPage={rowsPerPage}
+          setRowsPerPage={setRowsPerPage}
+          currentPage={safePage}
+          setCurrentPage={setCurrentPage}
+        />
       </div>
 
       {/* Add / Edit Modal reusing AddProductModal */}
@@ -714,6 +687,21 @@ export const ProductMaster: React.FC = () => {
           onClose={() => setHistoryProduct(null)}
         />
       )}
+
+      {/* View Full Product Details Modal */}
+      <ProductDetailsModal
+        isOpen={Boolean(viewProduct)}
+        productId={viewProduct?.productId ?? null}
+        productItem={viewProduct}
+        canViewPurchasePrice={canViewPurchasePrice}
+        onClose={() => setViewProduct(null)}
+        onOpenHistory={
+          viewProduct ? () => setHistoryProduct(viewProduct) : undefined
+        }
+        onEditProduct={
+          viewProduct ? () => handleOpenEdit(viewProduct) : undefined
+        }
+      />
 
       {/* Bulk Delete Confirmation Modal – Modern Gradient Premium (Option 1) */}
       {bulkDeleteModalOpen && (

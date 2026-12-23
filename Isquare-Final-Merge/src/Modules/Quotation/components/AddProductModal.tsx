@@ -11,6 +11,7 @@ import {
   saveProductMeta,
   getProductUom,
   resolveUomId,
+  masterDataService,
 } from "../services/quotationService";
 import type { Product } from "../models/quotationModels";
 import { STANDARD_UOMS } from "../utils/quotationCalculations";
@@ -18,6 +19,12 @@ import {
   getAllProductCategories,
   type ProductCategoryItem,
 } from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
+
+interface UomOption {
+  id: number;
+  name: string;
+  code?: string;
+}
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
@@ -52,6 +59,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [standardRate, setStandardRate] = useState<number>(0);
   const [gstRate, setGstRate] = useState<number>(18);
   const [defaultUom, setDefaultUom] = useState<string>("Nos");
+  const [uoms, setUoms] = useState<UomOption[]>(STANDARD_UOMS);
   const [hsnCode, setHsnCode] = useState<string>("");
   const [purchaseRate, setPurchaseRate] = useState<number | string>("");
   const [profitPercentage, setProfitPercentage] = useState<number | string>("");
@@ -67,7 +75,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [imagePreviewError, setImagePreviewError] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load active product categories dynamically when modal opens
+  // Load active product categories and UOMs dynamically when modal opens
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -82,10 +90,21 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         });
       setCategories(active);
     });
+    masterDataService.getUnitOfMeasures().then((list) => {
+      if (cancelled || list.length === 0) return;
+      setUoms(list);
+      if (editingProduct?.unitOfMeasurementId) {
+        const matched = list.find((u) => u.id === editingProduct.unitOfMeasurementId);
+        const cachedUom = getProductUom(editingProduct.productId, editingProduct);
+        if (matched && !cachedUom && !editingProduct.uom) {
+          setDefaultUom(matched.name);
+        }
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, editingProduct]);
 
   // Initialize form state when opened or when editingProduct changes
   useEffect(() => {
@@ -255,7 +274,12 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       }
 
       const enteredUom = defaultUom.trim() || "Nos";
-      const uomId = resolveUomId(enteredUom);
+      const matchedUom = uoms.find(
+        (u) =>
+          u.name.trim().toLowerCase() === enteredUom.toLowerCase() ||
+          (u.code && u.code.trim().toLowerCase() === enteredUom.toLowerCase()),
+      );
+      const uomId = matchedUom ? matchedUom.id : resolveUomId(enteredUom);
 
       const payload: Partial<Product> = {
         itemCode: itemCode.trim() || undefined,
@@ -626,13 +650,21 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
               <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                 Default UOM
               </label>
-              <input
-                type="text"
+              <select
                 value={defaultUom}
                 onChange={(e) => setDefaultUom(e.target.value)}
-                placeholder="e.g. Nos, Pcs, Kg, Boxes"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
-              />
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              >
+                {defaultUom &&
+                  !uoms.some(
+                    (u) => u.name.trim().toLowerCase() === defaultUom.trim().toLowerCase(),
+                  ) && <option value={defaultUom}>{defaultUom}</option>}
+                {uoms.map((u) => (
+                  <option key={u.id} value={u.name}>
+                    {u.code ? `${u.name} (${u.code})` : u.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

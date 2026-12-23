@@ -3,6 +3,8 @@ using CompanyPlatform.Core.DTO.EmployeeStatutoryDetails;
 using CompanyPlatform.CRM.Services.Notification;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using EmployeeStatutoryModel = CompanyPlatform.Core.Models.CRM.Employee.EmployeeStatutoryDetails;
 
@@ -19,6 +21,26 @@ namespace PayrollManagementAPI.Services.EmployeeStatutoryDetails
             _context = context;
             _logger = logger;
             _notificationHelper = notificationHelper;
+        }
+
+        public async Task<List<StatutoryDetailsDto>> GetAllAsync()
+        {
+            _logger.LogInformation("Fetching all active employee statutory details");
+            return await _context.Tb_EmployeeStatutoryDetails
+                .AsNoTracking()
+                .Where(s => !s.IsDeleted)
+                .Select(entity => new StatutoryDetailsDto
+                {
+                    ID = entity.ID,
+                    AadhaarNumber = entity.AadhaarNumber,
+                    PANNumber = entity.PANNumber,
+                    UANNo = entity.UANNo,
+                    PFNo = entity.PFNo,
+                    ESINo = entity.ESINo,
+                    EmployeeID = entity.EmployeeID,
+                    IsDeleted = entity.IsDeleted
+                })
+                .ToListAsync();
         }
 
         public async Task<StatutoryDetailsDto> GetByEmployeeIdAsync(int employeeId)

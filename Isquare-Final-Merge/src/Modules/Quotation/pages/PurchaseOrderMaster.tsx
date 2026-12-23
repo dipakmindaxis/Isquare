@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import {
+  Eye,
   FileSpreadsheet,
   Loader2,
   PackageCheck,
@@ -25,6 +26,7 @@ import type { Product } from "../models/quotationModels";
 import { formatINR } from "../utils/quotationCalculations";
 import { exportToExcel, type ExcelExportData } from "../../../Utils/exportToExcel";
 import { usePermissions } from "../../../hooks/usePermissions";
+import Pagination from "../../../Components/Common/Pagination";
 
 const formatDateTime = (iso: string | null): string => {
   if (!iso) return "—";
@@ -83,6 +85,9 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
   const [receiveTarget, setReceiveTarget] = useState<PurchaseOrderRecord | null>(null);
   const [receiveQtys, setReceiveQtys] = useState<Record<number, string>>({});
   const [receiveRemarks, setReceiveRemarks] = useState<string>("");
+  const [viewTarget, setViewTarget] = useState<PurchaseOrderRecord | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(10);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -120,6 +125,17 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
       return matchStatus && matchSearch;
     });
   }, [orders, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedOrders = useMemo(() => {
+    const start = (safePage - 1) * rowsPerPage;
+    return filteredOrders.slice(start, start + rowsPerPage);
+  }, [filteredOrders, safePage, rowsPerPage]);
 
   const handleProductChange = (idx: number, productId: number) => {
     const prod = products.find((p) => p.productId === productId);
@@ -268,7 +284,7 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
         <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             {isTab ? (
-              <h3 className="text-lg font-bold text-[#00234a]">Purchase Orders</h3>
+              <h3 className="text-xl font-bold text-[#00234a]">Purchase Orders</h3>
             ) : (
               <h2 className="border-b-2 border-[#FF7900] pb-1.5 text-3xl font-bold tracking-[-0.03em] text-[#00234a]">
                 Purchase Orders
@@ -330,85 +346,81 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
+          <div className="overflow-x-auto rounded-none border border-slate-200">
+            <table className="w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-[#FF7900] text-white">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">PO Number</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Supplier</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Order Date</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Items</th>
-                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase">Ordered</th>
-                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase">Received</th>
-                  <th className="px-4 py-3 text-center text-xs font-semibold uppercase">Incoming</th>
-                  {canViewPurchasePrice && (
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Total</th>
-                  )}
-                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase">Status</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Actions</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">PO Number</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">Supplier</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Order Date</th>
+                  <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Ordered</th>
+                  <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Received</th>
+                  <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Incoming</th>
+                  <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Status</th>
+                  <th className="px-3.5 py-3.5 text-right text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={canViewPurchasePrice ? 10 : 9} className="py-12 text-center text-slate-500">
+                    <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                       <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                       Loading purchase orders...
                     </td>
                   </tr>
                 ) : filteredOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={canViewPurchasePrice ? 10 : 9} className="py-12 text-center text-slate-500">
+                    <td colSpan={8} className="py-12 text-center text-[15px] text-slate-500">
                       No purchase orders found.
                     </td>
                   </tr>
                 ) : (
-                  filteredOrders.map((po) => {
+                  pagedOrders.map((po) => {
                     const ordered = po.items.reduce((s, i) => s + i.orderedQty, 0);
                     const received = po.items.reduce((s, i) => s + i.receivedQty, 0);
                     const pending = po.status === "Cancelled" ? 0 : po.items.reduce((s, i) => s + i.pendingQty, 0);
                     return (
                       <tr key={po.purchaseOrderId} className="hover:bg-slate-50/80">
-                        <td className="whitespace-nowrap px-4 py-3 font-bold text-[#00234a]">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-sm font-bold text-[#00234a]">
                           {po.purchaseOrderNumber}
                         </td>
-                        <td className="px-4 py-3">
-                          <span className="font-semibold text-slate-800">{po.supplierName}</span>
+                        <td className="px-3.5 py-3.5">
+                          <span className="text-[15px] font-bold text-slate-900">{po.supplierName}</span>
                           {po.supplierContact && (
-                            <span className="block text-xs text-slate-400">{po.supplierContact}</span>
+                            <span className="block text-xs text-slate-500">{po.supplierContact}</span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-sm text-slate-700">
                           {formatDateTime(po.orderDate)}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {po.items.map((i) => `${i.itemCode} (${i.orderedQty})`).join(", ")}
-                        </td>
-                        <td className="px-4 py-3 text-center font-semibold">{ordered}</td>
-                        <td className="px-4 py-3 text-center text-emerald-700 font-semibold">{received}</td>
-                        <td className="px-4 py-3 text-center text-blue-700 font-bold">{pending}</td>
-                        {canViewPurchasePrice && (
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold">
-                            {formatINR(po.grandTotal)}
-                          </td>
-                        )}
-                        <td className="whitespace-nowrap px-4 py-3">
+                        <td className="px-3.5 py-3.5 text-center text-base font-bold text-[#00234a]">{ordered}</td>
+                        <td className="px-3.5 py-3.5 text-center text-base font-bold text-emerald-700">{received}</td>
+                        <td className="px-3.5 py-3.5 text-center text-base font-bold text-blue-700">{pending}</td>
+                        <td className="whitespace-nowrap px-3.5 py-3.5">
                           <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getPoStatusClass(po.status)}`}
+                            className={`inline-flex rounded-full border px-3 py-0.5 text-xs font-semibold ${getPoStatusClass(po.status)}`}
                           >
                             {po.status}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <div className="inline-flex gap-1.5">
+                        <td className="whitespace-nowrap px-3.5 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewTarget(po)}
+                              className="rounded-lg border border-sky-200 bg-sky-50 p-1.5 text-sky-700 hover:bg-sky-600 hover:text-white cursor-pointer"
+                              title="View Full Purchase Order Details"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
                             {canEdit &&
                               (po.status === "Ordered" || po.status === "Partially Received") && (
                                 <button
                                   type="button"
                                   onClick={() => openReceiveModal(po)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white cursor-pointer"
                                 >
-                                  <PackageCheck className="h-3.5 w-3.5" />
+                                  <PackageCheck className="h-4 w-4" />
                                   <span>Receive</span>
                                 </button>
                               )}
@@ -416,9 +428,9 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
                               <button
                                 type="button"
                                 onClick={() => handleCancelPo(po)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-600 hover:text-white cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-600 hover:text-white cursor-pointer"
                               >
-                                <XCircle className="h-3.5 w-3.5" />
+                                <XCircle className="h-4 w-4" />
                                 <span>Cancel</span>
                               </button>
                             )}
@@ -430,11 +442,146 @@ export const PurchaseOrderMaster: React.FC<PurchaseOrderMasterProps> = ({ isTab 
                 )}
               </tbody>
             </table>
+            <Pagination
+              totalItems={filteredOrders.length}
+              rowsPerPage={rowsPerPage}
+              setRowsPerPage={setRowsPerPage}
+              currentPage={safePage}
+              setCurrentPage={setCurrentPage}
+            />
           </div>
         </div>
       </div>
 
       {/* Create PO Modal */}
+      {viewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#FF7900] px-6 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-5 w-5 text-white" />
+                <h3 className="text-lg font-bold text-white">
+                  Purchase Order Details — {viewTarget.purchaseOrderNumber}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                className="rounded-lg p-1.5 text-white/85 hover:bg-white/15 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-6">
+              <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3">
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Supplier Name</span>
+                  <span className="mt-0.5 block text-[15px] font-bold text-[#00234a]">{viewTarget.supplierName}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Contact</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{viewTarget.supplierContact || "—"}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Status</span>
+                  <span className={`mt-1 inline-flex rounded-full border px-3 py-0.5 text-xs font-bold ${getPoStatusClass(viewTarget.status)}`}>
+                    {viewTarget.status}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Email</span>
+                  <span className="mt-0.5 block text-sm text-slate-700">{viewTarget.supplierEmail || "—"}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Order Date</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{formatDateTime(viewTarget.orderDate)}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Expected Delivery</span>
+                  <span className="mt-0.5 block text-sm font-medium text-slate-800">{formatDateTime(viewTarget.expectedDeliveryDate)}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-slate-500">Created By</span>
+                  <span className="mt-0.5 block text-sm text-slate-700">{viewTarget.createdByName || "System"}</span>
+                </div>
+                {canViewPurchasePrice && (
+                  <>
+                    <div>
+                      <span className="block text-xs font-semibold uppercase text-slate-500">Subtotal / Tax</span>
+                      <span className="mt-0.5 block text-sm font-medium text-slate-800">
+                        {formatINR(viewTarget.subtotal)} + {formatINR(viewTarget.taxAmount)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-xs font-semibold uppercase text-slate-500">Grand Total</span>
+                      <span className="mt-0.5 block text-base font-bold text-emerald-700">
+                        {formatINR(viewTarget.grandTotal)}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {viewTarget.remarks && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <span className="block text-xs font-semibold uppercase text-slate-500">Remarks / Notes</span>
+                    <span className="mt-0.5 block text-sm text-slate-700">{viewTarget.remarks}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-x-auto rounded-none border border-slate-200">
+                <table className="w-full divide-y divide-slate-200 text-sm">
+                  <thead className="bg-[#00234a] text-white">
+                    <tr>
+                      <th className="px-3.5 py-3 text-left text-[13px] font-bold uppercase">Code</th>
+                      <th className="px-3.5 py-3 text-left text-[13px] font-bold uppercase">Product</th>
+                      <th className="px-3.5 py-3 text-center text-[13px] font-bold uppercase">Ordered</th>
+                      <th className="px-3.5 py-3 text-center text-[13px] font-bold uppercase">Received</th>
+                      <th className="px-3.5 py-3 text-center text-[13px] font-bold uppercase">Pending</th>
+                      {canViewPurchasePrice && (
+                        <>
+                          <th className="px-3.5 py-3 text-right text-[13px] font-bold uppercase">Unit Rate</th>
+                          <th className="px-3.5 py-3 text-center text-[13px] font-bold uppercase">GST %</th>
+                          <th className="px-3.5 py-3 text-right text-[13px] font-bold uppercase">Total</th>
+                        </>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {viewTarget.items.map((item) => (
+                      <tr key={item.purchaseOrderItemId}>
+                        <td className="px-3.5 py-3 text-sm font-bold text-[#00234a]">{item.itemCode}</td>
+                        <td className="px-3.5 py-3 text-[15px] font-semibold text-slate-800">{item.itemName}</td>
+                        <td className="px-3.5 py-3 text-center text-sm font-bold">{item.orderedQty}</td>
+                        <td className="px-3.5 py-3 text-center text-sm font-bold text-emerald-700">{item.receivedQty}</td>
+                        <td className="px-3.5 py-3 text-center text-sm font-bold text-blue-700">{item.pendingQty}</td>
+                        {canViewPurchasePrice && (
+                          <>
+                            <td className="px-3.5 py-3 text-right text-sm text-slate-700">{formatINR(item.unitRate)}</td>
+                            <td className="px-3.5 py-3 text-center text-sm text-slate-700">{item.gstRate}%</td>
+                            <td className="px-3.5 py-3 text-right text-sm font-bold text-slate-900">{formatINR(item.lineTotal)}</td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                className="rounded-xl bg-[#00234a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#FF7900] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form
