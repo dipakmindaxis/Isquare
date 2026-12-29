@@ -9,6 +9,8 @@ export interface ProductCategoryItem {
   productCategoryCode: string;
   productCategoryName: string;
   productCategoryDescription?: string;
+  sectorId?: number | null;
+  sectorName?: string | null;
   productCategorySortOrder?: number;
   productCategoryIsActive: boolean;
   productCategoryIsDeleted?: boolean;
@@ -20,6 +22,7 @@ export interface ProductCategoryCreatePayload {
   productCategoryCode: string;
   productCategoryName: string;
   productCategoryDescription?: string;
+  sectorId?: number | null;
   productCategorySortOrder?: number;
   productCategoryIsActive: boolean;
 }
@@ -27,6 +30,7 @@ export interface ProductCategoryCreatePayload {
 export interface ProductCategoryUpdatePayload {
   productCategoryName: string;
   productCategoryDescription?: string;
+  sectorId?: number | null;
   productCategorySortOrder?: number;
   productCategoryIsActive: boolean;
 }

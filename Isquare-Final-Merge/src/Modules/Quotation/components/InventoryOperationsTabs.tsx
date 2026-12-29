@@ -21,6 +21,7 @@ import {
   returnInventorySample,
   closeInventorySample,
   type CategoryStockSummaryItem,
+  type SectorStockSummaryItem,
   type InventoryReturnItem,
   type InventorySampleItem,
   type InventorySummaryItem,
@@ -1241,6 +1242,7 @@ export const StockAuditTab: React.FC<AuditTabProps> = ({
 interface ValuationAgeingTabProps {
   valuation: StockValuationItem[];
   ageing: StockAgeingItem[];
+  sectorSummary: SectorStockSummaryItem[];
   categorySummary: CategoryStockSummaryItem[];
   canViewPurchasePrice: boolean;
 }
@@ -1248,23 +1250,30 @@ interface ValuationAgeingTabProps {
 export const ValuationAndAgeingTab: React.FC<ValuationAgeingTabProps> = ({
   valuation,
   ageing,
+  sectorSummary,
   categorySummary,
   canViewPurchasePrice,
 }) => {
-  const [section, setSection] = useState<"categories" | "valuation" | "ageing">("categories");
+  const [section, setSection] = useState<"sectors" | "categories" | "valuation" | "ageing">("sectors");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
 
   const activeListLength =
-    section === "categories"
-      ? categorySummary.length
-      : section === "valuation"
-        ? valuation.length
-        : ageing.length;
+    section === "sectors"
+      ? sectorSummary.length
+      : section === "categories"
+        ? categorySummary.length
+        : section === "valuation"
+          ? valuation.length
+          : ageing.length;
   const totalPages = Math.max(1, Math.ceil(activeListLength / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
   const startIdx = (safePage - 1) * rowsPerPage;
 
+  const pagedSectors = useMemo(
+    () => sectorSummary.slice(startIdx, startIdx + rowsPerPage),
+    [sectorSummary, startIdx, rowsPerPage],
+  );
   const pagedCategories = useMemo(
     () => categorySummary.slice(startIdx, startIdx + rowsPerPage),
     [categorySummary, startIdx, rowsPerPage],
@@ -1281,6 +1290,21 @@ export const ValuationAndAgeingTab: React.FC<ValuationAgeingTabProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setSection("sectors");
+            setCurrentPage(1);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold cursor-pointer ${
+            section === "sectors"
+              ? "border-[#FF7900] bg-[#FF7900] text-white"
+              : "border-slate-200 bg-white text-slate-700"
+          }`}
+        >
+          <Layers className="h-4 w-4" />
+          <span>Sector-wise Summary</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -1328,11 +1352,63 @@ export const ValuationAndAgeingTab: React.FC<ValuationAgeingTabProps> = ({
         </button>
       </div>
 
+      {section === "sectors" && (
+        <div className="overflow-x-auto rounded-none border border-slate-200">
+          <table className="w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-[#FF7900] text-white">
+              <tr>
+                <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">Sector</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Categories</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Products</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Physical</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Reserved</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Available</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Incoming</th>
+                <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Low / Out</th>
+                {canViewPurchasePrice && (
+                  <th className="px-3.5 py-3.5 text-right text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Stock Value</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {pagedSectors.map((s) => (
+                <tr key={s.sectorName} className="hover:bg-slate-50/80">
+                  <td className="px-3.5 py-3.5 text-[15px] font-bold text-[#00234a]">{s.sectorName}</td>
+                  <td className="px-3.5 py-3.5 text-center text-sm font-semibold">{s.categoryCount}</td>
+                  <td className="px-3.5 py-3.5 text-center text-sm font-semibold">{s.productCount}</td>
+                  <td className="px-3.5 py-3.5 text-center text-base font-bold">{s.physicalStock}</td>
+                  <td className="px-3.5 py-3.5 text-center text-base text-amber-700 font-semibold">{s.reservedStock}</td>
+                  <td className="px-3.5 py-3.5 text-center text-base text-emerald-700 font-bold">{s.availableStock}</td>
+                  <td className="px-3.5 py-3.5 text-center text-base text-blue-700 font-semibold">{s.incomingStock}</td>
+                  <td className="px-3.5 py-3.5 text-center text-sm">
+                    <span className="text-amber-700 font-semibold">{s.lowStockCount} Low</span> /{" "}
+                    <span className="text-rose-700 font-semibold">{s.outOfStockCount} Out</span>
+                  </td>
+                  {canViewPurchasePrice && (
+                    <td className="px-3.5 py-3.5 text-right text-sm font-bold text-slate-900">
+                      {formatINR(s.stockValue)}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pagination
+            totalItems={sectorSummary.length}
+            rowsPerPage={rowsPerPage}
+            setRowsPerPage={setRowsPerPage}
+            currentPage={safePage}
+            setCurrentPage={setCurrentPage}
+          />
+        </div>
+      )}
+
       {section === "categories" && (
         <div className="overflow-x-auto rounded-none border border-slate-200">
           <table className="w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-[#FF7900] text-white">
               <tr>
+                <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">Sector</th>
                 <th className="px-3.5 py-3.5 text-left text-[13px] font-bold uppercase tracking-wide">Category</th>
                 <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Products</th>
                 <th className="px-3.5 py-3.5 text-center text-[13px] font-bold uppercase tracking-wide whitespace-nowrap">Physical</th>
@@ -1347,7 +1423,8 @@ export const ValuationAndAgeingTab: React.FC<ValuationAgeingTabProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {pagedCategories.map((c) => (
-                <tr key={c.categoryName} className="hover:bg-slate-50/80">
+                <tr key={`${c.sectorName || ""}-${c.categoryName}`} className="hover:bg-slate-50/80">
+                  <td className="px-3.5 py-3.5 text-sm font-semibold text-slate-600">{c.sectorName || "Unassigned Sector"}</td>
                   <td className="px-3.5 py-3.5 text-[15px] font-bold text-[#00234a]">{c.categoryName}</td>
                   <td className="px-3.5 py-3.5 text-center text-sm font-semibold">{c.productCount}</td>
                   <td className="px-3.5 py-3.5 text-center text-base font-bold">{c.physicalStock}</td>

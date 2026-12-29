@@ -7,6 +7,8 @@ export interface InventorySummaryItem {
   productName: string;
   productCategoryId: number | null;
   categoryName: string | null;
+  sectorId?: number | null;
+  sectorName?: string | null;
   brand: string | null;
   model: string | null;
   size: string | null;
@@ -25,6 +27,7 @@ export interface InventorySummaryItem {
 
 export interface InventorySummaryFilters {
   status?: string;
+  sectorId?: number;
   categoryId?: number;
   brand?: string;
   model?: string;
@@ -94,6 +97,9 @@ export const getInventorySummary = async (
   const params: Record<string, string | number> = {};
   if (filters?.status && filters.status !== "All") {
     params.status = filters.status;
+  }
+  if (filters?.sectorId && filters.sectorId > 0) {
+    params.sectorId = filters.sectorId;
   }
   if (filters?.categoryId && filters.categoryId > 0) {
     params.categoryId = filters.categoryId;
@@ -186,7 +192,23 @@ export const scrapInventoryStock = async (
   return response.data;
 };
 
+export interface SectorStockSummaryItem {
+  sectorId: number | null;
+  sectorName: string;
+  categoryCount: number;
+  productCount: number;
+  physicalStock: number;
+  reservedStock: number;
+  availableStock: number;
+  incomingStock: number;
+  stockValue: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+}
+
 export interface CategoryStockSummaryItem {
+  sectorId?: number | null;
+  sectorName?: string;
   productCategoryId: number | null;
   categoryName: string;
   productCount: number;
@@ -208,6 +230,7 @@ export interface InventoryDashboardData {
   totalStockValue: number;
   lowStockProducts: number;
   outOfStockProducts: number;
+  sectorSummary?: SectorStockSummaryItem[];
   categorySummary: CategoryStockSummaryItem[];
 }
 

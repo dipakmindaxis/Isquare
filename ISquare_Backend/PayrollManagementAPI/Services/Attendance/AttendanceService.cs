@@ -1,0 +1,692 @@
+using CompanyPlatform.Core.Data;
+using CompanyPlatform.Core.Models.HRMS;
+using Microsoft.EntityFrameworkCore;
+using PayrollManagementAPI.DTO.Attendance;
+using System.Security.Claims;
+using AttendanceModel = CompanyPlatform.Core.Models.HRMS.Attendance;
+using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
+using HolidayModel = CompanyPlatform.Core.Models.HRMS.Holiday;
+using WeekOffModel = CompanyPlatform.Core.Models.HRMS.WeekOff;
+
+namespace PayrollManagementAPI.Services.Attendance
+{
+    public class AttendanceService : IAttendanceService
+    {
+        private static readonly TimeSpan StandardShiftStart = new(9, 30, 0);
+        private static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan HalfDayCutoff = new(11, 30, 0);
+        private static readonly TimeSpan StandardShiftHours = TimeSpan.FromHours(8);
+
+        private readonly ApplicationDBContext _context;
+        private readonly IAttendanceLocationLogService _locationLogService;
+        private readonly ILogger<AttendanceService> _logger;
+
+        public AttendanceService(
+            ApplicationDBContext context,
+            IAttendanceLocationLogService locationLogService,
+            ILogger<AttendanceService> logger)
+        {
+            _context = context;
+            _locationLogService = locationLogService;
+            _logger = logger;
+        }
+
+        public async Task<IEnumerable<AttendanceRecordDto>> GetAttendanceByDateAsync(DateTime date, ClaimsPrincipal user)
+        {
+            var day = date.Date;
+            var empQuery = _context.Tbl_Employee
+                .AsNoTracking()
+                .Include(e => e.Department)
+                .Include(e => e.WorkLocation)
+                .Where(e => !e.IsDeleted && e.IsActive);
+
+            var isAdmin = user.IsInRole("Admin") || user.IsInRole("Administrator") || user.IsInRole("SuperAdmin");
+            var isHr = user.IsInRole("HR");
+
+            if (!isAdmin)
+            {
+                if (isHr && int.TryParse(user.FindFirstValue("DepartmentID") ?? user.FindFirstValue("DepartmentId"), out var deptId) && deptId > 0)
+                {
+                    empQuery = empQuery.Where(e => e.DepartmentID == deptId);
+                }
+                else if (!isHr && int.TryParse(user.FindFirstValue("EmployeeId"), out var selfEmpId) && selfEmpId > 0)
+                {
+                    empQuery = empQuery.Where(e => e.ID == selfEmpId);
+                }
+            }
+
+            var employees = await empQuery
+                .OrderBy(e => e.FirstName)
+                .ThenBy(e => e.LastName)
+                .ToListAsync();
+
+            var empIds = employees.Select(e => e.ID).ToList();
+
+            var attendanceMap = await _context.Tbl_Attendance
+                .AsNoTracking()
+                .Where(a => !a.IsDeleted && a.Date == day && empIds.Contains(a.EmployeeID))
+                .ToDictionaryAsync(a => a.EmployeeID);
+
+            var holiday = await _context.Tbl_Holidays
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => !h.IsDeleted && h.Date == day);
+
+            var weekOffRules = await _context.WeekOffs
+                .AsNoTracking()
+                .Include(w => w.WeekOffDays)
+                .Include(w => w.WeekOffEmployees.Where(we => !we.IsDeleted && we.IsActive))
+                .Where(w => !w.IsDeleted && w.IsActive)
+                .ToListAsync();
+
+            var approvedLeaves = await _context.Tbl_LeaveRequests
+                .AsNoTracking()
+                .Include(l => l.LeaveType)
+                .Where(l => !l.IsDeleted &&
+                            empIds.Contains(l.EmployeeID) &&
+                            l.Status == "Approved" &&
+                            l.FromDate.Date <= day &&
+                            l.ToDate.Date >= day)
+                .ToListAsync();
+
+            var leaveMap = approvedLeaves
+                .GroupBy(l => l.EmployeeID)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First());
+
+            var outdoorDutyEmpIds = await _context.Tbl_OutdoorDuties
+                .AsNoTracking()
+                .Where(o => !o.IsDeleted &&
+                            empIds.Contains(o.EmployeeID) &&
+                            o.Status == "Approved" &&
+                            o.FromDate.Date <= day &&
+                            o.ToDate.Date >= day)
+                .Select(o => o.EmployeeID)
+                .Distinct()
+                .ToListAsync();
+            var outdoorSet = outdoorDutyEmpIds.ToHashSet();
+
+            var result = new List<AttendanceRecordDto>(employees.Count);
+            foreach (var emp in employees)
+            {
+                attendanceMap.TryGetValue(emp.ID, out var att);
+                leaveMap.TryGetValue(emp.ID, out var leave);
+                var isWeekOff = IsEmployeeWeekOff(emp, day, weekOffRules);
+                var hasOutdoor = outdoorSet.Contains(emp.ID);
+
+                result.Add(BuildRecordDto(emp, att, holiday, isWeekOff, leave, hasOutdoor));
+            }
+
+            return result;
+        }
+
+        public async Task<AttendanceRecordDto?> GetAttendanceByEmployeeAndDateAsync(int employeeId, DateTime date)
+        {
+            var day = date.Date;
+            var emp = await _context.Tbl_Employee
+                .AsNoTracking()
+                .Include(e => e.Department)
+                .Include(e => e.WorkLocation)
+                .FirstOrDefaultAsync(e => e.ID == employeeId && !e.IsDeleted);
+
+            if (emp == null)
+                return null;
+
+            var att = await _context.Tbl_Attendance
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == employeeId && a.Date == day);
+
+            var holiday = await _context.Tbl_Holidays
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => !h.IsDeleted && h.Date == day);
+
+            var weekOffRules = await _context.WeekOffs
+                .AsNoTracking()
+                .Include(w => w.WeekOffDays)
+                .Include(w => w.WeekOffEmployees.Where(we => !we.IsDeleted && we.IsActive))
+                .Where(w => !w.IsDeleted && w.IsActive)
+                .ToListAsync();
+
+            var leave = await _context.Tbl_LeaveRequests
+                .AsNoTracking()
+                .Include(l => l.LeaveType)
+                .Where(l => !l.IsDeleted &&
+                            l.EmployeeID == employeeId &&
+                            l.Status == "Approved" &&
+                            l.FromDate.Date <= day &&
+                            l.ToDate.Date >= day)
+                .OrderByDescending(l => l.Id)
+                .FirstOrDefaultAsync();
+
+            var hasOutdoor = await _context.Tbl_OutdoorDuties
+                .AsNoTracking()
+                .AnyAsync(o => !o.IsDeleted &&
+                               o.EmployeeID == employeeId &&
+                               o.Status == "Approved" &&
+                               o.FromDate.Date <= day &&
+                               o.ToDate.Date >= day);
+
+            var isWeekOff = IsEmployeeWeekOff(emp, day, weekOffRules);
+            return BuildRecordDto(emp, att, holiday, isWeekOff, leave, hasOutdoor);
+        }
+
+        public async Task<AttendanceRecordDto> AddManualAttendanceAsync(CreateAttendanceDto dto)
+        {
+            var day = dto.Date.Date;
+            var emp = await _context.Tbl_Employee
+                .AsNoTracking()
+                .Include(e => e.Department)
+                .Include(e => e.WorkLocation)
+                .FirstOrDefaultAsync(e => e.ID == dto.EmployeeId && !e.IsDeleted && e.IsActive);
+
+            if (emp == null)
+                throw new KeyNotFoundException($"Active employee with ID {dto.EmployeeId} not found.");
+
+            var approvedLeave = await _context.Tbl_LeaveRequests
+                .AsNoTracking()
+                .Include(l => l.LeaveType)
+                .Where(l => !l.IsDeleted &&
+                            l.EmployeeID == dto.EmployeeId &&
+                            l.Status == "Approved" &&
+                            l.FromDate.Date <= day &&
+                            l.ToDate.Date >= day)
+                .OrderByDescending(l => l.Id)
+                .FirstOrDefaultAsync();
+
+            if (approvedLeave != null && !approvedLeave.IsHalfDay && dto.Status != AttendanceStatus.OnLeave)
+            {
+                throw new InvalidOperationException("Cannot overwrite an approved full-day leave with a non-leave status.");
+            }
+
+            var existing = await _context.Tbl_Attendance
+                .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == dto.EmployeeId && a.Date == day);
+
+            if (existing != null)
+            {
+                if (existing.Status == AttendanceStatus.OnLeave && dto.Status != AttendanceStatus.OnLeave)
+                {
+                    throw new InvalidOperationException("Cannot overwrite an existing OnLeave record with a non-leave status.");
+                }
+
+                var isPunchOutCompletion = existing.InTime.HasValue && !existing.OutTime.HasValue && dto.OutTime.HasValue;
+                if (!dto.AllowOverwrite && !isPunchOutCompletion)
+                {
+                    throw new InvalidOperationException("An attendance record already exists for this date. Confirm overwrite to update.");
+                }
+            }
+
+            if (approvedLeave != null && approvedLeave.IsHalfDay && !dto.AllowOverwrite && existing == null)
+            {
+                throw new InvalidOperationException("An approved half-day leave exists for this date. Confirm overwrite to proceed.");
+            }
+
+            var finalStatus = dto.Status;
+            var isGps = string.Equals(dto.InDeviceID, "GPS", StringComparison.OrdinalIgnoreCase);
+
+            if (!isGps && finalStatus == AttendanceStatus.Present && dto.InTime.HasValue)
+            {
+                var inTod = dto.InTime.Value.TimeOfDay;
+                if (inTod > HalfDayCutoff)
+                {
+                    finalStatus = AttendanceStatus.HalfDay;
+                }
+                else if (inTod > StandardShiftStart + GracePeriod)
+                {
+                    var monthStart = new DateTime(day.Year, day.Month, 1);
+                    var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+                    var lateCountThisMonth = await _context.Tbl_Attendance
+                        .AsNoTracking()
+                        .CountAsync(a => !a.IsDeleted &&
+                                         a.EmployeeID == dto.EmployeeId &&
+                                         a.Date >= monthStart &&
+                                         a.Date <= monthEnd &&
+                                         a.Date != day &&
+                                         a.InTime != null &&
+                                         a.InTime.Value.TimeOfDay > StandardShiftStart + GracePeriod);
+
+                    if (lateCountThisMonth >= 2)
+                    {
+                        finalStatus = AttendanceStatus.HalfDay;
+                    }
+                }
+            }
+
+            if (dto.InTime.HasValue && dto.OutTime.HasValue && dto.OutTime.Value <= dto.InTime.Value)
+            {
+                throw new ArgumentException("Out Time must be later than In Time.");
+            }
+
+            if (existing == null)
+            {
+                existing = new AttendanceModel
+                {
+                    EmployeeID = dto.EmployeeId,
+                    Date = day,
+                    InTime = dto.InTime,
+                    OutTime = dto.OutTime,
+                    InDeviceID = string.IsNullOrWhiteSpace(dto.InDeviceID) ? "MANUAL" : dto.InDeviceID.Trim(),
+                    OutDeviceID = string.IsNullOrWhiteSpace(dto.OutDeviceID) ? null : dto.OutDeviceID.Trim(),
+                    Status = finalStatus,
+                    Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+                    IsDeleted = false
+                };
+                _context.Tbl_Attendance.Add(existing);
+            }
+            else
+            {
+                existing.InTime = dto.InTime ?? existing.InTime;
+                existing.OutTime = dto.OutTime ?? existing.OutTime;
+                if (!string.IsNullOrWhiteSpace(dto.InDeviceID)) existing.InDeviceID = dto.InDeviceID.Trim();
+                if (!string.IsNullOrWhiteSpace(dto.OutDeviceID)) existing.OutDeviceID = dto.OutDeviceID.Trim();
+                existing.Status = finalStatus;
+                existing.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existing.Notes : dto.Notes.Trim();
+            }
+
+            await _context.SaveChangesAsync();
+
+            var holiday = await _context.Tbl_Holidays
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => !h.IsDeleted && h.Date == day);
+
+            var weekOffRules = await _context.WeekOffs
+                .AsNoTracking()
+                .Include(w => w.WeekOffDays)
+                .Include(w => w.WeekOffEmployees.Where(we => !we.IsDeleted && we.IsActive))
+                .Where(w => !w.IsDeleted && w.IsActive)
+                .ToListAsync();
+
+            var isWeekOff = IsEmployeeWeekOff(emp, day, weekOffRules);
+            if ((holiday != null || isWeekOff) && existing.InTime.HasValue && existing.OutTime.HasValue)
+            {
+                var worked = existing.OutTime.Value - existing.InTime.Value;
+                var creditTag = worked.TotalHours >= 7 ? "C-Off Eligible (1.0 day)" : "C-Off Eligible (0.5 day)";
+                if (string.IsNullOrWhiteSpace(existing.Notes) || !existing.Notes.Contains("C-Off Eligible", StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.Notes = string.IsNullOrWhiteSpace(existing.Notes)
+                        ? creditTag
+                        : $"{existing.Notes} | {creditTag}";
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            return BuildRecordDto(emp, existing, holiday, isWeekOff, approvedLeave, false);
+        }
+
+        public async Task<AttendanceRecordDto> ProcessBiometricPunchAsync(BiometricPunchDto dto)
+        {
+            var rawCode = (dto.EmployeeCode ?? string.Empty).Trim();
+            var strippedCode = rawCode.TrimStart('0');
+
+            var employees = await _context.Tbl_Employee
+                .AsNoTracking()
+                .Include(e => e.Department)
+                .Include(e => e.WorkLocation)
+                .Where(e => !e.IsDeleted && e.IsActive)
+                .ToListAsync();
+
+            var emp = employees.FirstOrDefault(e =>
+                string.Equals(e.EmployeeCode.Trim(), rawCode, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(strippedCode) &&
+                 string.Equals(e.EmployeeCode.Trim().TrimStart('0'), strippedCode, StringComparison.OrdinalIgnoreCase)));
+
+            if (emp == null)
+                throw new KeyNotFoundException($"Active employee with code '{dto.EmployeeCode}' not found.");
+
+            var day = dto.PunchTime.Date;
+            var existing = await _context.Tbl_Attendance
+                .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == emp.ID && a.Date == day);
+
+            if (existing == null)
+            {
+                existing = new AttendanceModel
+                {
+                    EmployeeID = emp.ID,
+                    Date = day,
+                    InTime = dto.PunchTime,
+                    InDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim(),
+                    Status = AttendanceStatus.Present,
+                    IsDeleted = false
+                };
+                _context.Tbl_Attendance.Add(existing);
+            }
+            else if (!existing.InTime.HasValue)
+            {
+                existing.InTime = dto.PunchTime;
+                existing.InDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim();
+            }
+            else
+            {
+                existing.OutTime = dto.PunchTime;
+                existing.OutDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim();
+            }
+
+            await _context.SaveChangesAsync();
+            return (await GetAttendanceByEmployeeAndDateAsync(emp.ID, day))!;
+        }
+
+        public async Task<int> ProcessBulkAttendanceAsync(BulkAttendanceDto dto)
+        {
+            if (dto.ToDate.Date < dto.FromDate.Date)
+                throw new ArgumentException("To Date cannot be earlier than From Date.");
+
+            var count = 0;
+            for (var d = dto.FromDate.Date; d <= dto.ToDate.Date; d = d.AddDays(1))
+            {
+                var inDt = dto.InTime.HasValue ? d.Add(dto.InTime.Value.TimeOfDay) : (DateTime?)null;
+                var outDt = dto.OutTime.HasValue ? d.Add(dto.OutTime.Value.TimeOfDay) : (DateTime?)null;
+
+                if (inDt.HasValue && outDt.HasValue && outDt.Value <= inDt.Value)
+                    throw new ArgumentException("Out Time must be later than In Time.");
+
+                var existing = await _context.Tbl_Attendance
+                    .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == dto.EmployeeId && a.Date == d);
+
+                if (existing == null)
+                {
+                    _context.Tbl_Attendance.Add(new AttendanceModel
+                    {
+                        EmployeeID = dto.EmployeeId,
+                        Date = d,
+                        InTime = inDt,
+                        OutTime = outDt,
+                        InDeviceID = "BULK",
+                        OutDeviceID = outDt.HasValue ? "BULK" : null,
+                        Status = AttendanceStatus.Present,
+                        Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+                        IsDeleted = false
+                    });
+                }
+                else
+                {
+                    existing.InTime = inDt ?? existing.InTime;
+                    existing.OutTime = outDt ?? existing.OutTime;
+                    existing.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existing.Notes : dto.Notes.Trim();
+                }
+                count++;
+            }
+
+            await _context.SaveChangesAsync();
+            return count;
+        }
+
+        public async Task<int> AddEmployeeAttendanceAsync(EmployeeAttendanceEntryDto dto)
+        {
+            if (dto.EndDate.Date < dto.StartDate.Date)
+                throw new ArgumentException("End Date cannot be earlier than Start Date.");
+
+            if (dto.OutTime.TimeOfDay <= dto.InTime.TimeOfDay)
+                throw new ArgumentException("Out Time must be later than In Time.");
+
+            return await ProcessBulkAttendanceAsync(new BulkAttendanceDto
+            {
+                EmployeeId = dto.EmployeeId,
+                FromDate = dto.StartDate,
+                ToDate = dto.EndDate,
+                InTime = dto.InTime,
+                OutTime = dto.OutTime,
+                Notes = dto.Notes
+            });
+        }
+
+        public async Task<AttendanceRecordDto> ProcessLocationPunchAsync(AttendanceLocationPunchDto dto)
+        {
+            var punchTime = dto.PunchDateTime == default ? DateTime.Now : dto.PunchDateTime;
+            var day = punchTime.Date;
+            var isCheckOut = string.Equals(dto.PunchType?.Trim(), "CheckOut", StringComparison.OrdinalIgnoreCase);
+
+            var emp = await _context.Tbl_Employee
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.ID == dto.EmployeeID && !e.IsDeleted && e.IsActive);
+
+            if (emp == null)
+                throw new KeyNotFoundException($"Active employee with ID {dto.EmployeeID} not found.");
+
+            var existing = await _context.Tbl_Attendance
+                .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == dto.EmployeeID && a.Date == day);
+
+            if (existing == null)
+            {
+                existing = new AttendanceModel
+                {
+                    EmployeeID = dto.EmployeeID,
+                    Date = day,
+                    InTime = isCheckOut ? null : punchTime,
+                    OutTime = isCheckOut ? punchTime : null,
+                    InDeviceID = isCheckOut ? null : "GPS",
+                    OutDeviceID = isCheckOut ? "GPS" : null,
+                    Status = AttendanceStatus.Present,
+                    Notes = "GPS Punch",
+                    IsDeleted = false
+                };
+                _context.Tbl_Attendance.Add(existing);
+            }
+            else
+            {
+                if (isCheckOut)
+                {
+                    existing.OutTime = punchTime;
+                    existing.OutDeviceID = "GPS";
+                }
+                else
+                {
+                    existing.InTime ??= punchTime;
+                    existing.InDeviceID = "GPS";
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            await _locationLogService.SaveLogAsync(new CreateAttendanceLocationLogDto
+            {
+                AttendanceID = existing.Id,
+                EmployeeID = dto.EmployeeID,
+                PunchType = isCheckOut ? "CheckOut" : "CheckIn",
+                Latitude = dto.Latitude,
+                Longitude = dto.Longitude,
+                Address = dto.Address,
+                Accuracy = dto.Accuracy,
+                PunchDateTime = punchTime,
+                Source = string.IsNullOrWhiteSpace(dto.Source) ? "GPS" : dto.Source.Trim()
+            });
+
+            return (await GetAttendanceByEmployeeAndDateAsync(dto.EmployeeID, day))!;
+        }
+
+        public async Task<int> MarkAbsenteesAsync(DateTime? targetDate = null)
+        {
+            var day = (targetDate ?? DateTime.Today).Date;
+
+            var isHoliday = await _context.Tbl_Holidays
+                .AsNoTracking()
+                .AnyAsync(h => !h.IsDeleted && h.Date == day);
+
+            if (isHoliday)
+                return 0;
+
+            var employees = await _context.Tbl_Employee
+                .AsNoTracking()
+                .Where(e => !e.IsDeleted && e.IsActive)
+                .ToListAsync();
+
+            var weekOffRules = await _context.WeekOffs
+                .AsNoTracking()
+                .Include(w => w.WeekOffDays)
+                .Include(w => w.WeekOffEmployees.Where(we => !we.IsDeleted && we.IsActive))
+                .Where(w => !w.IsDeleted && w.IsActive)
+                .ToListAsync();
+
+            var existingIds = (await _context.Tbl_Attendance
+                .AsNoTracking()
+                .Where(a => !a.IsDeleted && a.Date == day)
+                .Select(a => a.EmployeeID)
+                .ToListAsync()).ToHashSet();
+
+            var leaveIds = (await _context.Tbl_LeaveRequests
+                .AsNoTracking()
+                .Where(l => !l.IsDeleted && l.Status == "Approved" && l.FromDate.Date <= day && l.ToDate.Date >= day)
+                .Select(l => l.EmployeeID)
+                .ToListAsync()).ToHashSet();
+
+            var odIds = (await _context.Tbl_OutdoorDuties
+                .AsNoTracking()
+                .Where(o => !o.IsDeleted && o.Status == "Approved" && o.FromDate.Date <= day && o.ToDate.Date >= day)
+                .Select(o => o.EmployeeID)
+                .ToListAsync()).ToHashSet();
+
+            var marked = 0;
+            foreach (var emp in employees)
+            {
+                if (existingIds.Contains(emp.ID) || leaveIds.Contains(emp.ID) || odIds.Contains(emp.ID))
+                    continue;
+
+                if (IsEmployeeWeekOff(emp, day, weekOffRules))
+                    continue;
+
+                _context.Tbl_Attendance.Add(new AttendanceModel
+                {
+                    EmployeeID = emp.ID,
+                    Date = day,
+                    Status = AttendanceStatus.Absent,
+                    Notes = "Auto-marked Absent",
+                    IsDeleted = false
+                });
+                marked++;
+            }
+
+            if (marked > 0)
+            {
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("Auto-marked {Count} employees absent for {Date}.", marked, day.ToString("yyyy-MM-dd"));
+            }
+
+            return marked;
+        }
+
+        private static bool IsEmployeeWeekOff(EmployeeModel emp, DateTime date, List<WeekOffModel> rules)
+        {
+            var isoDayNumber = date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek;
+
+            // Priority 1: Specific Employees
+            var empRule = rules.FirstOrDefault(r =>
+                string.Equals(r.AssignmentType, "Specific Employees", StringComparison.OrdinalIgnoreCase) &&
+                r.WeekOffEmployees.Any(we => we.EmployeeId == emp.ID && we.IsActive && !we.IsDeleted));
+            if (empRule != null)
+                return empRule.WeekOffDays.Any(d => d.DayNumber == isoDayNumber);
+
+            // Priority 2: Specific Plant / Work Location
+            if (emp.WorkLocationID.HasValue)
+            {
+                var plantRule = rules.FirstOrDefault(r =>
+                    (string.Equals(r.AssignmentType, "Specific Plant", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(r.AssignmentType, "Specific Location", StringComparison.OrdinalIgnoreCase)) &&
+                    r.WorkLocationId == emp.WorkLocationID.Value);
+                if (plantRule != null)
+                    return plantRule.WeekOffDays.Any(d => d.DayNumber == isoDayNumber);
+            }
+
+            // Priority 3: All Employees
+            var allRule = rules.FirstOrDefault(r =>
+                string.Equals(r.AssignmentType, "All Employees", StringComparison.OrdinalIgnoreCase));
+            if (allRule != null)
+                return allRule.WeekOffDays.Any(d => d.DayNumber == isoDayNumber);
+
+            return date.DayOfWeek == DayOfWeek.Sunday;
+        }
+
+        private static AttendanceRecordDto BuildRecordDto(
+            EmployeeModel emp,
+            AttendanceModel? att,
+            HolidayModel? holiday,
+            bool isWeekOff,
+            LeaveRequest? leave,
+            bool hasOutdoor)
+        {
+            var empName = string.Join(" ", new[] { emp.FirstName, emp.MiddleName, emp.LastName }
+                .Where(p => !string.IsNullOrWhiteSpace(p) && p != "null"));
+
+            string? inStr = att?.InTime?.ToString("hh:mm tt");
+            string? outStr = att?.OutTime?.ToString("hh:mm tt");
+            string? lateInfo = null;
+            string? totalHours = null;
+            string overtime = "00:00";
+
+            if (att?.InTime != null)
+            {
+                var lateSpan = att.InTime.Value.TimeOfDay - StandardShiftStart;
+                if (lateSpan > GracePeriod)
+                {
+                    lateInfo = $"Late {(int)lateSpan.TotalMinutes} min";
+                }
+            }
+
+            if (att?.InTime != null && att.OutTime != null && att.OutTime.Value > att.InTime.Value)
+            {
+                var worked = att.OutTime.Value - att.InTime.Value;
+                totalHours = $"{(int)worked.TotalHours:D2}:{worked.Minutes:D2}";
+                if (worked > StandardShiftHours)
+                {
+                    var ot = worked - StandardShiftHours;
+                    overtime = $"{(int)ot.TotalHours:D2}:{ot.Minutes:D2}";
+                }
+            }
+
+            string statusLabel;
+            if (att != null)
+            {
+                statusLabel = att.Status switch
+                {
+                    AttendanceStatus.Present => att.OutTime.HasValue ? "Present" : (att.InTime.HasValue ? "Checked-In" : "Present"),
+                    AttendanceStatus.Absent => "Absent",
+                    AttendanceStatus.HalfDay => "Half Day",
+                    AttendanceStatus.OnLeave => "On Leave",
+                    AttendanceStatus.OutdoorDuty => "Present/Outdoor Duty",
+                    _ => "Present"
+                };
+            }
+            else if (hasOutdoor)
+            {
+                statusLabel = "Present/Outdoor Duty";
+            }
+            else if (leave != null)
+            {
+                statusLabel = leave.IsHalfDay ? "Half Leave" : "On Leave";
+            }
+            else if (holiday != null)
+            {
+                statusLabel = "Holiday";
+            }
+            else if (isWeekOff)
+            {
+                statusLabel = "Weekly Off";
+            }
+            else
+            {
+                statusLabel = "Pending";
+            }
+
+            var isCOffEligible = (holiday != null || isWeekOff) && att?.InTime != null && att.OutTime != null;
+
+            return new AttendanceRecordDto
+            {
+                AttendanceId = att?.Id,
+                EmployeeDbId = emp.ID,
+                EmployeeId = emp.EmployeeCode,
+                EmployeeName = empName,
+                Department = emp.Department?.DepartmentName ?? "-",
+                Plant = emp.WorkLocation?.LocationName ?? "-",
+                InTime = new InTimeDetailsDto { Time = inStr, LateInfo = lateInfo },
+                OutTime = outStr,
+                TotalHours = totalHours,
+                Overtime = overtime,
+                Status = statusLabel,
+                HasExistingRecord = att != null,
+                HasApprovedLeave = leave != null,
+                ApprovedLeaveType = leave?.LeaveType?.LeaveTypeName,
+                IsHalfDayLeave = leave?.IsHalfDay ?? false,
+                IsHoliday = holiday != null,
+                HolidayDescription = holiday?.Description,
+                IsWeekOff = isWeekOff,
+                IsCOffEligible = isCOffEligible,
+                Notes = att?.Notes
+            };
+        }
+    }
+}

@@ -13,5 +13,9 @@ namespace PayrollManagementAPI.Services.Onboarding
         Task<OnboardingDetailDto?> UpdateMyChecklistItemAsync(int employeeId, int checklistItemId, UpdateChecklistItemStatusDto dto);
         Task<OnboardingDetailDto?> CompleteMyOnboardingAsync(int employeeId);
         Task<bool> DeleteAsync(int id);
+        Task<PagedOnboardingEmailHistoryResponseDto> GetEmailHistoryAsync(OnboardingEmailHistoryFilterDto filter);
+        Task<OnboardingEmailHistoryDetailDto?> GetEmailHistoryByIdAsync(int id);
+        Task<OnboardingEmailHistoryDetailDto?> UpdateEmailHistoryAsync(int id, UpdateOnboardingEmailQueueDto dto);
+        Task<SendOnboardingEmailResultDto> SendEmailHistoryAsync(int id, int sentByEmployeeId);
     }
 }

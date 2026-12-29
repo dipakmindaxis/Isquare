@@ -19,6 +19,10 @@ import {
   getAllProductCategories,
   type ProductCategoryItem,
 } from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
+import {
+  getActiveSectors,
+  type SectorItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/Sector/SectorService";
 
 interface UomOption {
   id: number;
@@ -51,6 +55,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [itemCode, setItemCode] = useState<string>("");
   const [productName, setProductName] = useState<string>("");
   const [productCategoryId, setProductCategoryId] = useState<number | "">("");
+  const [selectedSectorId, setSelectedSectorId] = useState<number | "">("");
+  const [sectors, setSectors] = useState<SectorItem[]>([]);
   const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [brand, setBrand] = useState<string>("");
   const [model, setModel] = useState<string>("");
@@ -79,6 +85,10 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    getActiveSectors().then((sectorList) => {
+      if (cancelled) return;
+      setSectors(sectorList);
+    }).catch(() => {});
     getAllProductCategories().then((list) => {
       if (cancelled) return;
       const active = list
@@ -89,6 +99,14 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           return a.productCategoryName.localeCompare(b.productCategoryName);
         });
       setCategories(active);
+      if (editingProduct?.productCategoryId) {
+        const matchedCat = active.find(
+          (c) => c.productCategoryId === editingProduct.productCategoryId,
+        );
+        if (matchedCat?.sectorId) {
+          setSelectedSectorId(matchedCat.sectorId);
+        }
+      }
     });
     masterDataService.getUnitOfMeasures().then((list) => {
       if (cancelled || list.length === 0) return;
@@ -174,6 +192,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     } else {
       setItemCode(`PRD-${String(existingProductsCount + 1).padStart(2, "0")}`);
       setProductName("");
+      setSelectedSectorId("");
       setProductCategoryId("");
       setBrand("ISQUARE");
       setModel("");
@@ -496,7 +515,36 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
               />
             </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
+                Sector
+              </label>
+              <select
+                value={selectedSectorId}
+                onChange={(e) => {
+                  const nextSector = e.target.value ? Number(e.target.value) : "";
+                  setSelectedSectorId(nextSector);
+                  if (nextSector !== "" && productCategoryId !== "") {
+                    const currentCat = categories.find(
+                      (c) => c.productCategoryId === productCategoryId,
+                    );
+                    if (currentCat && currentCat.sectorId !== nextSector) {
+                      setProductCategoryId("");
+                    }
+                  }
+                }}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
+              >
+                <option value="">All Sectors</option>
+                {sectors.map((s) => (
+                  <option key={s.sectorId} value={s.sectorId}>
+                    {s.sectorName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                 Category
@@ -509,14 +557,19 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 transition focus:border-[#FF7900] focus:outline-none focus:ring-2 focus:ring-[#FF7900]/20 shadow-xs"
               >
                 <option value="">Select Category</option>
-                {categories.map((c) => (
+                {(selectedSectorId === ""
+                  ? categories
+                  : categories.filter((c) => c.sectorId === selectedSectorId)
+                ).map((c) => (
                   <option key={c.productCategoryId} value={c.productCategoryId}>
                     {c.productCategoryName}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-[11px] font-extrabold text-gray-500 uppercase tracking-widest block mb-1.5">
                 Model

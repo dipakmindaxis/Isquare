@@ -29,6 +29,7 @@ import { DepartmentMaster } from "./Department/DepartmentMaster";
 import { SalesTerritoryMaster } from "./SalesTerritory/SalesTerritoryMaster";
 import { PlaceOfSupplyMaster } from "./PlaceOfSupply/PlaceOfSupplyMaster";
 import { ProductCategoryMaster } from "./ProductCategory/ProductCategoryMaster";
+import { SectorMaster } from "./Sector/SectorMaster";
 import { SalesManagerMaster } from "./SalesManager/SalesManagerMaster";
 
 export type EnquiryTab =
@@ -36,6 +37,7 @@ export type EnquiryTab =
   | "type"
   | "status"
   | "stage"
+  | "sector"
   | "product-category"
   | "uom"
   | "currency"
@@ -81,6 +83,12 @@ const TABS: TabConfig[] = [
     label: "Enquiry Stage",
     shortDesc: "Lifecycle phases and funnel milestones for enquiries",
     icon: <ListChecks className="w-4 h-4" />,
+  },
+  {
+    id: "sector",
+    label: "Sector Master",
+    shortDesc: "Manage top-level business sectors for categories and stock reports",
+    icon: <Layers className="w-4 h-4" />,
   },
   {
     id: "product-category",
@@ -152,6 +160,7 @@ export const EnquiryMaster: React.FC<EnquiryMasterProps> = ({ initialTab }) => {
       "type",
       "status",
       "stage",
+      "sector",
       "product-category",
       "uom",
       "currency",
@@ -224,6 +233,7 @@ export const EnquiryMaster: React.FC<EnquiryMasterProps> = ({ initialTab }) => {
         {activeTab === "type" && <EnquiryTypeMaster isTab={true} />}
         {activeTab === "status" && <EnquiryStatusMaster isTab={true} />}
         {activeTab === "stage" && <EnquiryStageMaster isTab={true} />}
+        {activeTab === "sector" && <SectorMaster isTab={true} />}
         {activeTab === "product-category" && <ProductCategoryMaster isTab={true} />}
         {activeTab === "uom" && <UnitOfMeasureMaster isTab={true} />}
         {activeTab === "currency" && <CurrencyMaster isTab={true} />}

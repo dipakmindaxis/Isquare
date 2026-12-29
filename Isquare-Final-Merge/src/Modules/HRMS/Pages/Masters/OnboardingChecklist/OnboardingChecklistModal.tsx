@@ -8,6 +8,18 @@ import {
   type OnboardingChecklistItem,
   type OnboardingChecklistPayload,
 } from "./Services/OnboardingChecklistService";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "../../../../../Components/Common/SearchableSelect";
+
+const DEFAULT_CATEGORIES: string[] = [
+  "Personal & Govt ID",
+  "Employment & Education",
+  "Banking & Payroll",
+  "IT & Assets",
+  "Policy & Compliance",
+];
 
 export type OnboardingModalMode = "add" | "edit" | "view";
 
@@ -158,15 +170,36 @@ const OnboardingChecklistModal: React.FC<OnboardingChecklistModalProps> = ({
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
                 Category / Section <span className="text-red-500">*</span>
               </label>
-              <input
-                type="text"
+              <SearchableSelect
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                disabled={isView}
-                maxLength={150}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700 shadow-xs outline-none transition focus:border-[#153E63] focus:bg-white disabled:opacity-75"
-                placeholder="e.g., HR Documentation, IT Setup, Compliance"
-                required
+                isSearchable={true}
+                isCreatable={true}
+                isClearable={false}
+                isDisabled={isView}
+                portal={true}
+                minHeight="42px"
+                placeholder="Select or type category..."
+                formatCreateLabel={(inputValue: string) =>
+                  `Add "${inputValue}"`
+                }
+                options={
+                  DEFAULT_CATEGORIES.includes(category) || !category
+                    ? DEFAULT_CATEGORIES.map(
+                        (cat): SearchableOption => ({ value: cat, label: cat }),
+                      )
+                    : [
+                        ...DEFAULT_CATEGORIES.map(
+                          (cat): SearchableOption => ({
+                            value: cat,
+                            label: cat,
+                          }),
+                        ),
+                        { value: category, label: category },
+                      ]
+                }
+                onChange={(val: string | number | null) =>
+                  setCategory(val !== null ? String(val).trim() : "")
+                }
               />
             </div>
 

@@ -9,6 +9,10 @@ import {
   type CalendarEventRequest,
   type CalendarOption,
 } from "./Services/CalendarService";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "../../../../Components/Common/SearchableSelect";
 
 export type CalendarModalMode = "add" | "edit" | "view";
 
@@ -27,6 +31,7 @@ const EVENT_TYPE_OPTIONS = [
   "Company Event",
   "Meeting",
   "Training",
+  "Holiday",
   "Celebration",
   "Reminder",
   "Other",
@@ -386,17 +391,44 @@ const CalendarEventModal: React.FC<CalendarEventModalProps> = ({
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Event Type <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <SearchableSelect
                   value={eventType}
-                  onChange={(e) => setEventType(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63]"
-                >
-                  {EVENT_TYPE_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
+                  isSearchable={true}
+                  isCreatable={true}
+                  isClearable={false}
+                  portal={true}
+                  minHeight="38px"
+                  placeholder="Select or type event type..."
+                  formatCreateLabel={(inputValue: string) =>
+                    `Add "${inputValue}"`
+                  }
+                  options={
+                    EVENT_TYPE_OPTIONS.includes(eventType) || !eventType
+                      ? EVENT_TYPE_OPTIONS.map(
+                          (opt): SearchableOption => ({
+                            value: opt,
+                            label: opt,
+                          }),
+                        )
+                      : [
+                          ...EVENT_TYPE_OPTIONS.map(
+                            (opt): SearchableOption => ({
+                              value: opt,
+                              label: opt,
+                            }),
+                          ),
+                          { value: eventType, label: eventType },
+                        ]
+                  }
+                  hasError={Boolean(errors.eventType)}
+                  onChange={(val: string | number | null) => {
+                    const nextType = val !== null ? String(val).trim() : "";
+                    setEventType(nextType);
+                    if (!isEdit && nextType === "Holiday") {
+                      setIsAllDay(true);
+                    }
+                  }}
+                />
                 {errors.eventType && (
                   <p className="mt-1 text-xs text-rose-600">
                     {errors.eventType}

@@ -87,6 +87,7 @@ namespace CompanyPlatform.CRM.Services.Inventory
 
         public async Task<IEnumerable<InventorySummaryDto>> GetSummaryAsync(
             string? statusFilter = null,
+            int? sectorId = null,
             int? categoryId = null,
             string? brand = null,
             string? model = null,
@@ -95,8 +96,14 @@ namespace CompanyPlatform.CRM.Services.Inventory
         {
             var query = _context.Products
                 .AsNoTracking()
-                .Include(p => p.Category)
+                .Include(p => p.Category!)
+                    .ThenInclude(c => c.Sector)
                 .Where(p => !p.IsDeleted && p.IsActive);
+
+            if (sectorId.HasValue && sectorId.Value > 0)
+            {
+                query = query.Where(p => p.Category != null && p.Category.SectorId == sectorId.Value);
+            }
 
             if (categoryId.HasValue && categoryId.Value > 0)
             {
@@ -155,6 +162,10 @@ namespace CompanyPlatform.CRM.Services.Inventory
                     ProductName = p.ProductName,
                     ProductCategoryId = p.ProductCategoryId,
                     CategoryName = p.Category != null ? p.Category.ProductCategoryName : null,
+                    SectorId = p.Category != null ? p.Category.SectorId : null,
+                    SectorName = p.Category != null && p.Category.Sector != null && !p.Category.Sector.IsDeleted
+                        ? p.Category.Sector.SectorName
+                        : null,
                     Brand = p.Brand,
                     Model = p.Model,
                     Size = p.Size,
@@ -567,14 +578,42 @@ namespace CompanyPlatform.CRM.Services.Inventory
             var summary = (await GetSummaryAsync()).ToList();
             var tracked = summary.Where(x => x.TrackStock).ToList();
 
+            var sectorGroups = summary
+                .GroupBy(x => new
+                {
+                    x.SectorId,
+                    SectorName = string.IsNullOrWhiteSpace(x.SectorName) ? "Unassigned Sector" : x.SectorName!
+                })
+                .Select(g => new SectorStockSummaryDto
+                {
+                    SectorId = g.Key.SectorId,
+                    SectorName = g.Key.SectorName,
+                    CategoryCount = g.Select(x => x.ProductCategoryId).Distinct().Count(),
+                    ProductCount = g.Count(),
+                    PhysicalStock = g.Where(x => x.TrackStock).Sum(x => x.PhysicalStock),
+                    ReservedStock = g.Where(x => x.TrackStock).Sum(x => x.ReservedStock),
+                    AvailableStock = g.Where(x => x.TrackStock).Sum(x => x.AvailableStock),
+                    IncomingStock = g.Sum(x => x.IncomingStock),
+                    StockValue = g.Where(x => x.TrackStock).Sum(x => (decimal)x.PhysicalStock * (x.PurchaseRate ?? 0m)),
+                    LowStockCount = g.Count(x => x.TrackStock && x.StockStatus == "Low Stock"),
+                    OutOfStockCount = g.Count(x => x.TrackStock && x.StockStatus == "Out of Stock")
+                })
+                .OrderByDescending(s => s.PhysicalStock)
+                .ThenBy(s => s.SectorName)
+                .ToList();
+
             var categoryGroups = summary
                 .GroupBy(x => new
                 {
+                    x.SectorId,
+                    SectorName = string.IsNullOrWhiteSpace(x.SectorName) ? "Unassigned Sector" : x.SectorName!,
                     x.ProductCategoryId,
                     CategoryName = string.IsNullOrWhiteSpace(x.CategoryName) ? "Uncategorized" : x.CategoryName!
                 })
                 .Select(g => new CategoryStockSummaryDto
                 {
+                    SectorId = g.Key.SectorId,
+                    SectorName = g.Key.SectorName,
                     ProductCategoryId = g.Key.ProductCategoryId,
                     CategoryName = g.Key.CategoryName,
                     ProductCount = g.Count(),
@@ -600,6 +639,7 @@ namespace CompanyPlatform.CRM.Services.Inventory
                 TotalStockValue = tracked.Sum(x => (decimal)x.PhysicalStock * (x.PurchaseRate ?? 0m)),
                 LowStockProducts = tracked.Count(x => x.StockStatus == "Low Stock"),
                 OutOfStockProducts = tracked.Count(x => x.StockStatus == "Out of Stock"),
+                SectorSummary = sectorGroups,
                 CategorySummary = categoryGroups
             };
         }

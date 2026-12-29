@@ -20,12 +20,22 @@ import OnboardingChecklistModal, {
   type OnboardingModalMode,
 } from "./OnboardingChecklistModal";
 import ConfirmationModal from "../../../../../Components/Common/ConfirmationModal";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "../../../../../Components/Common/SearchableSelect";
 import { actionButtonStyles } from "../../../../../Components/Common/buttonStyles";
 import { usePermissions } from "../../../../../hooks/usePermissions";
 
 type StatusFilter = "all" | "active" | "inactive";
 
-const OnboardingChecklistMaster: React.FC = () => {
+interface OnboardingChecklistMasterProps {
+  isEmbedded?: boolean;
+}
+
+const OnboardingChecklistMaster: React.FC<OnboardingChecklistMasterProps> = ({
+  isEmbedded = false,
+}) => {
   const { hasPermission } = usePermissions();
   const canAdd = hasPermission("OnboardingChecklistMaster", "CanAdd");
   const canEdit = hasPermission("OnboardingChecklistMaster", "CanEdit");
@@ -175,17 +185,29 @@ const OnboardingChecklistMaster: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen space-y-6 bg-[#e4e8e1] p-4 md:p-6">
+    <div
+      className={
+        isEmbedded
+          ? "space-y-4"
+          : "min-h-screen space-y-6 bg-[#e4e8e1] p-4 md:p-6"
+      }
+    >
       {/* Page Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#153E63] text-white shadow-sm">
-            <ClipboardCheck size={20} />
+        {!isEmbedded ? (
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#153E63] text-white shadow-sm">
+              <ClipboardCheck size={20} />
+            </div>
+            <h2 className="border-b-2 border-[#153E63] pb-1 text-2xl md:text-3xl font-bold tracking-[-0.03em] text-[#172B4D] inline-block">
+              Onboarding Checklist Master
+            </h2>
           </div>
-          <h2 className="border-b-2 border-[#153E63] pb-1 text-2xl md:text-3xl font-bold tracking-[-0.03em] text-[#172B4D] inline-block">
-            Onboarding Checklist Master
-          </h2>
-        </div>
+        ) : (
+          <h3 className="text-lg font-bold text-[#00234a]">
+            Checklist Master
+          </h3>
+        )}
 
         {canAdd && (
           <button
@@ -214,28 +236,44 @@ const OnboardingChecklistMaster: React.FC = () => {
               />
             </div>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700 shadow-xs outline-none transition focus:border-[#153E63] focus:bg-white"
-            >
-              <option value="all">All Categories</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+            <div className="w-52">
+              <SearchableSelect
+                value={categoryFilter}
+                isSearchable={true}
+                isClearable={false}
+                portal={true}
+                minHeight="40px"
+                options={[
+                  { value: "all", label: "All Categories" },
+                  ...categories.map(
+                    (cat): SearchableOption => ({ value: cat, label: cat }),
+                  ),
+                ]}
+                onChange={(val: string | number | null) =>
+                  setCategoryFilter(val !== null ? String(val) : "all")
+                }
+              />
+            </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700 shadow-xs outline-none transition focus:border-[#153E63] focus:bg-white"
-            >
-              <option value="all">All Status</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
+            <div className="w-40">
+              <SearchableSelect
+                value={statusFilter}
+                isSearchable={true}
+                isClearable={false}
+                portal={true}
+                minHeight="40px"
+                options={[
+                  { value: "all", label: "All Status" },
+                  { value: "active", label: "Active" },
+                  { value: "inactive", label: "Inactive" },
+                ]}
+                onChange={(val: string | number | null) =>
+                  setStatusFilter(
+                    val !== null ? (String(val) as StatusFilter) : "all",
+                  )
+                }
+              />
+            </div>
           </div>
 
           <div className="text-xs font-medium text-slate-500">

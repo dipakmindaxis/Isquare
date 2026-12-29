@@ -42,6 +42,7 @@ import {
   type WorkLocation,
 } from "../Location/WorkLocationService";
 import { getNotifications } from "../../Services/notificationService";
+import CalendarPage from "../Calendar/CalendarPage";
 
 // Register Chart.js components
 ChartJS.register(
@@ -983,6 +984,11 @@ const Home: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ========================================================= */}
+      {/* 5. COMPANY CALENDAR WIDGET (Month / Week / Day)           */}
+      {/* ========================================================= */}
+      <CalendarPage isEmbedded={true} />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CompanyPlatform.Core.Models.CRM
@@ -20,6 +20,11 @@ namespace CompanyPlatform.Core.Models.CRM
 
         [MaxLength(500)]
         public string? ProductCategoryDescription { get; set; }
+
+        public int? SectorId { get; set; }
+
+        [ForeignKey(nameof(SectorId))]
+        public virtual Sector? Sector { get; set; }
 
         public int? ProductCategorySortOrder { get; set; }
 

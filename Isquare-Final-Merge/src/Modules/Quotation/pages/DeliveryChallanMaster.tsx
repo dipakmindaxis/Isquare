@@ -19,9 +19,13 @@ import {
   getDeliveryChallans,
   type DeliveryChallanRecord,
 } from "../services/inventoryService";
-import { productService } from "../services/quotationService";
+import {
+  productService,
+  salesOrderItemService,
+  salesOrderService,
+} from "../services/quotationService";
 import { getAllCustomers } from "../../RSM/Pages/Customer/Services/CustomerService";
-import type { Product } from "../models/quotationModels";
+import type { Product, SalesOrder, SalesOrderItem } from "../models/quotationModels";
 import type { Customer } from "../../RSM/Pages/Customer/Types/CustomerTypes";
 import { exportToExcel, type ExcelExportData } from "../../../Utils/exportToExcel";
 import { usePermissions } from "../../../hooks/usePermissions";
@@ -50,6 +54,10 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
   const [challans, setChallans] = useState<DeliveryChallanRecord[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
+  const [customerOrderItems, setCustomerOrderItems] = useState<SalesOrderItem[]>([]);
+  const [isLoadingCustomerProducts, setIsLoadingCustomerProducts] = useState<boolean>(false);
+  const [showAllProducts, setShowAllProducts] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -71,14 +79,16 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [dcList, prodList, custList] = await Promise.all([
+      const [dcList, prodList, custList, soList] = await Promise.all([
         getDeliveryChallans(),
         productService.getAll(),
         getAllCustomers(),
+        salesOrderService.getAll().catch(() => [] as SalesOrder[]),
       ]);
       setChallans(dcList);
       setProducts(prodList.filter((p) => p.isActive));
       setCustomers(custList);
+      setSalesOrders(soList);
     } catch {
       toast.error("Failed to load delivery challans.");
     } finally {
@@ -111,6 +121,120 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, statusFilter, rowsPerPage]);
+
+  useEffect(() => {
+    if (!createOpen || !customerId) {
+      setCustomerOrderItems([]);
+      setIsLoadingCustomerProducts(false);
+      return;
+    }
+
+    const selectedCustomer = customers.find((c) => Number(c.customerId) === Number(customerId));
+    const selectedCustomerName = (selectedCustomer?.customerName || "").trim().toLowerCase();
+
+    const matchingOrders = salesOrders.filter((so) => {
+      const status = (so.orderStatus || "").toLowerCase();
+      if (status === "cancelled") return false;
+      const sameId = Number(so.customerId) === Number(customerId);
+      const sameName =
+        selectedCustomerName !== "" &&
+        (so.customerName || "").trim().toLowerCase() === selectedCustomerName;
+      return sameId || sameName;
+    });
+
+    if (matchingOrders.length === 0) {
+      setCustomerOrderItems([]);
+      setIsLoadingCustomerProducts(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingCustomerProducts(true);
+
+    Promise.allSettled(
+      matchingOrders.map(async (so) => {
+        if (Array.isArray(so.items) && so.items.length > 0) return so.items;
+        return salesOrderItemService.getBySalesOrder(so.salesOrderId);
+      }),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const collected: SalesOrderItem[] = [];
+        for (const res of results) {
+          if (res.status === "fulfilled" && Array.isArray(res.value)) {
+            for (const item of res.value) {
+              if (item.isDeleted !== true && item.isActive !== false) {
+                collected.push(item);
+              }
+            }
+          }
+        }
+        setCustomerOrderItems(collected);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingCustomerProducts(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [createOpen, customerId, customers, salesOrders]);
+
+  const customerProductMap = useMemo(() => {
+    const map = new Map<number, { orderedQty: number; dispatchedQty: number }>();
+    const selectedCustomer = customers.find((c) => Number(c.customerId) === Number(customerId));
+    const selectedCustomerName = (selectedCustomer?.customerName || "").trim().toLowerCase();
+
+    for (const item of customerOrderItems) {
+      let matchedProductId = item.productId && item.productId > 0 ? Number(item.productId) : 0;
+      if (!matchedProductId && item.itemCode) {
+        const code = item.itemCode.trim().toLowerCase();
+        const found = products.find((p) => (p.itemCode || "").trim().toLowerCase() === code);
+        if (found) matchedProductId = found.productId;
+      }
+      if (matchedProductId > 0) {
+        const prev = map.get(matchedProductId) ?? { orderedQty: 0, dispatchedQty: 0 };
+        map.set(matchedProductId, {
+          orderedQty: prev.orderedQty + (Number(item.quantity) || 0),
+          dispatchedQty: prev.dispatchedQty + (Number(item.dispatchedQty) || 0),
+        });
+      }
+    }
+
+    // Also include products previously dispatched to this customer via Delivery Challan
+    for (const dc of challans) {
+      if ((dc.status || "").toLowerCase() === "cancelled") continue;
+      const sameId = Number(dc.customerId) === Number(customerId);
+      const sameName =
+        selectedCustomerName !== "" &&
+        (dc.customerName || "").trim().toLowerCase() === selectedCustomerName;
+      if (!sameId && !sameName) continue;
+      for (const dcItem of dc.items) {
+        if (dcItem.productId > 0 && !map.has(dcItem.productId)) {
+          map.set(dcItem.productId, {
+            orderedQty: 0,
+            dispatchedQty: Number(dcItem.quantity) || 0,
+          });
+        }
+      }
+    }
+
+    return map;
+  }, [customerId, customers, customerOrderItems, challans, products]);
+
+  const customerOrderedProducts = useMemo(() => {
+    if (!customerId || customerProductMap.size === 0) return [];
+    return products.filter((p) => customerProductMap.has(p.productId));
+  }, [customerId, customerProductMap, products]);
+
+  const availableProductsForDropdown = useMemo(() => {
+    if (customerId > 0 && customerOrderedProducts.length > 0 && !showAllProducts) {
+      return customerOrderedProducts;
+    }
+    return products;
+  }, [customerId, customerOrderedProducts, showAllProducts, products]);
 
   const totalPages = Math.max(1, Math.ceil(filteredChallans.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -321,8 +445,8 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                         <td className="whitespace-nowrap px-3.5 py-3.5">
                           <span
                             className={`inline-flex rounded-full border px-3 py-0.5 text-xs font-semibold ${dc.status === "Dispatched"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : "border-rose-200 bg-rose-50 text-rose-700"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-rose-200 bg-rose-50 text-rose-700"
                               }`}
                           >
                             {dc.status}
@@ -403,11 +527,10 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                 <div>
                   <span className="block text-xs font-semibold uppercase text-slate-500">Status</span>
                   <span
-                    className={`mt-1 inline-flex rounded-full border px-3 py-0.5 text-xs font-bold ${
-                      viewTarget.status === "Dispatched"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-rose-200 bg-rose-50 text-rose-700"
-                    }`}
+                    className={`mt-1 inline-flex rounded-full border px-3 py-0.5 text-xs font-bold ${viewTarget.status === "Dispatched"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      }`}
                   >
                     {viewTarget.status}
                   </span>
@@ -515,7 +638,12 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                 <select
                   required
                   value={customerId}
-                  onChange={(e) => setCustomerId(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextId = Number(e.target.value);
+                    setCustomerId(nextId);
+                    setShowAllProducts(false);
+                    setLines([{ productId: 0, quantity: "1" }]);
+                  }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#FF7900]"
                 >
                   <option value={0}>Select customer</option>
@@ -553,16 +681,49 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
               />
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-[#00234a]">Dispatch Items</span>
-                  <button
-                    type="button"
-                    onClick={() => setLines((prev) => [...prev, { productId: 0, quantity: "1" }])}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[#00234a] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Item</span>
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase text-[#00234a]">Dispatch Items</span>
+                    {customerId > 0 && isLoadingCustomerProducts && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Loading customer products...
+                      </span>
+                    )}
+                    {customerId > 0 && !isLoadingCustomerProducts && customerOrderedProducts.length > 0 && (
+                      <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-[#FF7900]">
+                        {showAllProducts
+                          ? "Showing all products"
+                          : `${customerOrderedProducts.length} ordered product(s)`}
+                      </span>
+                    )}
+                    {customerId > 0 && !isLoadingCustomerProducts && customerOrderedProducts.length === 0 && (
+                      <span className="text-[11px] text-slate-500">
+                        No Sales Order items — showing all products
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    {customerId > 0 && customerOrderedProducts.length > 0 && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={showAllProducts}
+                          onChange={(e) => setShowAllProducts(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-[#FF7900]"
+                        />
+                        <span>Show all products</span>
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLines((prev) => [...prev, { productId: 0, quantity: "1" }])}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[#00234a] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Item</span>
+                    </button>
+                  </div>
                 </div>
 
                 {lines.map((line, idx) => (
@@ -579,11 +740,21 @@ export const DeliveryChallanMaster: React.FC<DeliveryChallanMasterProps> = ({ is
                       className="col-span-8 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none"
                     >
                       <option value={0}>Select product</option>
-                      {products.map((p) => (
-                        <option key={p.productId} value={p.productId}>
-                          {p.itemCode} — {p.productName} (Avail: {p.availableStock ?? p.stock ?? 0})
-                        </option>
-                      ))}
+                      {availableProductsForDropdown.map((p) => {
+                        const orderInfo = customerProductMap.get(p.productId);
+                        const avail = p.availableStock ?? p.stock ?? 0;
+                        const label =
+                          orderInfo && orderInfo.orderedQty > 0
+                            ? `${p.itemCode} — ${p.productName} (Ordered: ${orderInfo.orderedQty} | Avail: ${avail})`
+                            : orderInfo && orderInfo.dispatchedQty > 0
+                              ? `${p.itemCode} — ${p.productName} (Dispatched: ${orderInfo.dispatchedQty} | Avail: ${avail})`
+                              : `${p.itemCode} — ${p.productName} (Avail: ${avail})`;
+                        return (
+                          <option key={p.productId} value={p.productId}>
+                            {label}
+                          </option>
+                        );
+                      })}
                     </select>
                     <input
                       type="number"

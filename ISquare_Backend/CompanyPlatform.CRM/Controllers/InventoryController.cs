@@ -54,13 +54,14 @@ namespace CompanyPlatform.CRM.Controllers
         [HttpGet("summary")]
         public async Task<IActionResult> GetSummary(
             [FromQuery] string? status = null,
+            [FromQuery] int? sectorId = null,
             [FromQuery] int? categoryId = null,
             [FromQuery] string? brand = null,
             [FromQuery] string? model = null,
             [FromQuery] string? size = null,
             [FromQuery] string? search = null)
         {
-            var summary = await _inventoryService.GetSummaryAsync(status, categoryId, brand, model, size, search);
+            var summary = await _inventoryService.GetSummaryAsync(status, sectorId, categoryId, brand, model, size, search);
             return Ok(summary);
         }
 

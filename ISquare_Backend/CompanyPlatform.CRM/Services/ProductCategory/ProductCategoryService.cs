@@ -1,4 +1,4 @@
-﻿using CompanyPlatform.Core.Data;
+using CompanyPlatform.Core.Data;
 using CompanyPlatform.Core.Models.CRM;
 using CompanyPlatform.CRM.DTO;
 using Microsoft.EntityFrameworkCore;
@@ -15,9 +15,19 @@ namespace CompanyPlatform.Services
         }
 
         // Get all non-deleted categories (Admin master list)
-        public async Task<IEnumerable<ProductCategoryResponseDto>> GetAllAsync()
+        public async Task<IEnumerable<ProductCategoryResponseDto>> GetAllAsync(int? sectorId = null)
         {
-            return await _context.ProductCategories
+            var query = _context.ProductCategories
+                .AsNoTracking()
+                .Include(p => p.Sector)
+                .Where(p => !p.ProductCategoryIsDeleted);
+
+            if (sectorId.HasValue && sectorId.Value > 0)
+            {
+                query = query.Where(p => p.SectorId == sectorId.Value);
+            }
+
+            return await query
                 .OrderBy(p => p.ProductCategorySortOrder ?? int.MaxValue)
                 .ThenBy(p => p.ProductCategoryName)
                 .Select(p => MapToDto(p))
@@ -25,10 +35,19 @@ namespace CompanyPlatform.Services
         }
 
         // Get only active, non-deleted categories for dropdowns
-        public async Task<IEnumerable<ProductCategoryResponseDto>> GetActiveForDropdownAsync()
+        public async Task<IEnumerable<ProductCategoryResponseDto>> GetActiveForDropdownAsync(int? sectorId = null)
         {
-            return await _context.ProductCategories
-                .Where(p => p.ProductCategoryIsActive && !p.ProductCategoryIsDeleted)
+            var query = _context.ProductCategories
+                .AsNoTracking()
+                .Include(p => p.Sector)
+                .Where(p => p.ProductCategoryIsActive && !p.ProductCategoryIsDeleted);
+
+            if (sectorId.HasValue && sectorId.Value > 0)
+            {
+                query = query.Where(p => p.SectorId == sectorId.Value);
+            }
+
+            return await query
                 .OrderBy(p => p.ProductCategorySortOrder ?? int.MaxValue)
                 .ThenBy(p => p.ProductCategoryName)
                 .Select(p => MapToDto(p))
@@ -37,8 +56,11 @@ namespace CompanyPlatform.Services
 
         public async Task<ProductCategoryResponseDto?> GetByIdAsync(int id)
         {
-            var entity = await _context.ProductCategories.FindAsync(id);
-            if (entity == null || entity.ProductCategoryIsDeleted)
+            var entity = await _context.ProductCategories
+                .AsNoTracking()
+                .Include(p => p.Sector)
+                .FirstOrDefaultAsync(p => p.ProductCategoryId == id && !p.ProductCategoryIsDeleted);
+            if (entity == null)
             {
                 return null;
             }
@@ -57,11 +79,22 @@ namespace CompanyPlatform.Services
                 throw new InvalidOperationException($"Product Category with Code '{dto.ProductCategoryCode}' already exists.");
             }
 
+            if (dto.SectorId.HasValue && dto.SectorId.Value > 0)
+            {
+                var sectorValid = await _context.Sectors
+                    .AnyAsync(s => s.SectorId == dto.SectorId.Value && !s.IsDeleted && s.IsActive);
+                if (!sectorValid)
+                {
+                    throw new InvalidOperationException("Selected Sector was not found or is inactive.");
+                }
+            }
+
             var entity = new ProductCategory
             {
                 ProductCategoryCode = dto.ProductCategoryCode.Trim().ToUpper(),
                 ProductCategoryName = dto.ProductCategoryName.Trim(),
                 ProductCategoryDescription = dto.ProductCategoryDescription?.Trim(),
+                SectorId = dto.SectorId.HasValue && dto.SectorId.Value > 0 ? dto.SectorId.Value : null,
                 ProductCategorySortOrder = dto.ProductCategorySortOrder,
                 ProductCategoryIsActive = dto.ProductCategoryIsActive,
                 ProductCategoryIsDeleted = false,
@@ -71,7 +104,12 @@ namespace CompanyPlatform.Services
             await _context.ProductCategories.AddAsync(entity);
             await _context.SaveChangesAsync();
 
-            return MapToDto(entity);
+            var created = await _context.ProductCategories
+                .AsNoTracking()
+                .Include(p => p.Sector)
+                .FirstAsync(p => p.ProductCategoryId == entity.ProductCategoryId);
+
+            return MapToDto(created);
         }
 
         public async Task<ProductCategoryResponseDto?> UpdateAsync(int id, ProductCategoryUpdateDto dto)
@@ -82,15 +120,31 @@ namespace CompanyPlatform.Services
                 return null;
             }
 
+            if (dto.SectorId.HasValue && dto.SectorId.Value > 0)
+            {
+                var sectorValid = await _context.Sectors
+                    .AnyAsync(s => s.SectorId == dto.SectorId.Value && !s.IsDeleted && s.IsActive);
+                if (!sectorValid)
+                {
+                    throw new InvalidOperationException("Selected Sector was not found or is inactive.");
+                }
+            }
+
             entity.ProductCategoryName = dto.ProductCategoryName.Trim();
             entity.ProductCategoryDescription = dto.ProductCategoryDescription?.Trim();
+            entity.SectorId = dto.SectorId.HasValue && dto.SectorId.Value > 0 ? dto.SectorId.Value : null;
             entity.ProductCategorySortOrder = dto.ProductCategorySortOrder;
             entity.ProductCategoryIsActive = dto.ProductCategoryIsActive;
             entity.ProductCategoryUpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
 
-            return MapToDto(entity);
+            var updated = await _context.ProductCategories
+                .AsNoTracking()
+                .Include(p => p.Sector)
+                .FirstAsync(p => p.ProductCategoryId == entity.ProductCategoryId);
+
+            return MapToDto(updated);
         }
 
         // Soft delete logic
@@ -123,6 +177,8 @@ namespace CompanyPlatform.Services
                 ProductCategoryCode = entity.ProductCategoryCode,
                 ProductCategoryName = entity.ProductCategoryName,
                 ProductCategoryDescription = entity.ProductCategoryDescription,
+                SectorId = entity.SectorId,
+                SectorName = entity.Sector != null && !entity.Sector.IsDeleted ? entity.Sector.SectorName : null,
                 ProductCategorySortOrder = entity.ProductCategorySortOrder,
                 ProductCategoryIsActive = entity.ProductCategoryIsActive,
                 ProductCategoryIsDeleted = entity.ProductCategoryIsDeleted,

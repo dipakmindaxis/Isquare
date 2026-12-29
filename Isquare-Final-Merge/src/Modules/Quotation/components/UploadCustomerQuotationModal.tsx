@@ -397,7 +397,7 @@ export const UploadCustomerQuotationModal: React.FC<
                 }
                 options={customers.map((c) => ({
                   value: c.customerId,
-                  label: `${c.customerName || c.companyName}${c.customerCode ? ` (${c.customerCode})` : ""}`,
+                  label: `${c.companyName || c.customerName}${c.customerCode ? ` (${c.customerCode})` : ""}`,
                 }))}
                 placeholder={
                   isLoadingCustomers
