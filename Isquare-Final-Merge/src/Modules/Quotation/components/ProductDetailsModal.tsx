@@ -17,7 +17,7 @@ import type { Product } from "../models/quotationModels";
 import {
   masterDataService,
   productService,
-  resolveImageUrl,
+  resolveProductImage,
 } from "../services/quotationService";
 import { formatINR, STANDARD_UOMS } from "../utils/quotationCalculations";
 
@@ -224,7 +224,7 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({
       productItem?.productImagePath ||
       productItem?.imageUrl ||
       "";
-    const imageSrc = rawImage ? resolveImageUrl(rawImage) || "" : "";
+    const imageSrc = resolveProductImage(rawImage, itemCode, productName);
 
     return {
       itemCode,

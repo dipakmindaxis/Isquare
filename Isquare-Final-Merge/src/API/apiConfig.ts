@@ -45,9 +45,19 @@ export interface ApiEndpoints {
   IncomeTaxSlab: string;
   LoanMaster: string;
   Holiday: string;
+  WeekOffs: string;
+  Sector: string;
   SalarySettingPercentage: string;
   LeaveAllocations: string;
   Calendar: string;
+  Attendance: string;
+  AddManualAttendance: string;
+  GetAttendanceByEmployee: string;
+  BulkAttendance: string;
+  EmployeeAttendanceEntry: string;
+  LocationPunch: string;
+  AttendanceLocationLogs: string;
+  OutdoorDuty: string;
   Country: string;
   State: string;
   Company: string;
@@ -121,12 +131,22 @@ export const API_ENDPOINTS: ApiEndpoints = {
   IncomeTaxSlab: `${BASE_URL}/IncomeTaxSlab`,
   LoanMaster: `${BASE_URL}/loan-master`,
   Holiday: `${BASE_URL}/Holiday`,
+  WeekOffs: `${BASE_URL}/week-offs`,
+  Sector: `${BASE_URL}/Sector`,
   SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
   LeaveAllocations: `${BASE_URL}/leave-allocations`,
   LeaveRequests: `${BASE_URL}/leave-requests`,
   Onboarding: `${BASE_URL}/onboarding`,
   EmployeeAsset: `${BASE_URL}/EmployeeAsset`,
   Calendar: `${BASE_URL}/Calendar`,
+  Attendance: `${BASE_URL}/Attendance`,
+  AddManualAttendance: `${BASE_URL}/Attendance/manual`,
+  GetAttendanceByEmployee: `${BASE_URL}/Attendance/by-employee`,
+  BulkAttendance: `${BASE_URL}/Attendance/bulk`,
+  EmployeeAttendanceEntry: `${BASE_URL}/Attendance/employee-entry`,
+  LocationPunch: `${BASE_URL}/Attendance/location-punch`,
+  AttendanceLocationLogs: `${BASE_URL}/AttendanceLocationLog`,
+  OutdoorDuty: `${BASE_URL}/OutdoorDuty`,
   Country: `${BASE_URL}/country`,
   State: `${BASE_URL}/state`,
   Company: `${BASE_URL}/company-profile`,

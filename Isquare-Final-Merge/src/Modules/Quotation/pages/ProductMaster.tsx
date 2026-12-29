@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale, History, Eye } from "lucide-react";
+import { Plus, Search, Edit, Trash2, RefreshCw, X, Package, FileSpreadsheet, Scale, History, Eye, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   productService,
   getApiErrorMessage,
+  resolveProductImage,
 } from "../services/quotationService";
 import type { Product } from "../models/quotationModels";
 import { formatINR } from "../utils/quotationCalculations";
@@ -80,6 +81,7 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
 
   // Bulk Delete State
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
   const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState<boolean>(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState<boolean>(false);
 
@@ -88,6 +90,7 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
     try {
       const data = await productService.getAll();
       setProducts(data);
+      setBrokenImages({});
       const newIdSet = new Set(data.map((p) => p.productId));
       setSelectedIds((prev) => prev.filter((id) => newIdSet.has(id)));
 
@@ -398,6 +401,7 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
                   />
                 </th>
                 <th className="p-2.5 text-center border-r border-[#e06800] whitespace-nowrap">Sr. No.</th>
+                <th className="p-2 text-center border-r border-[#e06800] whitespace-nowrap">Image</th>
                 <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Item Code</th>
                 <th className="p-2.5 border-r border-[#e06800]">Product Name</th>
                 <th className="p-2.5 border-r border-[#e06800] whitespace-nowrap">Category</th>
@@ -413,13 +417,13 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
             <tbody className="divide-y divide-gray-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={12} className="p-10 text-center text-[15px] text-gray-400 font-medium">
+                  <td colSpan={13} className="p-10 text-center text-[15px] text-gray-400 font-medium">
                     Loading products from API...
                   </td>
                 </tr>
               ) : filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="p-10 text-center text-[15px] text-gray-400 font-medium">
+                  <td colSpan={13} className="p-10 text-center text-[15px] text-gray-400 font-medium">
                     No products found. Click "Add Product" to create items.
                   </td>
                 </tr>
@@ -429,6 +433,17 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
                   const physicalStock = p.stock ?? 0;
                   const reservedStock = p.reservedStock ?? 0;
                   const availableStock = p.availableStock ?? Math.max(0, physicalStock - reservedStock);
+                  const rawImg =
+                    p.productImageUrl ||
+                    p.productImage ||
+                    p.productImagePath ||
+                    p.imageUrl ||
+                    "";
+                  const thumbSrc = resolveProductImage(
+                    rawImg,
+                    p.itemCode || `PRD-${p.productId}`,
+                    p.productName,
+                  );
                   return (
                     <tr
                       key={p.productId}
@@ -445,6 +460,30 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
                       </td>
                       <td className="p-2.5 text-center text-sm font-medium text-gray-600">
                         {startIdx + idx + 1}
+                      </td>
+                      <td className="p-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setViewProduct(p)}
+                          title="View product details"
+                          className="mx-auto flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 transition hover:border-[#FF7900] cursor-pointer"
+                        >
+                          {thumbSrc && !brokenImages[p.productId] ? (
+                            <img
+                              src={thumbSrc}
+                              alt={p.productName}
+                              className="h-full w-full object-contain"
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [p.productId]: true,
+                                }))
+                              }
+                            />
+                          ) : (
+                            <ImageIcon className="h-4 w-4 text-slate-400" />
+                          )}
+                        </button>
                       </td>
                       <td className="p-2.5 text-sm font-bold text-[#00234a] whitespace-nowrap">
                         {p.itemCode || `PRD-${p.productId}`}

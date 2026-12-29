@@ -20,6 +20,7 @@ import {
   deleteProductCategory,
   type ProductCategoryItem,
 } from "./ProductCategoryService";
+import { getActiveSectors, type SectorItem } from "../Sector/SectorService";
 
 interface ProductCategoryMasterProps {
   isTab?: boolean;
@@ -28,12 +29,14 @@ interface ProductCategoryMasterProps {
 export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ isTab = false }) => {
   const pageTopRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<ProductCategoryItem[]>([]);
+  const [sectors, setSectors] = useState<SectorItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showWizard, setShowWizard] = useState(false);
   const [editingItem, setEditingItem] = useState<ProductCategoryItem | null>(null);
 
   // Filters
   const [filterText, setFilterText] = useState("");
+  const [selectedSectorFilter, setSelectedSectorFilter] = useState("All");
   const [selectedStatus, setSelectedStatus] = useState("All");
 
   // View modal
@@ -50,6 +53,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
     code: "",
     name: "",
     description: "",
+    sectorId: 0,
     sortOrder: 0,
     isActive: true,
   });
@@ -58,8 +62,12 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await getAllProductCategories();
+      const [data, sectorList] = await Promise.all([
+        getAllProductCategories(),
+        getActiveSectors().catch(() => [] as SectorItem[]),
+      ]);
       setItems(data);
+      setSectors(sectorList);
     } catch {
       toast.error("Failed to load product categories.");
     } finally {
@@ -78,6 +86,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
       code: nextCode,
       name: "",
       description: "",
+      sectorId: 0,
       sortOrder: items.length > 0 ? Math.max(...items.map((i) => i.productCategorySortOrder || 0)) + 1 : 1,
       isActive: true,
     });
@@ -91,6 +100,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
       code: item.productCategoryCode,
       name: item.productCategoryName,
       description: item.productCategoryDescription || "",
+      sectorId: item.sectorId || 0,
       sortOrder: item.productCategorySortOrder || 0,
       isActive: item.productCategoryIsActive,
     });
@@ -115,6 +125,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
         await updateProductCategory(editingItem.productCategoryId, {
           productCategoryName: formData.name.trim(),
           productCategoryDescription: formData.description.trim(),
+          sectorId: formData.sectorId > 0 ? formData.sectorId : null,
           productCategorySortOrder: formData.sortOrder,
           productCategoryIsActive: formData.isActive,
         });
@@ -124,6 +135,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
           productCategoryCode: formData.code.trim(),
           productCategoryName: formData.name.trim(),
           productCategoryDescription: formData.description.trim(),
+          sectorId: formData.sectorId > 0 ? formData.sectorId : null,
           productCategorySortOrder: formData.sortOrder,
           productCategoryIsActive: formData.isActive,
         });
@@ -164,6 +176,7 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
       await updateProductCategory(item.productCategoryId, {
         productCategoryName: item.productCategoryName,
         productCategoryDescription: item.productCategoryDescription,
+        sectorId: item.sectorId ?? null,
         productCategorySortOrder: item.productCategorySortOrder,
         productCategoryIsActive: !item.productCategoryIsActive,
       });
@@ -178,14 +191,18 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
     return items.filter((item) => {
       const matchSearch =
         item.productCategoryName.toLowerCase().includes(filterText.toLowerCase()) ||
-        item.productCategoryCode.toLowerCase().includes(filterText.toLowerCase());
+        item.productCategoryCode.toLowerCase().includes(filterText.toLowerCase()) ||
+        (item.sectorName || "").toLowerCase().includes(filterText.toLowerCase());
+      const matchSector =
+        selectedSectorFilter === "All" ||
+        String(item.sectorId || "") === selectedSectorFilter;
       const matchStatus =
         selectedStatus === "All" ||
         (selectedStatus === "Active" && item.productCategoryIsActive) ||
         (selectedStatus === "Inactive" && !item.productCategoryIsActive);
-      return matchSearch && matchStatus;
+      return matchSearch && matchSector && matchStatus;
     });
-  }, [items, filterText, selectedStatus]);
+  }, [items, filterText, selectedSectorFilter, selectedStatus]);
 
   const columns: TableColumn<ProductCategoryItem>[] = [
     {
@@ -218,6 +235,17 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
       ),
       sortable: true,
       grow: 2,
+    },
+    {
+      name: "Sector",
+      cell: (row) => (
+        <span className="inline-flex rounded-full border border-blue-100 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#00234a]">
+          {row.sectorName || "Unassigned"}
+        </span>
+      ),
+      sortable: true,
+      selector: (row) => row.sectorName || "",
+      grow: 1.4,
     },
     {
       name: "Sort Order",
@@ -324,6 +352,24 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
                     {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
                   </div>
 
+                  <div>
+                    <label className={labelStyle}>
+                      SECTOR
+                    </label>
+                    <select
+                      className={baseInputStyle}
+                      value={formData.sectorId}
+                      onChange={(e) => setFormData((p) => ({ ...p, sectorId: Number(e.target.value) }))}
+                    >
+                      <option value={0}>Select Sector (Optional)</option>
+                      {sectors.map((s) => (
+                        <option key={s.sectorId} value={s.sectorId}>
+                          {s.sectorName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="md:col-span-2">
                     <label className={labelStyle}>DESCRIPTION</label>
                     <textarea
@@ -400,6 +446,21 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
                 <div className="relative">
                   <select
                     className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#F37021]"
+                    value={selectedSectorFilter}
+                    onChange={(e) => setSelectedSectorFilter(e.target.value)}
+                  >
+                    <option value="All">All Sectors</option>
+                    {sectors.map((s) => (
+                      <option key={s.sectorId} value={String(s.sectorId)}>
+                        {s.sectorName}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                </div>
+                <div className="relative">
+                  <select
+                    className="appearance-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-9 text-sm text-slate-700 outline-none transition hover:bg-white focus:border-[#F37021]"
                     value={selectedStatus}
                     onChange={(e) => setSelectedStatus(e.target.value)}
                   >
@@ -456,6 +517,10 @@ export const ProductCategoryMaster: React.FC<ProductCategoryMasterProps> = ({ is
                 <div>
                   <span className="text-[10px] font-extrabold uppercase text-gray-400 block tracking-widest">Category Name</span>
                   <p className="text-base font-semibold text-slate-800">{selectedItem.productCategoryName}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase text-gray-400 block tracking-widest">Sector</span>
+                  <p className="text-sm font-semibold text-[#00234a]">{selectedItem.sectorName || "Unassigned"}</p>
                 </div>
                 {selectedItem.productCategoryDescription && (
                   <div>

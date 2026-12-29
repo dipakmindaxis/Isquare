@@ -1,4 +1,4 @@
-﻿using CompanyPlatform.Core.Models.CRM;
+using CompanyPlatform.Core.Models.CRM;
 using CompanyPlatform.CRM.DTO;
 using CompanyPlatform.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -18,17 +18,17 @@ namespace CompanyPlatform.Controllers
 
         // GET: api/ProductCategory (Admin: all non-deleted records)
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<ProductCategoryResponseDto>>> GetAll()
+        public async Task<ActionResult<IEnumerable<ProductCategoryResponseDto>>> GetAll([FromQuery] int? sectorId = null)
         {
-            var result = await _service.GetAllAsync();
+            var result = await _service.GetAllAsync(sectorId);
             return Ok(result);
         }
 
         // GET: api/ProductCategory/active (Dropdown: only active and non-deleted records)
         [HttpGet("active")]
-        public async Task<ActionResult<IEnumerable<ProductCategoryResponseDto>>> GetActive()
+        public async Task<ActionResult<IEnumerable<ProductCategoryResponseDto>>> GetActive([FromQuery] int? sectorId = null)
         {
-            var result = await _service.GetActiveForDropdownAsync();
+            var result = await _service.GetActiveForDropdownAsync(sectorId);
             return Ok(result);
         }
 
@@ -74,13 +74,20 @@ namespace CompanyPlatform.Controllers
                 return BadRequest(ModelState);
             }
 
-            var updated = await _service.UpdateAsync(id, dto);
-            if (updated == null)
+            try
             {
-                return NotFound(new { message = $"Product Category with ID {id} not found." });
-            }
+                var updated = await _service.UpdateAsync(id, dto);
+                if (updated == null)
+                {
+                    return NotFound(new { message = $"Product Category with ID {id} not found." });
+                }
 
-            return Ok(updated);
+                return Ok(updated);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { message = ex.Message });
+            }
         }
 
         // DELETE: api/ProductCategory/5 (Soft Delete)

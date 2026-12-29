@@ -38,7 +38,7 @@ export const BulkStockImportModal: React.FC<BulkStockImportModalProps> = ({
     exportToExcel(
       [
         {
-          "Item Code": "PRD-01",
+          "Item Code": "PRD-001",
           "Action Type": "StockIn",
           Quantity: 25,
           "Reference No": "OPEN-2026",

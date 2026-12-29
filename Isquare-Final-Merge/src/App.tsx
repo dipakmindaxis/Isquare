@@ -22,11 +22,16 @@ import ProfessionalTaxMaster from "./Modules/HRMS/Pages/Masters/ProfessionalTax/
 import IncomeTaxSlabMaster from "./Modules/HRMS/Pages/Masters/IncomeTaxSlab/IncomeTaxSlabMaster";
 import LoanMasterPage from "./Modules/HRMS/Pages/Masters/LoanMaster/LoanMasterPage";
 import HolidayMaster from "./Modules/HRMS/Pages/Masters/Holiday/HolidayMaster";
+import WeekOffMaster from "./Modules/HRMS/Pages/Masters/WeekOff/WeekOffMaster";
 import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/SalarySettingMaster";
 import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
 import OnboardingPage from "./Modules/HRMS/Pages/Onboarding/OnboardingPage";
+import MyOnboardingPage from "./Modules/HRMS/Pages/Onboarding/MyOnboardingPage";
+import OnboardingEmailHistoryPage from "./Modules/HRMS/Pages/Onboarding/OnboardingEmailHistoryPage";
+import AttendancePage from "./Modules/HRMS/Pages/Attendance/AttendancePage";
+import OutdoorDutyPage from "./Modules/HRMS/Pages/OutdoorDuty/OutdoorDutyPage";
 import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
 import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
 import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
@@ -245,6 +250,10 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: "masters/week-offs",
+        element: <WeekOffMaster />,
+      },
+      {
         path: "masters/salary-settings",
         element: (
           <PermissionProtectedRoute formName="SalarySettingPercentage">
@@ -275,6 +284,26 @@ const router = createBrowserRouter([
       {
         path: "onboarding",
         element: <OnboardingPage />,
+      },
+      {
+        path: "onboarding/email-history",
+        element: <OnboardingEmailHistoryPage />,
+      },
+      {
+        path: "my-onboarding",
+        element: <MyOnboardingPage />,
+      },
+      {
+        path: "attendance",
+        element: <AttendancePage />,
+      },
+      {
+        path: "outdoor-duty",
+        element: <OutdoorDutyPage />,
+      },
+      {
+        path: "outdoor",
+        element: <OutdoorDutyPage />,
       },
       {
         path: "calendar",

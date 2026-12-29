@@ -6,6 +6,7 @@ namespace CompanyPlatform.CRM.Services.Inventory
     {
         Task<IEnumerable<InventorySummaryDto>> GetSummaryAsync(
             string? statusFilter = null,
+            int? sectorId = null,
             int? categoryId = null,
             string? brand = null,
             string? model = null,

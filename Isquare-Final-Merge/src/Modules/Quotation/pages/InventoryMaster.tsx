@@ -10,6 +10,7 @@ import {
   Eye,
   FileSpreadsheet,
   History,
+  Image as ImageIcon,
   IndianRupee,
   Loader2,
   Lock,
@@ -46,6 +47,7 @@ import {
   type StockValuationItem,
 } from "../services/inventoryService";
 import { formatINR } from "../utils/quotationCalculations";
+import { productService, resolveProductImage } from "../services/quotationService";
 import { exportToExcel, type ExcelExportData } from "../../../Utils/exportToExcel";
 import { StockAdjustmentModal } from "../components/StockAdjustmentModal";
 import { ScrapStockModal } from "../components/ScrapStockModal";
@@ -53,6 +55,7 @@ import { ProductStockHistoryModal } from "../components/ProductStockHistoryModal
 import { BulkStockImportModal } from "../components/BulkStockImportModal";
 import { ProductDetailsModal } from "../components/ProductDetailsModal";
 import Pagination from "../../../Components/Common/Pagination";
+import { SearchableSelect } from "../../../Components/Common/SearchableSelect";
 import {
   InventoryReturnsTab,
   InventorySamplesTab,
@@ -68,6 +71,10 @@ import {
   getAllProductCategories,
   type ProductCategoryItem,
 } from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
+import {
+  getActiveSectors,
+  type SectorItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/Sector/SectorService";
 
 type InventoryModuleTab =
   | "inventory"
@@ -169,6 +176,7 @@ export const InventoryMaster: React.FC = () => {
   const [activeTab, setActiveTab] = useState<InventoryTab>("summary");
   const [summaryItems, setSummaryItems] = useState<InventorySummaryItem[]>([]);
   const [dashboard, setDashboard] = useState<InventoryDashboardData | null>(null);
+  const [sectors, setSectors] = useState<SectorItem[]>([]);
   const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
   const [transactions, setTransactions] = useState<InventoryTransactionItem[]>([]);
   const [scrapHistory, setScrapHistory] = useState<InventoryScrapItem[]>([]);
@@ -177,10 +185,13 @@ export const InventoryMaster: React.FC = () => {
   const [auditsList, setAuditsList] = useState<StockAuditRecord[]>([]);
   const [valuationList, setValuationList] = useState<StockValuationItem[]>([]);
   const [ageingList, setAgeingList] = useState<StockAgeingItem[]>([]);
+  const [productImageMap, setProductImageMap] = useState<Record<number, string>>({});
+  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
   const [bulkImportOpen, setBulkImportOpen] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sectorFilter, setSectorFilter] = useState<string>("All");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [productFilter, setProductFilter] = useState<string>("All");
   const [brandFilter, setBrandFilter] = useState<string>("All");
@@ -219,6 +230,8 @@ export const InventoryMaster: React.FC = () => {
         audRes,
         valRes,
         ageRes,
+        prodRes,
+        secRes,
       ] = await Promise.allSettled([
         getInventorySummary(),
         getInventoryTransactions(),
@@ -230,6 +243,8 @@ export const InventoryMaster: React.FC = () => {
         getStockAudits(),
         getStockValuation(),
         getStockAgeing(),
+        productService.getAll(),
+        getActiveSectors(),
       ]);
 
       const failures: string[] = [];
@@ -266,12 +281,33 @@ export const InventoryMaster: React.FC = () => {
         setCategories(activeCategories);
       }
 
+      if (secRes.status === "fulfilled") {
+        setSectors(secRes.value);
+      }
+
       if (dashRes.status === "fulfilled") setDashboard(dashRes.value);
       if (retRes.status === "fulfilled") setReturnsList(retRes.value);
       if (smpRes.status === "fulfilled") setSamplesList(smpRes.value);
       if (audRes.status === "fulfilled") setAuditsList(audRes.value);
       if (valRes.status === "fulfilled") setValuationList(valRes.value);
       if (ageRes.status === "fulfilled") setAgeingList(ageRes.value);
+      if (prodRes.status === "fulfilled" && Array.isArray(prodRes.value)) {
+        const imgMap: Record<number, string> = {};
+        for (const prod of prodRes.value) {
+          const rawImg =
+            prod.productImageUrl ||
+            prod.productImage ||
+            prod.productImagePath ||
+            prod.imageUrl ||
+            "";
+          const resolved = resolveProductImage(rawImg, prod.itemCode, prod.productName);
+          if (resolved) {
+            imgMap[prod.productId] = resolved;
+          }
+        }
+        setProductImageMap(imgMap);
+        setBrokenImages({});
+      }
 
       if (failures.length > 0) {
         toast.error(`Failed to load ${failures.join(", ")}.`);
@@ -346,6 +382,7 @@ export const InventoryMaster: React.FC = () => {
   }, [summaryItems]);
 
   const hasActiveSummaryFilters =
+    sectorFilter !== "All" ||
     categoryFilter !== "All" ||
     productFilter !== "All" ||
     brandFilter !== "All" ||
@@ -356,6 +393,7 @@ export const InventoryMaster: React.FC = () => {
     searchQuery.trim() !== "";
 
   const handleResetSummaryFilters = () => {
+    setSectorFilter("All");
     setCategoryFilter("All");
     setProductFilter("All");
     setBrandFilter("All");
@@ -366,46 +404,74 @@ export const InventoryMaster: React.FC = () => {
     setSearchQuery("");
   };
 
+  const latestActivityByProduct = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const tx of transactions) {
+      const ts = new Date(tx.createdAt).getTime();
+      if (!Number.isNaN(ts)) {
+        const prev = map.get(tx.productId) ?? 0;
+        if (ts > prev) {
+          map.set(tx.productId, ts);
+        }
+      }
+    }
+    return map;
+  }, [transactions]);
+
   const filteredSummary = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return summaryItems.filter((item) => {
-      const matchCategory =
-        categoryFilter === "All" ||
-        String(item.productCategoryId ?? "") === categoryFilter;
-      const matchProduct =
-        productFilter === "All" || String(item.productId) === productFilter;
-      const matchBrand =
-        brandFilter === "All" || (item.brand || "").trim() === brandFilter;
-      const matchModel =
-        modelFilter === "All" || (item.model || "").trim() === modelFilter;
-      const matchSize =
-        sizeFilter === "All" || (item.size || "").trim() === sizeFilter;
-      const matchItemCode =
-        itemCodeFilter === "All" || item.itemCode.trim() === itemCodeFilter;
-      const matchStatus =
-        statusFilter === "All" || item.stockStatus === statusFilter;
-      const matchSearch =
-        !q ||
-        item.itemCode.toLowerCase().includes(q) ||
-        item.productName.toLowerCase().includes(q) ||
-        (item.categoryName || "").toLowerCase().includes(q) ||
-        (item.brand || "").toLowerCase().includes(q) ||
-        (item.model || "").toLowerCase().includes(q) ||
-        (item.size || "").toLowerCase().includes(q) ||
-        item.stockStatus.toLowerCase().includes(q);
-      return (
-        matchCategory &&
-        matchProduct &&
-        matchBrand &&
-        matchModel &&
-        matchSize &&
-        matchItemCode &&
-        matchStatus &&
-        matchSearch
-      );
-    });
+    return summaryItems
+      .filter((item) => {
+        const matchSector =
+          sectorFilter === "All" ||
+          String(item.sectorId ?? "") === sectorFilter;
+        const matchCategory =
+          categoryFilter === "All" ||
+          String(item.productCategoryId ?? "") === categoryFilter;
+        const matchProduct =
+          productFilter === "All" || String(item.productId) === productFilter;
+        const matchBrand =
+          brandFilter === "All" || (item.brand || "").trim() === brandFilter;
+        const matchModel =
+          modelFilter === "All" || (item.model || "").trim() === modelFilter;
+        const matchSize =
+          sizeFilter === "All" || (item.size || "").trim() === sizeFilter;
+        const matchItemCode =
+          itemCodeFilter === "All" || item.itemCode.trim() === itemCodeFilter;
+        const matchStatus =
+          statusFilter === "All" || item.stockStatus === statusFilter;
+        const matchSearch =
+          !q ||
+          item.itemCode.toLowerCase().includes(q) ||
+          item.productName.toLowerCase().includes(q) ||
+          (item.sectorName || "").toLowerCase().includes(q) ||
+          (item.categoryName || "").toLowerCase().includes(q) ||
+          (item.brand || "").toLowerCase().includes(q) ||
+          (item.model || "").toLowerCase().includes(q) ||
+          (item.size || "").toLowerCase().includes(q) ||
+          item.stockStatus.toLowerCase().includes(q);
+        return (
+          matchSector &&
+          matchCategory &&
+          matchProduct &&
+          matchBrand &&
+          matchModel &&
+          matchSize &&
+          matchItemCode &&
+          matchStatus &&
+          matchSearch
+        );
+      })
+      .sort((a, b) => {
+        const tsA = latestActivityByProduct.get(a.productId) ?? 0;
+        const tsB = latestActivityByProduct.get(b.productId) ?? 0;
+        if (tsB !== tsA) return tsB - tsA;
+        return a.productName.localeCompare(b.productName);
+      });
   }, [
     summaryItems,
+    latestActivityByProduct,
+    sectorFilter,
     categoryFilter,
     productFilter,
     brandFilter,
@@ -893,20 +959,24 @@ export const InventoryMaster: React.FC = () => {
               </div>
 
               {activeTab === "summary" && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <select
+                <div className="w-48 shrink-0">
+                  <SearchableSelect
                     value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as StockStatusFilter)
+                    onChange={(val) =>
+                      setStatusFilter(((val as string) || "All") as StockStatusFilter)
                     }
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                  >
-                    <option value="All">All Stock Status</option>
-                    <option value="In Stock">In Stock</option>
-                    <option value="Low Stock">Low Stock</option>
-                    <option value="Out of Stock">Out of Stock</option>
-                    <option value="Not Tracked">Not Tracked</option>
-                  </select>
+                    options={[
+                      { value: "All", label: "All Stock Status" },
+                      { value: "In Stock", label: "In Stock" },
+                      { value: "Low Stock", label: "Low Stock" },
+                      { value: "Out of Stock", label: "Out of Stock" },
+                      { value: "Not Tracked", label: "Not Tracked" },
+                    ]}
+                    placeholder="All Stock Status"
+                    isClearable={false}
+                    minHeight="38px"
+                    portal={true}
+                  />
                 </div>
               )}
             </div>
@@ -939,85 +1009,133 @@ export const InventoryMaster: React.FC = () => {
             </div>
 
             {activeTab === "summary" && (
-              <div className="grid grid-cols-2 gap-2.5 border-t border-slate-200/80 pt-3 sm:grid-cols-3 lg:grid-cols-6">
-                <select
+              <div className="grid grid-cols-2 gap-2.5 border-t border-slate-200/80 pt-3 sm:grid-cols-3 lg:grid-cols-7">
+                <SearchableSelect
+                  value={sectorFilter}
+                  onChange={(val) => {
+                    const nextSec = val ? String(val) : "All";
+                    setSectorFilter(nextSec);
+                    setCategoryFilter("All");
+                    setProductFilter("All");
+                  }}
+                  options={[
+                    { value: "All", label: "All Sectors" },
+                    ...sectors.map((s) => ({
+                      value: String(s.sectorId),
+                      label: s.sectorName,
+                    })),
+                  ]}
+                  placeholder="All Sectors"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
+
+                <SearchableSelect
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Categories</option>
-                  {categories.map((c) => (
-                    <option key={c.productCategoryId} value={String(c.productCategoryId)}>
-                      {c.productCategoryName}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => {
+                    setCategoryFilter(val ? String(val) : "All");
+                    setProductFilter("All");
+                  }}
+                  options={[
+                    { value: "All", label: "All Categories" },
+                    ...(sectorFilter === "All"
+                      ? categories
+                      : categories.filter((c) => String(c.sectorId ?? "") === sectorFilter)
+                    ).map((c) => ({
+                      value: String(c.productCategoryId),
+                      label: c.productCategoryName,
+                    })),
+                  ]}
+                  placeholder="All Categories"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
 
-                <select
+                <SearchableSelect
                   value={productFilter}
-                  onChange={(e) => setProductFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Products</option>
-                  {summaryItems.map((p) => (
-                    <option key={p.productId} value={String(p.productId)}>
-                      {p.productName}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setProductFilter(val ? String(val) : "All")}
+                  options={[
+                    { value: "All", label: "All Products" },
+                    ...summaryItems
+                      .filter((p) => {
+                        const okSec =
+                          sectorFilter === "All" ||
+                          String(p.sectorId ?? "") === sectorFilter;
+                        const okCat =
+                          categoryFilter === "All" ||
+                          String(p.productCategoryId ?? "") === categoryFilter;
+                        return okSec && okCat;
+                      })
+                      .map((p) => ({
+                        value: String(p.productId),
+                        label: p.productName,
+                      })),
+                  ]}
+                  placeholder="All Products"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
 
-                <select
+                <SearchableSelect
                   value={brandFilter}
-                  onChange={(e) => setBrandFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Brands</option>
-                  {brandOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setBrandFilter(val ? String(val) : "All")}
+                  options={[
+                    { value: "All", label: "All Brands" },
+                    ...brandOptions.map((b) => ({ value: b, label: b })),
+                  ]}
+                  placeholder="All Brands"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
 
-                <select
+                <SearchableSelect
                   value={modelFilter}
-                  onChange={(e) => setModelFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Models</option>
-                  {modelOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setModelFilter(val ? String(val) : "All")}
+                  options={[
+                    { value: "All", label: "All Models" },
+                    ...modelOptions.map((m) => ({ value: m, label: m })),
+                  ]}
+                  placeholder="All Models"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
 
-                <select
+                <SearchableSelect
                   value={sizeFilter}
-                  onChange={(e) => setSizeFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                >
-                  <option value="All">All Sizes</option>
-                  {sizeOptions.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setSizeFilter(val ? String(val) : "All")}
+                  options={[
+                    { value: "All", label: "All Sizes" },
+                    ...sizeOptions.map((s) => ({ value: s, label: s })),
+                  ]}
+                  placeholder="All Sizes"
+                  isClearable={false}
+                  minHeight="38px"
+                  portal={true}
+                />
 
                 <div className="flex items-center gap-2">
-                  <select
-                    value={itemCodeFilter}
-                    onChange={(e) => setItemCodeFilter(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 outline-none focus:border-[#FF7900]"
-                  >
-                    <option value="All">All Item Codes</option>
-                    {itemCodeOptions.map((code) => (
-                      <option key={code} value={code}>
-                        {code}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="min-w-0 flex-1">
+                    <SearchableSelect
+                      value={itemCodeFilter}
+                      onChange={(val) => setItemCodeFilter(val ? String(val) : "All")}
+                      options={[
+                        { value: "All", label: "All Item Codes" },
+                        ...itemCodeOptions.map((code) => ({
+                          value: code,
+                          label: code,
+                        })),
+                      ]}
+                      placeholder="All Item Codes"
+                      isClearable={false}
+                      minHeight="38px"
+                      portal={true}
+                    />
+                  </div>
 
                   {hasActiveSummaryFilters && (
                     <button
@@ -1041,6 +1159,9 @@ export const InventoryMaster: React.FC = () => {
                   <tr>
                     <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Sr. No.
+                    </th>
+                    <th className="px-2 py-3 text-center text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
+                      Image
                     </th>
                     <th className="px-2.5 py-3 text-left text-[12.5px] font-bold uppercase tracking-wide whitespace-nowrap">
                       Item Code
@@ -1077,14 +1198,14 @@ export const InventoryMaster: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-[15px] text-slate-500">
+                      <td colSpan={12} className="py-12 text-center text-[15px] text-slate-500">
                         <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
                         Loading inventory summary...
                       </td>
                     </tr>
                   ) : pagedSummary.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-[15px] text-slate-500">
+                      <td colSpan={12} className="py-12 text-center text-[15px] text-slate-500">
                         No products match the selected filter.
                       </td>
                     </tr>
@@ -1093,6 +1214,36 @@ export const InventoryMaster: React.FC = () => {
                       <tr key={item.productId} className="transition-colors hover:bg-slate-50/80">
                         <td className="whitespace-nowrap px-2.5 py-3 text-sm font-medium text-slate-600">
                           {startIdx + idx + 1}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setViewTarget(item)}
+                            title="View product details"
+                            className="mx-auto flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 transition hover:border-[#FF7900] cursor-pointer"
+                          >
+                            {(() => {
+                              const thumbSrc =
+                                productImageMap[item.productId] ||
+                                resolveProductImage("", item.itemCode, item.productName);
+                              if (thumbSrc && !brokenImages[item.productId]) {
+                                return (
+                                  <img
+                                    src={thumbSrc}
+                                    alt={item.productName}
+                                    className="h-full w-full object-contain"
+                                    onError={() =>
+                                      setBrokenImages((prev) => ({
+                                        ...prev,
+                                        [item.productId]: true,
+                                      }))
+                                    }
+                                  />
+                                );
+                              }
+                              return <ImageIcon className="h-4 w-4 text-slate-400" />;
+                            })()}
+                          </button>
                         </td>
                         <td className="whitespace-nowrap px-2.5 py-3 text-sm font-bold text-[#00234a]">
                           {item.itemCode}
@@ -1244,7 +1395,32 @@ export const InventoryMaster: React.FC = () => {
                             {vis.signedQty}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3.5 text-center text-sm font-semibold text-slate-700">
-                            {log.previousStock} &rarr; <span className="text-[#00234a] font-bold">{log.newStock}</span>
+                            {log.transactionType === "Stock Reserved" ? (
+                              <div className="inline-flex flex-col items-center leading-tight">
+                                <span className="text-xs font-medium text-slate-500">
+                                  Physical: {log.newStock}
+                                </span>
+                                <span className="text-xs font-bold text-amber-700">
+                                  Avail -{Math.abs(log.quantity)} (Reserved)
+                                </span>
+                              </div>
+                            ) : log.transactionType === "Reservation Released" ? (
+                              <div className="inline-flex flex-col items-center leading-tight">
+                                <span className="text-xs font-medium text-slate-500">
+                                  Physical: {log.newStock}
+                                </span>
+                                <span className="text-xs font-bold text-emerald-700">
+                                  Avail +{Math.abs(log.quantity)} (Released)
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                {log.previousStock} &rarr;{" "}
+                                <span className="font-bold text-[#00234a]">
+                                  {log.newStock}
+                                </span>
+                              </>
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3.5 text-right">
                             <button
@@ -1381,6 +1557,7 @@ export const InventoryMaster: React.FC = () => {
             <ValuationAndAgeingTab
               valuation={valuationList}
               ageing={ageingList}
+              sectorSummary={dashboard?.sectorSummary ?? []}
               categorySummary={dashboard?.categorySummary ?? []}
               canViewPurchasePrice={canViewPurchasePrice}
             />
@@ -1491,9 +1668,29 @@ export const InventoryMaster: React.FC = () => {
                 </div>
                 <div>
                   <span className="block text-xs font-semibold uppercase text-slate-500">Stock Change</span>
-                  <span className="mt-0.5 block text-sm font-bold text-slate-800">
-                    {viewLogTarget.previousStock} &rarr; {viewLogTarget.newStock}
-                  </span>
+                  {viewLogTarget.transactionType === "Stock Reserved" ? (
+                    <div className="mt-0.5 space-y-0.5">
+                      <span className="block text-xs font-medium text-slate-500">
+                        Physical: {viewLogTarget.newStock} (unchanged)
+                      </span>
+                      <span className="block text-sm font-bold text-amber-700">
+                        Avail -{Math.abs(viewLogTarget.quantity)} (Reserved)
+                      </span>
+                    </div>
+                  ) : viewLogTarget.transactionType === "Reservation Released" ? (
+                    <div className="mt-0.5 space-y-0.5">
+                      <span className="block text-xs font-medium text-slate-500">
+                        Physical: {viewLogTarget.newStock} (unchanged)
+                      </span>
+                      <span className="block text-sm font-bold text-emerald-700">
+                        Avail +{Math.abs(viewLogTarget.quantity)} (Released)
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="mt-0.5 block text-sm font-bold text-slate-800">
+                      {viewLogTarget.previousStock} &rarr; {viewLogTarget.newStock}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="block text-xs font-semibold uppercase text-slate-500">Updated By</span>

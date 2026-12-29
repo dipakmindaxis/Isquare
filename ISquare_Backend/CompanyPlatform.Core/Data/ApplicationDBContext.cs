@@ -51,7 +51,15 @@ namespace CompanyPlatform.Core.Data
         public DbSet<CompanyPlatform.Core.Models.HRMS.Onboarding> Tbl_Onboardings { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingChecklistMaster> Tbl_OnboardingChecklistMasters { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.EmployeeOnboardingChecklist> Tbl_EmployeeOnboardingChecklists { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingEmailQueue> Tbl_OnboardingEmailQueues { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.Attendance> Tbl_Attendance { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceLocationLog> Tbl_AttendanceLocationLog { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceRegularization> Tbl_AttendanceRegularizations { get; set; }
         public DbSet<Holiday> Tbl_Holidays { get; set; }
+        public DbSet<Sector> Sectors { get; set; }
+        public DbSet<WeekOff> WeekOffs { get; set; }
+        public DbSet<WeekOffDay> WeekOffDays { get; set; }
+        public DbSet<WeekOffEmployee> WeekOffEmployees { get; set; }
         public DbSet<CalendarEvents> CalendarEvents { get; set; }
         public DbSet<CalendarEventRecipient> CalendarEventRecipients { get; set; }
         public DbSet<SalesCoordinator> SalesCoordinators{ get; set; }
@@ -777,6 +785,106 @@ namespace CompanyPlatform.Core.Data
                 .WithMany(a => a.Items)
                 .HasForeignKey(i => i.StockAuditId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<WeekOff>()
+                .HasOne(w => w.WorkLocation)
+                .WithMany()
+                .HasForeignKey(w => w.WorkLocationId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<WeekOff>()
+                .HasIndex(w => w.WorkLocationId);
+
+            builder.Entity<WeekOffDay>()
+                .HasOne(d => d.WeekOff)
+                .WithMany(w => w.WeekOffDays)
+                .HasForeignKey(d => d.WeekOffId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<WeekOffDay>()
+                .HasIndex(d => new { d.WeekOffId, d.DayNumber })
+                .IsUnique();
+
+            builder.Entity<WeekOffEmployee>()
+                .HasOne(we => we.WeekOff)
+                .WithMany(w => w.WeekOffEmployees)
+                .HasForeignKey(we => we.WeekOffId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<WeekOffEmployee>()
+                .HasOne(we => we.Employee)
+                .WithMany()
+                .HasForeignKey(we => we.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<WeekOffEmployee>()
+                .HasIndex(we => new { we.WeekOffId, we.EmployeeId })
+                .IsUnique();
+
+            builder.Entity<Sector>()
+                .HasIndex(s => s.SectorName)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<ProductCategory>()
+                .HasOne(c => c.Sector)
+                .WithMany(s => s.ProductCategories)
+                .HasForeignKey(c => c.SectorId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<ProductCategory>()
+                .HasIndex(c => c.SectorId);
+
+            builder.Entity<OnboardingEmailQueue>()
+                .HasOne(q => q.Onboarding)
+                .WithMany()
+                .HasForeignKey(q => q.OnboardingID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<OnboardingEmailQueue>()
+                .HasOne(q => q.Employee)
+                .WithMany()
+                .HasForeignKey(q => q.EmployeeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<OnboardingEmailQueue>()
+                .HasOne(q => q.SentByEmployee)
+                .WithMany()
+                .HasForeignKey(q => q.SentBy)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<OnboardingEmailQueue>()
+                .HasIndex(q => new { q.OnboardingID, q.EmailStatus });
+
+            builder.Entity<Attendance>()
+                .HasOne(a => a.Employee)
+                .WithMany()
+                .HasForeignKey(a => a.EmployeeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<Attendance>()
+                .HasIndex(a => new { a.EmployeeID, a.Date });
+
+            builder.Entity<AttendanceLocationLog>()
+                .HasIndex(l => new { l.EmployeeID, l.PunchDateTime });
+
+            builder.Entity<AttendanceLocationLog>()
+                .HasIndex(l => l.AttendanceID);
+
+            builder.Entity<AttendanceRegularization>()
+                .HasOne(r => r.Employee)
+                .WithMany()
+                .HasForeignKey(r => r.EmployeeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<AttendanceRegularization>()
+                .HasOne(r => r.Approver)
+                .WithMany()
+                .HasForeignKey(r => r.ApproverID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<AttendanceRegularization>()
+                .HasIndex(r => new { r.EmployeeID, r.AttendanceDate });
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CompanyPlatform.CRM.DTO
 {
@@ -9,6 +9,8 @@ namespace CompanyPlatform.CRM.DTO
         public string ProductCategoryCode { get; set; } = string.Empty;
         public string ProductCategoryName { get; set; } = string.Empty;
         public string? ProductCategoryDescription { get; set; }
+        public int? SectorId { get; set; }
+        public string? SectorName { get; set; }
         public int? ProductCategorySortOrder { get; set; }
         public bool ProductCategoryIsActive { get; set; }
         public bool ProductCategoryIsDeleted { get; set; }
@@ -30,6 +32,8 @@ namespace CompanyPlatform.CRM.DTO
         [StringLength(500, ErrorMessage = "Description cannot exceed 500 characters.")]
         public string? ProductCategoryDescription { get; set; }
 
+        public int? SectorId { get; set; }
+
         public int? ProductCategorySortOrder { get; set; }
 
         public bool ProductCategoryIsActive { get; set; } = true;
@@ -45,6 +49,8 @@ namespace CompanyPlatform.CRM.DTO
 
         [StringLength(500, ErrorMessage = "Description cannot exceed 500 characters.")]
         public string? ProductCategoryDescription { get; set; }
+
+        public int? SectorId { get; set; }
 
         public int? ProductCategorySortOrder { get; set; }
 

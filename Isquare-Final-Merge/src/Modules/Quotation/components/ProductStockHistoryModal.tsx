@@ -257,10 +257,23 @@ export const ProductStockHistoryModal: React.FC<ProductStockHistoryModalProps> =
                           {vis.signedQty}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-center text-slate-500">
-                          {log.previousStock}
+                          {log.transactionType === "Stock Reserved" ||
+                          log.transactionType === "Reservation Released"
+                            ? `Physical: ${log.previousStock}`
+                            : log.previousStock}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-center font-semibold text-slate-800">
-                          {log.newStock}
+                          {log.transactionType === "Stock Reserved" ? (
+                            <span className="text-amber-700">
+                              Avail -{Math.abs(log.quantity)}
+                            </span>
+                          ) : log.transactionType === "Reservation Released" ? (
+                            <span className="text-emerald-700">
+                              Avail +{Math.abs(log.quantity)}
+                            </span>
+                          ) : (
+                            log.newStock
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                           {log.referenceNo || "—"}

@@ -1021,6 +1021,39 @@ export function resolveImageUrl(path?: string | null): string | null {
   return `${backendBase}${cleanPath}`;
 }
 
+export function resolveProductImage(
+  rawImage?: string | null,
+  itemCode?: string | null,
+  productName?: string | null,
+): string {
+  const raw = typeof rawImage === "string" ? rawImage.trim() : "";
+  if (raw) {
+    const resolved = resolveImageUrl(raw);
+    if (resolved) return resolved;
+  }
+
+  const cleanCode =
+    typeof itemCode === "string" && itemCode.trim() && itemCode.trim() !== "—"
+      ? itemCode.trim()
+      : "";
+  const cleanName = typeof productName === "string" ? productName.trim() : "";
+  const namePrefix = cleanName ? cleanName.split(/\s+/)[0]?.trim() || "" : "";
+
+  return (
+    (raw ? getProductImageCache(raw) : null) ||
+    (cleanCode ? getProductImageCache(cleanCode) : null) ||
+    (cleanCode ? getProductImageCache(cleanCode.replace(/\s+/g, "-")) : null) ||
+    (cleanCode ? getProductImageCache(cleanCode.replace(/-/g, " ")) : null) ||
+    (namePrefix ? getProductImageCache(namePrefix) : null) ||
+    (namePrefix ? getProductImageCache(namePrefix.replace(/\s+/g, "-")) : null) ||
+    (cleanName ? getProductImageCache(cleanName) : null) ||
+    (cleanCode
+      ? getProductImageCache(`/images/products/${cleanCode.replace(/\s+/g, "-")}.png`)
+      : null) ||
+    ""
+  );
+}
+
 const PRODUCT_UOM_STORAGE_KEY = "isquare_product_uom_cache_v1";
 const PRODUCT_META_STORAGE_KEY = "isquare_product_meta_cache_v1";
 

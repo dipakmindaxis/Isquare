@@ -40,33 +40,44 @@ export interface CalendarOption {
 }
 
 const buildDateParams = (
-  startDate?: string,
-  endDate?: string,
-): Record<string, string> | undefined => {
+  startDate: string | null,
+  endDate: string | null,
+): Record<string, string> => {
   const params: Record<string, string> = {};
-  if (startDate) params.startDate = startDate;
-  if (endDate) params.endDate = endDate;
-  return Object.keys(params).length > 0 ? params : undefined;
+  if (startDate !== null && startDate.trim() !== "") params.startDate = startDate;
+  if (endDate !== null && endDate.trim() !== "") params.endDate = endDate;
+  return params;
 };
 
 export const getCalendarEvents = async (
-  startDate?: string,
-  endDate?: string,
+  startDate: string | null = null,
+  endDate: string | null = null,
 ): Promise<CalendarEventItem[]> => {
+  const params = buildDateParams(startDate, endDate);
   const response = await apiClient.get<CalendarEventItem[]>(
     API_ENDPOINTS.Calendar,
-    { params: buildDateParams(startDate, endDate) },
+    Object.keys(params).length > 0 ? { params } : {},
   );
   return Array.isArray(response.data) ? response.data : [];
 };
 
+export const getCalendarEventById = async (
+  id: number,
+): Promise<CalendarEventItem> => {
+  const response = await apiClient.get<CalendarEventItem>(
+    `${API_ENDPOINTS.Calendar}/${id}`,
+  );
+  return response.data;
+};
+
 export const getCalendarBirthdays = async (
-  startDate?: string,
-  endDate?: string,
+  startDate: string | null = null,
+  endDate: string | null = null,
 ): Promise<CalendarEventItem[]> => {
+  const params = buildDateParams(startDate, endDate);
   const response = await apiClient.get<CalendarEventItem[]>(
     `${API_ENDPOINTS.Calendar}/birthdays`,
-    { params: buildDateParams(startDate, endDate) },
+    Object.keys(params).length > 0 ? { params } : {},
   );
   return Array.isArray(response.data) ? response.data : [];
 };

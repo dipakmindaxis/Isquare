@@ -6,6 +6,10 @@ using CompanyPlatform.Core.Models.HRMS;
 using Employee = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 using OnboardingModel = CompanyPlatform.Core.Models.HRMS.Onboarding;
 using CompanyPlatform.CRM.Services.Notification;
+using CompanyPlatform.Core.Services.Email;
+using CompanyPlatform.CRM.Services.ActivityLog;
+using CompanyPlatform.CRM.DTO.ActivityLog;
+using System.Net.Mail;
 
 namespace PayrollManagementAPI.Services.Onboarding
 {
@@ -16,19 +20,25 @@ namespace PayrollManagementAPI.Services.Onboarding
         private readonly INotificationService? _notificationService;
         private readonly IUserConnectionService? _userConnectionService;
         private readonly IHubContext<NotificationHub>? _hubContext;
+        private readonly IEmailService? _emailService;
+        private readonly IActivityLogService? _activityLogService;
 
         public OnboardingService(
             ApplicationDBContext context,
             ILogger<OnboardingService> logger,
             INotificationService? notificationService = null,
             IUserConnectionService? userConnectionService = null,
-            IHubContext<NotificationHub>? hubContext = null)
+            IHubContext<NotificationHub>? hubContext = null,
+            IEmailService? emailService = null,
+            IActivityLogService? activityLogService = null)
         {
             _context = context;
             _logger = logger;
             _notificationService = notificationService;
             _userConnectionService = userConnectionService;
             _hubContext = hubContext;
+            _emailService = emailService;
+            _activityLogService = activityLogService;
         }
 
         public async Task<IEnumerable<OnboardingSummaryDto>> GetAllAsync()
@@ -182,6 +192,8 @@ namespace PayrollManagementAPI.Services.Onboarding
 
             _logger.LogInformation("Initiated onboarding {OnboardingId} for employee {EmployeeId}", createdOnboardingId, dto.EmployeeID);
 
+            await TrySendInitiationWelcomeEmailAsync(createdOnboardingId);
+
             return (await GetByIdAsync(createdOnboardingId))!;
         }
 
@@ -249,6 +261,7 @@ namespace PayrollManagementAPI.Services.Onboarding
                 string.Equals(entity.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             {
                 await TryNotifyAdminsAndHrOnCompletionAsync(entity);
+                await TryQueueCompletionEmailAsync(entity);
             }
 
             return await GetByIdAsync(id);
@@ -382,6 +395,7 @@ namespace PayrollManagementAPI.Services.Onboarding
             if (!string.Equals(previousStatus, "Completed", StringComparison.OrdinalIgnoreCase))
             {
                 await TryNotifyAdminsAndHrOnCompletionAsync(onboarding);
+                await TryQueueCompletionEmailAsync(onboarding);
             }
 
             return await GetByIdAsync(onboarding.ID);
@@ -450,6 +464,7 @@ namespace PayrollManagementAPI.Services.Onboarding
                 string.Equals(onboarding.Status, "Completed", StringComparison.OrdinalIgnoreCase))
             {
                 await TryNotifyAdminsAndHrOnCompletionAsync(onboarding);
+                await TryQueueCompletionEmailAsync(onboarding);
             }
 
             return await GetByIdAsync(onboarding.ID);
@@ -696,6 +711,451 @@ namespace PayrollManagementAPI.Services.Onboarding
                 CreatedDate = o.CreatedDate,
                 UpdatedDate = o.UpdatedDate,
                 ChecklistItems = activeItems
+            };
+        }
+
+        public async Task<PagedOnboardingEmailHistoryResponseDto> GetEmailHistoryAsync(
+            OnboardingEmailHistoryFilterDto filter)
+        {
+            var page = filter.Page <= 0 ? 1 : filter.Page;
+            var pageSize = filter.PageSize <= 0 ? 10 : Math.Min(filter.PageSize, 100);
+
+            var baseQuery = _context.Tbl_OnboardingEmailQueues
+                .AsNoTracking()
+                .Where(q => !q.IsDeleted);
+
+            var pendingCount = await baseQuery.CountAsync(q =>
+                q.EmailStatus == "Pending" || q.EmailStatus == "Sending");
+            var sentCount = await baseQuery.CountAsync(q => q.EmailStatus == "Sent");
+            var failedCount = await baseQuery.CountAsync(q => q.EmailStatus == "Failed");
+
+            var query = baseQuery
+                .Include(q => q.Employee)
+                .Include(q => q.SentByEmployee)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(filter.Status) &&
+                !string.Equals(filter.Status.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+            {
+                var statusNorm = filter.Status.Trim();
+                if (string.Equals(statusNorm, "Pending", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(q => q.EmailStatus == "Pending" || q.EmailStatus == "Sending");
+                }
+                else
+                {
+                    query = query.Where(q => q.EmailStatus == statusNorm);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Search))
+            {
+                var term = filter.Search.Trim().ToLower();
+                query = query.Where(q =>
+                    q.RecipientEmail.ToLower().Contains(term) ||
+                    q.EmailSubject.ToLower().Contains(term) ||
+                    (q.Employee != null && (
+                        q.Employee.EmployeeCode.ToLower().Contains(term) ||
+                        q.Employee.FirstName.ToLower().Contains(term) ||
+                        q.Employee.LastName.ToLower().Contains(term) ||
+                        ((q.Employee.FirstName + " " + q.Employee.LastName).ToLower().Contains(term))
+                    )));
+            }
+
+            var totalCount = await query.CountAsync();
+            var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
+            if (page > totalPages) page = totalPages;
+
+            var records = await query
+                .OrderByDescending(q => q.CreatedDate)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            var items = records.Select(q => new OnboardingEmailHistoryItemDto
+            {
+                ID = q.ID,
+                OnboardingID = q.OnboardingID,
+                EmployeeID = q.EmployeeID,
+                EmployeeCode = q.Employee?.EmployeeCode ?? string.Empty,
+                EmployeeName = FormatEmployeeName(q.Employee),
+                RecipientEmail = q.RecipientEmail,
+                EmailSubject = q.EmailSubject,
+                EmailStatus = q.EmailStatus,
+                CreatedDate = q.CreatedDate,
+                UpdatedDate = q.UpdatedDate,
+                SentDate = q.SentDate,
+                SentBy = q.SentBy,
+                SentByName = q.SentByEmployee != null ? FormatEmployeeName(q.SentByEmployee) : null,
+                ErrorMessage = q.ErrorMessage
+            }).ToList();
+
+            return new PagedOnboardingEmailHistoryResponseDto
+            {
+                Items = items,
+                PendingCount = pendingCount,
+                SentCount = sentCount,
+                FailedCount = failedCount,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize,
+                TotalPages = totalPages
+            };
+        }
+
+        public async Task<OnboardingEmailHistoryDetailDto?> GetEmailHistoryByIdAsync(int id)
+        {
+            var q = await _context.Tbl_OnboardingEmailQueues
+                .AsNoTracking()
+                .Include(x => x.Employee)
+                .Include(x => x.SentByEmployee)
+                .FirstOrDefaultAsync(x => x.ID == id && !x.IsDeleted);
+
+            if (q == null)
+                return null;
+
+            return MapToEmailDetailDto(q);
+        }
+
+        public async Task<OnboardingEmailHistoryDetailDto?> UpdateEmailHistoryAsync(
+            int id,
+            UpdateOnboardingEmailQueueDto dto)
+        {
+            var q = await _context.Tbl_OnboardingEmailQueues
+                .Include(x => x.Employee)
+                .Include(x => x.SentByEmployee)
+                .FirstOrDefaultAsync(x => x.ID == id && !x.IsDeleted);
+
+            if (q == null)
+                return null;
+
+            if (string.Equals(q.EmailStatus, "Sent", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(q.EmailStatus, "Sending", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Cannot edit an email that is already sent or currently sending.");
+            }
+
+            var recipient = dto.RecipientEmail.Trim();
+            if (!IsValidEmail(recipient))
+                throw new ArgumentException("Please enter a valid recipient email address.");
+
+            q.RecipientEmail = recipient;
+            q.EmailSubject = dto.EmailSubject.Trim();
+            q.EmailBody = dto.EmailBody;
+            q.UpdatedDate = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+            return MapToEmailDetailDto(q);
+        }
+
+        public async Task<SendOnboardingEmailResultDto> SendEmailHistoryAsync(int id, int sentByEmployeeId)
+        {
+            if (_emailService == null)
+            {
+                return new SendOnboardingEmailResultDto
+                {
+                    Success = false,
+                    Message = "Email service is not configured.",
+                    Record = await GetEmailHistoryByIdAsync(id)
+                };
+            }
+
+            var claimed = await _context.Tbl_OnboardingEmailQueues
+                .Where(x => x.ID == id && !x.IsDeleted && (x.EmailStatus == "Pending" || x.EmailStatus == "Failed"))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.EmailStatus, "Sending")
+                    .SetProperty(x => x.ErrorMessage, (string?)null)
+                    .SetProperty(x => x.UpdatedDate, DateTime.UtcNow));
+
+            if (claimed == 0)
+            {
+                var existing = await GetEmailHistoryByIdAsync(id);
+                if (existing == null)
+                {
+                    return new SendOnboardingEmailResultDto
+                    {
+                        Success = false,
+                        Message = "Email queue record not found.",
+                        Record = null
+                    };
+                }
+
+                return new SendOnboardingEmailResultDto
+                {
+                    Success = false,
+                    Message = $"Email cannot be sent while status is '{existing.EmailStatus}'.",
+                    Record = existing
+                };
+            }
+
+            var record = await _context.Tbl_OnboardingEmailQueues
+                .Include(x => x.Employee)
+                .Include(x => x.SentByEmployee)
+                .FirstOrDefaultAsync(x => x.ID == id && !x.IsDeleted);
+
+            if (record == null)
+            {
+                return new SendOnboardingEmailResultDto
+                {
+                    Success = false,
+                    Message = "Email queue record not found.",
+                    Record = null
+                };
+            }
+
+            try
+            {
+                if (!IsValidEmail(record.RecipientEmail))
+                    throw new ArgumentException("Invalid recipient email address.");
+
+                await _emailService.SendEmailAsync(record.RecipientEmail, record.EmailSubject, record.EmailBody);
+
+                record.EmailStatus = "Sent";
+                record.SentDate = DateTime.UtcNow;
+                record.SentBy = sentByEmployeeId > 0 ? sentByEmployeeId : null;
+                record.ErrorMessage = null;
+                record.UpdatedDate = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+
+                if (_activityLogService != null)
+                {
+                    try
+                    {
+                        await _activityLogService.CreateActivityLogAsync(new ActivityLogDto
+                        {
+                            CompanyId = 0,
+                            UserId = sentByEmployeeId > 0 ? sentByEmployeeId : record.EmployeeID,
+                            ActivityType = "Onboarding Completion Email Sent",
+                            Description = $"Sent onboarding completion email to {record.RecipientEmail} for onboarding #{record.OnboardingID}.",
+                            ActivityDate = DateTime.UtcNow,
+                            IsDeleted = false
+                        });
+                    }
+                    catch (Exception logEx)
+                    {
+                        _logger.LogWarning(logEx, "Failed to write activity log for sent onboarding email {Id}.", id);
+                    }
+                }
+
+                var updatedDetail = await GetEmailHistoryByIdAsync(id);
+                return new SendOnboardingEmailResultDto
+                {
+                    Success = true,
+                    Message = "Onboarding completion email sent successfully.",
+                    Record = updatedDetail
+                };
+            }
+            catch (Exception ex)
+            {
+                var safeMessage = ex.Message.Length > 950 ? ex.Message[..950] : ex.Message;
+                record.EmailStatus = "Failed";
+                record.ErrorMessage = safeMessage;
+                record.UpdatedDate = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+
+                _logger.LogWarning(ex, "Failed to send onboarding completion email queue ID {Id}.", id);
+                var failedDetail = await GetEmailHistoryByIdAsync(id);
+                return new SendOnboardingEmailResultDto
+                {
+                    Success = false,
+                    Message = $"Failed to send email: {safeMessage}",
+                    Record = failedDetail
+                };
+            }
+        }
+
+        private async Task TrySendInitiationWelcomeEmailAsync(int onboardingId)
+        {
+            try
+            {
+                var onboarding = await _context.Tbl_Onboardings
+                    .AsNoTracking()
+                    .Include(o => o.Employee)
+                        .ThenInclude(e => e.Department)
+                    .Include(o => o.ChecklistItems.Where(ci => !ci.IsDeleted))
+                        .ThenInclude(ci => ci.ChecklistMaster)
+                    .FirstOrDefaultAsync(o => o.ID == onboardingId && !o.IsDeleted);
+
+                if (onboarding == null || onboarding.Employee == null)
+                    return;
+
+                var employee = onboarding.Employee;
+                var recipient = employee.EmailAddress?.Trim() ?? string.Empty;
+                var employeeName = FormatEmployeeName(employee);
+                if (string.IsNullOrWhiteSpace(employeeName))
+                    employeeName = $"Employee #{onboarding.EmployeeID}";
+
+                var employeeCode = string.IsNullOrWhiteSpace(employee.EmployeeCode) ? "-" : employee.EmployeeCode.Trim();
+                var deptName = string.IsNullOrWhiteSpace(employee.Department?.DepartmentName) ? "-" : employee.Department.DepartmentName.Trim();
+
+                var checklistItems = onboarding.ChecklistItems
+                    .Where(ci => !ci.IsDeleted && ci.ChecklistMaster != null)
+                    .OrderBy(ci => ci.ChecklistMaster!.Category)
+                    .ThenBy(ci => ci.ChecklistMaster!.ChecklistName)
+                    .ToList();
+
+                var checklistHtml = checklistItems.Count > 0
+                    ? "<p><strong>As part of the onboarding process, please complete the following checklist items and submit the required documents at the earliest:</strong></p><ul>" +
+                      string.Join("", checklistItems.Select(ci =>
+                      {
+                          var tag = ci.ChecklistMaster!.RequiresDocument ? " <em>(Document Required)</em>" : string.Empty;
+                          return $"<li>{System.Net.WebUtility.HtmlEncode(ci.ChecklistMaster.ChecklistName)}{tag}</li>";
+                      })) +
+                      "</ul>"
+                    : "<p>As part of the onboarding process, please contact the HR team to receive your onboarding document checklist.</p>";
+
+                var subject = $"Welcome to iSQUARE - Onboarding Initiated ({employeeName})";
+                var body =
+                    $"<p>Dear {System.Net.WebUtility.HtmlEncode(employeeName)},</p>" +
+                    "<p>Welcome to iSQUARE!</p>" +
+                    "<p>We are pleased to inform you that your employee onboarding has been successfully initiated.</p>" +
+                    "<p><strong>Registration Details:</strong></p>" +
+                    "<ul>" +
+                    $"<li><strong>Employee Name:</strong> {System.Net.WebUtility.HtmlEncode(employeeName)}</li>" +
+                    $"<li><strong>Employee Code:</strong> {System.Net.WebUtility.HtmlEncode(employeeCode)}</li>" +
+                    $"<li><strong>Registered Email Address:</strong> {System.Net.WebUtility.HtmlEncode(recipient)}</li>" +
+                    $"<li><strong>Department:</strong> {System.Net.WebUtility.HtmlEncode(deptName)}</li>" +
+                    $"<li><strong>Joining Date:</strong> {onboarding.JoiningDate:dd MMM yyyy}</li>" +
+                    "</ul>" +
+                    checklistHtml +
+                    "<p>Kindly ensure that all applicable documents are submitted so that your onboarding process can be completed smoothly.</p>" +
+                    "<p>If you have any questions or need assistance, please contact the HR team.</p>" +
+                    "<p>Best Regards,<br/><strong>iSQUARE HR Team</strong></p>";
+
+                var queueEntry = new OnboardingEmailQueue
+                {
+                    OnboardingID = onboarding.ID,
+                    EmployeeID = onboarding.EmployeeID,
+                    RecipientEmail = recipient,
+                    EmailSubject = subject,
+                    EmailBody = body,
+                    EmailStatus = "Pending",
+                    CreatedDate = DateTime.UtcNow,
+                    IsDeleted = false
+                };
+
+                if (_emailService != null && IsValidEmail(recipient))
+                {
+                    try
+                    {
+                        await _emailService.SendEmailAsync(recipient, subject, body);
+                        queueEntry.EmailStatus = "Sent";
+                        queueEntry.SentDate = DateTime.UtcNow;
+                    }
+                    catch (Exception sendEx)
+                    {
+                        var safeErr = sendEx.Message.Length > 950 ? sendEx.Message[..950] : sendEx.Message;
+                        queueEntry.EmailStatus = "Failed";
+                        queueEntry.ErrorMessage = safeErr;
+                        _logger.LogWarning(sendEx, "Failed to send onboarding welcome email for Onboarding ID {OnboardingId}.", onboarding.ID);
+                    }
+                }
+                else if (!IsValidEmail(recipient))
+                {
+                    queueEntry.EmailStatus = "Failed";
+                    queueEntry.ErrorMessage = "Employee email address is missing or invalid.";
+                }
+
+                _context.Tbl_OnboardingEmailQueues.Add(queueEntry);
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to process onboarding initiation welcome email for Onboarding ID {OnboardingId}.", onboardingId);
+            }
+        }
+
+        private async Task TryQueueCompletionEmailAsync(OnboardingModel onboarding)
+        {
+            try
+            {
+                var alreadyQueued = await _context.Tbl_OnboardingEmailQueues
+                    .AsNoTracking()
+                    .AnyAsync(q =>
+                        q.OnboardingID == onboarding.ID &&
+                        !q.IsDeleted &&
+                        q.EmailSubject.StartsWith("Onboarding Completed") &&
+                        (q.EmailStatus == "Pending" || q.EmailStatus == "Sending" || q.EmailStatus == "Sent"));
+
+                if (alreadyQueued)
+                    return;
+
+                var employee = onboarding.Employee ?? await _context.Tbl_Employee
+                    .AsNoTracking()
+                    .Include(e => e.Department)
+                    .FirstOrDefaultAsync(e => e.ID == onboarding.EmployeeID);
+
+                var recipient = employee?.EmailAddress?.Trim() ?? string.Empty;
+                var employeeName = FormatEmployeeName(employee);
+                if (string.IsNullOrWhiteSpace(employeeName))
+                    employeeName = $"Employee #{onboarding.EmployeeID}";
+
+                var employeeCode = employee?.EmployeeCode ?? string.Empty;
+                var deptName = employee?.Department?.DepartmentName ?? "-";
+                var subject = $"Onboarding Completed - {employeeName}";
+                var body =
+                    $"<p>Dear {employeeName},</p>" +
+                    $"<p>Congratulations! Your onboarding process{(string.IsNullOrWhiteSpace(employeeCode) ? string.Empty : $" ({employeeCode})")} has been successfully completed.</p>" +
+                    $"<p><strong>Department:</strong> {deptName}<br/>" +
+                    $"<strong>Joining Date:</strong> {onboarding.JoiningDate:dd MMM yyyy}</p>" +
+                    $"<p>We are delighted to welcome you to the team and wish you great success in your role.</p>" +
+                    $"<p>Best regards,<br/>HR Team</p>";
+
+                var queueEntry = new OnboardingEmailQueue
+                {
+                    OnboardingID = onboarding.ID,
+                    EmployeeID = onboarding.EmployeeID,
+                    RecipientEmail = recipient,
+                    EmailSubject = subject,
+                    EmailBody = body,
+                    EmailStatus = "Pending",
+                    CreatedDate = DateTime.UtcNow,
+                    IsDeleted = false
+                };
+
+                _context.Tbl_OnboardingEmailQueues.Add(queueEntry);
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to queue onboarding completion email for Onboarding ID {OnboardingId}.", onboarding.ID);
+            }
+        }
+
+        private static bool IsValidEmail(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email))
+                return false;
+            try
+            {
+                var addr = new MailAddress(email);
+                return string.Equals(addr.Address, email, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static OnboardingEmailHistoryDetailDto MapToEmailDetailDto(OnboardingEmailQueue q)
+        {
+            return new OnboardingEmailHistoryDetailDto
+            {
+                ID = q.ID,
+                OnboardingID = q.OnboardingID,
+                EmployeeID = q.EmployeeID,
+                EmployeeCode = q.Employee?.EmployeeCode ?? string.Empty,
+                EmployeeName = FormatEmployeeName(q.Employee),
+                RecipientEmail = q.RecipientEmail,
+                EmailSubject = q.EmailSubject,
+                EmailBody = q.EmailBody,
+                EmailStatus = q.EmailStatus,
+                CreatedDate = q.CreatedDate,
+                UpdatedDate = q.UpdatedDate,
+                SentDate = q.SentDate,
+                SentBy = q.SentBy,
+                SentByName = q.SentByEmployee != null ? FormatEmployeeName(q.SentByEmployee) : null,
+                ErrorMessage = q.ErrorMessage
             };
         }
     }

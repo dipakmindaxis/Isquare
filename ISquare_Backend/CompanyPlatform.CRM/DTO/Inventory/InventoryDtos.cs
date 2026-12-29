@@ -9,6 +9,8 @@ namespace CompanyPlatform.CRM.DTO.Inventory
         public string ProductName { get; set; } = string.Empty;
         public int? ProductCategoryId { get; set; }
         public string? CategoryName { get; set; }
+        public int? SectorId { get; set; }
+        public string? SectorName { get; set; }
         public string? Brand { get; set; }
         public string? Model { get; set; }
         public string? Size { get; set; }
@@ -105,8 +107,25 @@ namespace CompanyPlatform.CRM.DTO.Inventory
         public int NewStock { get; set; }
     }
 
+    public class SectorStockSummaryDto
+    {
+        public int? SectorId { get; set; }
+        public string SectorName { get; set; } = "Unassigned Sector";
+        public int CategoryCount { get; set; }
+        public int ProductCount { get; set; }
+        public int PhysicalStock { get; set; }
+        public int ReservedStock { get; set; }
+        public int AvailableStock { get; set; }
+        public int IncomingStock { get; set; }
+        public decimal StockValue { get; set; }
+        public int LowStockCount { get; set; }
+        public int OutOfStockCount { get; set; }
+    }
+
     public class CategoryStockSummaryDto
     {
+        public int? SectorId { get; set; }
+        public string SectorName { get; set; } = "Unassigned Sector";
         public int? ProductCategoryId { get; set; }
         public string CategoryName { get; set; } = "Uncategorized";
         public int ProductCount { get; set; }
@@ -129,6 +148,7 @@ namespace CompanyPlatform.CRM.DTO.Inventory
         public decimal TotalStockValue { get; set; }
         public int LowStockProducts { get; set; }
         public int OutOfStockProducts { get; set; }
+        public List<SectorStockSummaryDto> SectorSummary { get; set; } = new();
         public List<CategoryStockSummaryDto> CategorySummary { get; set; } = new();
     }
 

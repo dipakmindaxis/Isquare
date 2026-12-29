@@ -179,5 +179,72 @@ namespace PayrollManagementAPI.Controllers
                 ? Ok(new { message = "Onboarding record deleted successfully." })
                 : NotFound(new { message = $"Onboarding record with ID {id} not found." });
         }
+
+        [HttpGet("email-history")]
+        [Authorize(Roles = "Admin,HR")]
+        public async Task<IActionResult> GetEmailHistory(
+            [FromQuery] string? search,
+            [FromQuery] string? status,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            var result = await _service.GetEmailHistoryAsync(new OnboardingEmailHistoryFilterDto
+            {
+                Search = search,
+                Status = status,
+                Page = page,
+                PageSize = pageSize
+            });
+            return Ok(result);
+        }
+
+        [HttpGet("email-history/{id:int}")]
+        [Authorize(Roles = "Admin,HR")]
+        public async Task<IActionResult> GetEmailHistoryById(int id)
+        {
+            var record = await _service.GetEmailHistoryByIdAsync(id);
+            return record == null
+                ? NotFound(new { message = $"Email history record with ID {id} not found." })
+                : Ok(record);
+        }
+
+        [HttpPut("email-history/{id:int}")]
+        [Authorize(Roles = "Admin,HR")]
+        public async Task<IActionResult> UpdateEmailHistory(int id, [FromBody] UpdateOnboardingEmailQueueDto dto)
+        {
+            if (!ModelState.IsValid)
+                return ValidationProblem(ModelState);
+
+            try
+            {
+                var updated = await _service.UpdateEmailHistoryAsync(id, dto);
+                return updated == null
+                    ? NotFound(new { message = $"Email history record with ID {id} not found." })
+                    : Ok(updated);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { message = ex.Message });
+            }
+        }
+
+        [HttpPost("email-history/{id:int}/send")]
+        [Authorize(Roles = "Admin,HR")]
+        public async Task<IActionResult> SendEmailHistory(int id)
+        {
+            var employeeId = GetCallerEmployeeId();
+            var result = await _service.SendEmailHistoryAsync(id, employeeId);
+            if (!result.Success)
+            {
+                return result.Record == null
+                    ? NotFound(result)
+                    : BadRequest(result);
+            }
+            return Ok(result);
+        }
     }
 }

@@ -142,3 +142,103 @@ export const completeMyOnboarding = async (): Promise<OnboardingDetailItem> => {
 export const deleteOnboarding = async (id: number): Promise<void> => {
   await apiClient.delete(`${API_ENDPOINTS.Onboarding}/${id}`);
 };
+
+export type OnboardingEmailStatus = "Pending" | "Sending" | "Sent" | "Failed";
+
+export interface OnboardingEmailHistoryItem {
+  id: number;
+  onboardingID: number;
+  employeeID: number;
+  employeeCode: string;
+  employeeName: string;
+  recipientEmail: string;
+  emailSubject: string;
+  emailStatus: OnboardingEmailStatus | string;
+  createdDate: string;
+  updatedDate: string | null;
+  sentDate: string | null;
+  sentBy: number | null;
+  sentByName: string | null;
+  errorMessage: string | null;
+}
+
+export interface OnboardingEmailHistoryDetail
+  extends OnboardingEmailHistoryItem {
+  emailBody: string;
+}
+
+export interface PagedOnboardingEmailHistoryResponse {
+  items: OnboardingEmailHistoryItem[];
+  pendingCount: number;
+  sentCount: number;
+  failedCount: number;
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface OnboardingEmailHistoryFilter {
+  search: string;
+  status: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface UpdateOnboardingEmailQueuePayload {
+  recipientEmail: string;
+  emailSubject: string;
+  emailBody: string;
+}
+
+export interface SendOnboardingEmailResult {
+  success: boolean;
+  message: string;
+  record: OnboardingEmailHistoryDetail | null;
+}
+
+export const getOnboardingEmailHistory = async (
+  filter: OnboardingEmailHistoryFilter,
+): Promise<PagedOnboardingEmailHistoryResponse> => {
+  const response = await apiClient.get<PagedOnboardingEmailHistoryResponse>(
+    `${API_ENDPOINTS.Onboarding}/email-history`,
+    {
+      params: {
+        search: filter.search,
+        status: filter.status,
+        page: filter.page,
+        pageSize: filter.pageSize,
+      },
+    },
+  );
+  return response.data;
+};
+
+export const getOnboardingEmailHistoryById = async (
+  id: number,
+): Promise<OnboardingEmailHistoryDetail | null> => {
+  const response = await apiClient.get<OnboardingEmailHistoryDetail>(
+    `${API_ENDPOINTS.Onboarding}/email-history/${id}`,
+  );
+  return response.data || null;
+};
+
+export const updateOnboardingEmailHistory = async (
+  id: number,
+  payload: UpdateOnboardingEmailQueuePayload,
+): Promise<OnboardingEmailHistoryDetail> => {
+  const response = await apiClient.put<OnboardingEmailHistoryDetail>(
+    `${API_ENDPOINTS.Onboarding}/email-history/${id}`,
+    payload,
+  );
+  return response.data;
+};
+
+export const sendOnboardingEmailHistory = async (
+  id: number,
+): Promise<SendOnboardingEmailResult> => {
+  const response = await apiClient.post<SendOnboardingEmailResult>(
+    `${API_ENDPOINTS.Onboarding}/email-history/${id}/send`,
+  );
+  return response.data;
+};

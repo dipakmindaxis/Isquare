@@ -35,6 +35,7 @@ import {
   Landmark,
   Percent,
   Wallet,
+  Briefcase,
 } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import ISquareLogo, { ISquareIcon } from "./Common/ISquareLogo";
@@ -71,6 +72,17 @@ const mainMenuLinks: MenuItem[] = [
     label: "EMPLOYEE",
     to: "/employees",
     formName: "Employee",
+  },
+  {
+    icon: <Clock />,
+    label: "Attendance",
+    to: "/attendance",
+  },
+  {
+    icon: <Briefcase />,
+    label: "Outdoor Duty",
+    to: "/outdoor-duty",
+    formName: "OutdoorDuty",
   },
   {
     icon: <CalendarOff />,
@@ -181,6 +193,11 @@ const masterMenu: MenuItem = {
       label: "Holiday Master",
       to: "/masters/holidays",
       formName: "HolidayMaster",
+    },
+    {
+      icon: <CalendarOff />,
+      label: "WeekOff Master",
+      to: "/masters/week-offs",
     },
     {
       icon: <Sliders />,

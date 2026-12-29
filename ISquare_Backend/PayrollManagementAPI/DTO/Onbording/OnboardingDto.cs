@@ -90,4 +90,69 @@ namespace PayrollManagementAPI.DTO.Onboarding
         [StringLength(500, ErrorMessage = "Remarks cannot exceed 500 characters.")]
         public string? Remarks { get; set; }
     }
+
+    public class OnboardingEmailHistoryFilterDto
+    {
+        public string? Search { get; set; }
+        public string? Status { get; set; }
+        public int Page { get; set; } = 1;
+        public int PageSize { get; set; } = 10;
+    }
+
+    public class OnboardingEmailHistoryItemDto
+    {
+        public int ID { get; set; }
+        public int OnboardingID { get; set; }
+        public int EmployeeID { get; set; }
+        public string EmployeeCode { get; set; } = string.Empty;
+        public string EmployeeName { get; set; } = string.Empty;
+        public string RecipientEmail { get; set; } = string.Empty;
+        public string EmailSubject { get; set; } = string.Empty;
+        public string EmailStatus { get; set; } = "Pending";
+        public DateTime CreatedDate { get; set; }
+        public DateTime? UpdatedDate { get; set; }
+        public DateTime? SentDate { get; set; }
+        public int? SentBy { get; set; }
+        public string? SentByName { get; set; }
+        public string? ErrorMessage { get; set; }
+    }
+
+    public class OnboardingEmailHistoryDetailDto : OnboardingEmailHistoryItemDto
+    {
+        public string EmailBody { get; set; } = string.Empty;
+    }
+
+    public class PagedOnboardingEmailHistoryResponseDto
+    {
+        public List<OnboardingEmailHistoryItemDto> Items { get; set; } = new();
+        public int PendingCount { get; set; }
+        public int SentCount { get; set; }
+        public int FailedCount { get; set; }
+        public int TotalCount { get; set; }
+        public int Page { get; set; }
+        public int PageSize { get; set; }
+        public int TotalPages { get; set; }
+    }
+
+    public class UpdateOnboardingEmailQueueDto
+    {
+        [Required(ErrorMessage = "Recipient email is required.")]
+        [EmailAddress(ErrorMessage = "Please enter a valid recipient email address.")]
+        [StringLength(200, ErrorMessage = "Recipient email cannot exceed 200 characters.")]
+        public string RecipientEmail { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email subject is required.")]
+        [StringLength(300, ErrorMessage = "Email subject cannot exceed 300 characters.")]
+        public string EmailSubject { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email body is required.")]
+        public string EmailBody { get; set; } = string.Empty;
+    }
+
+    public class SendOnboardingEmailResultDto
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public OnboardingEmailHistoryDetailDto? Record { get; set; }
+    }
 }
