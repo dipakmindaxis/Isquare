@@ -382,14 +382,32 @@ const LeaveRequestModal: React.FC<LeaveRequestModalProps> = ({
                   </select>
                   {matchedBalance ? (
                     <p className="mt-1 text-xs font-medium text-[#153E63]">
-                      Available Balance: {matchedBalance.balanceDays} /{" "}
-                      {matchedBalance.allocatedDays} days
+                      {matchedBalance.isCompOff ? "Comp-Off " : ""}Available Balance:{" "}
+                      {matchedBalance.balanceDays} / {matchedBalance.allocatedDays} days
+                      {matchedBalance.pendingDays
+                        ? ` (Pending: ${matchedBalance.pendingDays})`
+                        : ""}
                     </p>
                   ) : (
                     selectedLeaveType && (
-                      <p className="mt-1 text-xs font-medium text-amber-600">
-                        No allocation found for {selectedLeaveType.leaveTypeName} in current FY. Allocate it in Master → Leave Allocation first.
-                      </p>
+                      (() => {
+                        const norm = selectedLeaveType.leaveTypeName
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]/g, "");
+                        const isCompOff =
+                          norm.includes("compoff") ||
+                          norm.includes("compensatory") ||
+                          norm.includes("coff");
+                        return isCompOff ? (
+                          <p className="mt-1 text-xs font-medium text-sky-600">
+                            Comp-Off balance is tracked via the Leave Credit Ledger (no allocation required).
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-xs font-medium text-amber-600">
+                            No allocation found for {selectedLeaveType.leaveTypeName} in current FY. Allocate it in Master → Leave Allocation first.
+                          </p>
+                        );
+                      })()
                     )
                   )}
                   {errors.leaveTypeID && (
