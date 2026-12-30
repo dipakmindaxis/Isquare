@@ -167,8 +167,8 @@ const LeaveAllocationPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#e4e8e1] p-4 sm:p-6">
-      <div className="mx-auto max-w-7xl space-y-5">
+     <div className="w-full min-w-0">
+    <div className="w-full space-y-5">
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
           <div className="flex items-center gap-3.5">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#153E63]/10 text-[#153E63]">

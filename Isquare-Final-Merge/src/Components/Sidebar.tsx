@@ -92,7 +92,7 @@ const mainMenuLinks: MenuItem[] = [
   },
   {
     icon: <CalendarOff />,
-    label: "Leave Request",
+    label: "Leave Management",
     to: "/leave-requests",
   },
   {
@@ -142,7 +142,7 @@ const masterMenu: MenuItem = {
     },
     {
       icon: <CalendarOff />,
-      label: "Leave Type Master",
+      label: "Leave Master",
       to: "/masters/leave-types",
       formName: "LeaveType",
     },
@@ -222,12 +222,12 @@ const masterMenu: MenuItem = {
       to: "/masters/employee-statutory",
       formName: "EmployeeStatutory",
     },
-    {
-      icon: <CalendarCheck />,
-      label: "Leave Allocation",
-      to: "/masters/leave-allocation",
-      formName: "LeaveAllocation",
-    },
+    // {
+    //   icon: <CalendarCheck />,
+    //   label: "Leave Allocation",
+    //   to: "/masters/leave-allocation",
+    //   formName: "LeaveAllocation",
+    // },
     {
       icon: <Flag />,
       label: "Priority Master",

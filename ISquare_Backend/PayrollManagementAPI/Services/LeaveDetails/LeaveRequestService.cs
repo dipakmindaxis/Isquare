@@ -1,18 +1,24 @@
 
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using CompanyPlatform.Core.Data;
 using CompanyPlatform.Core.Models.HRMS;
 using PayrollManagementAPI.DTO.LeaveDetails;
+using PayrollManagementAPI.Services.LeaveCreditLedger;
 
 namespace PayrollManagementAPI.Services.LeaveDetails
 {
     public class LeaveRequestService : ILeaveRequestService
     {
         private readonly ApplicationDBContext _context;
+        private readonly ILeaveCreditLedgerService _ledgerService;
 
-        public LeaveRequestService(ApplicationDBContext context)
+        public LeaveRequestService(
+            ApplicationDBContext context,
+            ILeaveCreditLedgerService ledgerService)
         {
             _context = context;
+            _ledgerService = ledgerService;
         }
 
         // ==========================================
@@ -87,19 +93,6 @@ namespace PayrollManagementAPI.Services.LeaveDetails
             if (hasOverlap)
                 return (false, "You already have a pending or approved leave request for the selected dates.");
 
-            var allocation = await _context.Tb_AssignLeaveTypes
-                .FirstOrDefaultAsync(a =>
-                    a.EmployeeID == employeeId &&
-                    a.LeaveTypeID == dto.LeaveTypeID &&
-                    a.FinancialYear == financialYear &&
-                    !a.IsDeleted);
-
-            if (allocation == null)
-            {
-                return (false,
-                    $"No leave allocation found for {leaveType.LeaveTypeName} in financial year {financialYear}-{financialYear + 1}. Please contact HR.");
-            }
-
             var (yearStart, yearEnd) =
                 GetFinancialYearRange(financialYear);
 
@@ -113,10 +106,38 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     r.FromDate < yearEnd)
                 .SumAsync(r => (decimal?)r.Days) ?? 0m;
 
-            decimal availableDays =
-                allocation.AllocatedDays -
-                allocation.AvailedDays -
-                pendingDays;
+            bool isCompOff = _ledgerService.IsCompOffLeaveType(leaveType.LeaveTypeName);
+            decimal availableDays;
+
+            if (isCompOff)
+            {
+                var compOffAvailable = await _ledgerService.GetAvailableCompOffDaysAsync(
+                    employeeId,
+                    dto.LeaveTypeID,
+                    dto.FromDate.Date);
+
+                availableDays = compOffAvailable - pendingDays;
+            }
+            else
+            {
+                var allocation = await _context.Tb_AssignLeaveTypes
+                    .FirstOrDefaultAsync(a =>
+                        a.EmployeeID == employeeId &&
+                        a.LeaveTypeID == dto.LeaveTypeID &&
+                        a.FinancialYear == financialYear &&
+                        !a.IsDeleted);
+
+                if (allocation == null)
+                {
+                    return (false,
+                        $"No leave allocation found for {leaveType.LeaveTypeName} in financial year {financialYear}-{financialYear + 1}. Please contact HR.");
+                }
+
+                availableDays =
+                    allocation.AllocatedDays -
+                    allocation.AvailedDays -
+                    pendingDays;
+            }
 
             if (availableDays <= 0)
             {
@@ -210,23 +231,79 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     x => x.LeaveTypeID,
                     x => x.PendingDays);
 
-            return allocations.Select(a =>
-            {
-                pendingBalances.TryGetValue(
-                    a.LeaveTypeID,
-                    out decimal pendingDays);
+            var balances = new List<LeaveBalanceDto>();
+            var includedLeaveTypeIds = new HashSet<int>();
 
-                return new LeaveBalanceDto
+            foreach (var a in allocations)
+            {
+                pendingBalances.TryGetValue(a.LeaveTypeID, out decimal pendingDays);
+                bool isCompOff = _ledgerService.IsCompOffLeaveType(a.LeaveType.LeaveTypeName);
+                includedLeaveTypeIds.Add(a.LeaveTypeID);
+
+                if (isCompOff)
                 {
-                    LeaveTypeName = a.LeaveType.LeaveTypeName,
-                    AllocatedDays = a.AllocatedDays,
-                    AvailedDays = a.AvailedDays,
-                    BalanceDays =
-                        a.AllocatedDays -
-                        a.AvailedDays -
-                        pendingDays
-                };
-            }).ToList();
+                    var credited = await _ledgerService.GetTotalCreditedDaysAsync(employeeId, a.LeaveTypeID);
+                    var used = await _ledgerService.GetTotalUsedDaysAsync(employeeId, a.LeaveTypeID);
+
+                    balances.Add(new LeaveBalanceDto
+                    {
+                        LeaveTypeID = a.LeaveTypeID,
+                        LeaveTypeName = a.LeaveType.LeaveTypeName,
+                        AllocatedDays = credited,
+                        AvailedDays = used,
+                        PendingDays = pendingDays,
+                        BalanceDays = Math.Max(0m, credited - used),
+                        IsCompOff = true
+                    });
+                }
+                else
+                {
+                    // Pending/Rejected requests must NOT reduce displayed BalanceDays
+                    balances.Add(new LeaveBalanceDto
+                    {
+                        LeaveTypeID = a.LeaveTypeID,
+                        LeaveTypeName = a.LeaveType.LeaveTypeName,
+                        AllocatedDays = a.AllocatedDays,
+                        AvailedDays = a.AvailedDays,
+                        PendingDays = pendingDays,
+                        BalanceDays = Math.Max(0m, a.AllocatedDays - a.AvailedDays),
+                        IsCompOff = false
+                    });
+                }
+            }
+
+            // Include active Comp-Off leave types even when no AssignLeaveType exists
+            var allActiveLeaveTypes = await _context.Tb_LeaveTypes
+                .AsNoTracking()
+                .Where(lt => !lt.IsDeleted)
+                .OrderBy(lt => lt.LeaveTypeName)
+                .ToListAsync();
+
+            foreach (var lt in allActiveLeaveTypes)
+            {
+                if (includedLeaveTypeIds.Contains(lt.ID))
+                    continue;
+
+                if (!_ledgerService.IsCompOffLeaveType(lt.LeaveTypeName))
+                    continue;
+
+                var credited = await _ledgerService.GetTotalCreditedDaysAsync(employeeId, lt.ID);
+                var used = await _ledgerService.GetTotalUsedDaysAsync(employeeId, lt.ID);
+                pendingBalances.TryGetValue(lt.ID, out decimal pendingDays);
+
+                balances.Add(new LeaveBalanceDto
+                {
+                    LeaveTypeID = lt.ID,
+                    LeaveTypeName = lt.LeaveTypeName,
+                    AllocatedDays = credited,
+                    AvailedDays = used,
+                    PendingDays = pendingDays,
+                    BalanceDays = Math.Max(0m, credited - used),
+                    IsCompOff = true
+                });
+            }
+
+            return balances;
         }
 
         // ==========================================
@@ -315,85 +392,230 @@ namespace PayrollManagementAPI.Services.LeaveDetails
         }
 
         // ==========================================
+        // CHECK ATTENDANCE / OUTDOOR DUTY CONFLICT
+        // ==========================================
+        public async Task<LeaveConflictDto> CheckAttendanceConflictAsync(int requestId)
+        {
+            var request = await _context.Tbl_LeaveRequests
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == requestId && !r.IsDeleted);
+
+            if (request == null || request.IsHalfDay)
+            {
+                return new LeaveConflictDto
+                {
+                    HasConflict = false,
+                    RequiresConflictConfirmation = false,
+                    ConflictingDates = new List<string>(),
+                    Message = string.Empty
+                };
+            }
+
+            var fromDate = request.FromDate.Date;
+            var toDate = request.ToDate.Date;
+
+            var approvedOds = await _context.Tbl_OutdoorDuties
+                .AsNoTracking()
+                .Where(od =>
+                    od.EmployeeID == request.EmployeeID &&
+                    !od.IsDeleted &&
+                    od.Status == "Approved" &&
+                    od.FromDate <= toDate &&
+                    od.ToDate >= fromDate)
+                .ToListAsync();
+
+            var conflictingDates = new SortedSet<DateTime>();
+            foreach (var od in approvedOds)
+            {
+                var overlapStart = od.FromDate.Date > fromDate ? od.FromDate.Date : fromDate;
+                var overlapEnd = od.ToDate.Date < toDate ? od.ToDate.Date : toDate;
+                for (var d = overlapStart; d <= overlapEnd; d = d.AddDays(1))
+                {
+                    conflictingDates.Add(d);
+                }
+            }
+
+            if (!conflictingDates.Any())
+            {
+                return new LeaveConflictDto
+                {
+                    HasConflict = false,
+                    RequiresConflictConfirmation = false,
+                    ConflictingDates = new List<string>(),
+                    Message = string.Empty
+                };
+            }
+
+            var formatted = conflictingDates.Select(d => d.ToString("dd-MM-yyyy")).ToList();
+            return new LeaveConflictDto
+            {
+                HasConflict = true,
+                RequiresConflictConfirmation = true,
+                ConflictingDates = formatted,
+                Message = $"Approved Outdoor Duty exists on: {string.Join(", ", formatted)}. Confirm to approve this leave anyway."
+            };
+        }
+
+        // ==========================================
         // MANAGER: APPROVE LEAVE
         // ==========================================
-        public async Task<bool> ApproveLeaveAsync(
+        public async Task<LeaveActionResultDto> ApproveLeaveAsync(
             int requestId,
-            int managerId)
+            int managerId,
+            bool confirmConflict = false)
         {
-            using var transaction =
-                await _context.Database.BeginTransactionAsync();
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-            var request = await _context.Tbl_LeaveRequests
-                .Include(r => r.Employee)
-                .FirstOrDefaultAsync(r =>
-                    r.Id == requestId &&
-                    !r.IsDeleted &&
-                    r.Status == "Pending");
-
-            if (request == null ||
-                request.Employee == null ||
-                request.Employee.ReportingTo != managerId)
+            try
             {
-                return false;
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.Employee)
+                    .Include(r => r.LeaveType)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        !r.IsDeleted &&
+                        r.Status == "Pending");
+
+                if (request == null ||
+                    request.Employee == null ||
+                    request.Employee.ReportingTo != managerId)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to approve leave. The request may not be pending or may not belong to your team."
+                    };
+                }
+
+                var result = await ApproveCoreAsync(request, managerId, confirmConflict);
+                if (!result.Success)
+                {
+                    await transaction.RollbackAsync();
+                    return result;
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return result;
             }
-
-            int financialYear = GetFinancialYear(request.FromDate);
-
-            var allocation = await _context.Tb_AssignLeaveTypes
-                .FirstOrDefaultAsync(a =>
-                    a.EmployeeID == request.EmployeeID &&
-                    a.LeaveTypeID == request.LeaveTypeID &&
-                    a.FinancialYear == financialYear &&
-                    !a.IsDeleted);
-
-            if (allocation == null ||
-                allocation.AvailedDays + request.Days >
-                allocation.AllocatedDays)
+            catch
             {
-                return false;
+                await transaction.RollbackAsync();
+                throw;
             }
-
-            allocation.AvailedDays += request.Days;
-
-            request.Status = "Approved";
-            request.ApprovedBy = managerId;
-            request.ApprovedDate = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
-
-            return true;
         }
 
         // ==========================================
         // MANAGER: REJECT LEAVE
         // ==========================================
-        public async Task<bool> RejectLeaveAsync(
+        public async Task<LeaveActionResultDto> RejectLeaveAsync(
             int requestId,
             int managerId)
         {
-            var request = await _context.Tbl_LeaveRequests
-                .Include(r => r.Employee)
-                .FirstOrDefaultAsync(r =>
-                    r.Id == requestId &&
-                    !r.IsDeleted &&
-                    r.Status == "Pending");
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-            if (request == null ||
-                request.Employee == null ||
-                request.Employee.ReportingTo != managerId)
+            try
             {
-                return false;
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.Employee)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        !r.IsDeleted &&
+                        r.Status == "Pending");
+
+                if (request == null ||
+                    request.Employee == null ||
+                    request.Employee.ReportingTo != managerId)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to reject leave. The request may not be pending or may not belong to your team."
+                    };
+                }
+
+                request.Status = "Rejected";
+                request.ApprovedBy = managerId;
+                request.ApprovedDate = DateTime.UtcNow;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return new LeaveActionResultDto
+                {
+                    Success = true,
+                    StatusCode = 200,
+                    Message = "Leave request rejected successfully."
+                };
             }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
 
-            request.Status = "Rejected";
-            request.ApprovedBy = managerId;
-            request.ApprovedDate = DateTime.UtcNow;
+        // ==========================================
+        // EMPLOYEE: CANCEL OWN LEAVE
+        // ==========================================
+        public async Task<LeaveActionResultDto> CancelLeaveAsync(
+            int requestId,
+            int employeeId)
+        {
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-            await _context.SaveChangesAsync();
+            try
+            {
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.LeaveType)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        r.EmployeeID == employeeId &&
+                        !r.IsDeleted &&
+                        (r.Status == "Pending" || r.Status == "Approved"));
 
-            return true;
+                if (request == null)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to cancel leave. Only your pending or approved requests can be cancelled."
+                    };
+                }
+
+                if (request.Status == "Approved")
+                {
+                    await RestoreLeaveBalanceAsync(request, employeeId);
+                }
+
+                request.Status = "Cancelled";
+                request.ApprovedBy = employeeId;
+                request.ApprovedDate = DateTime.UtcNow;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return new LeaveActionResultDto
+                {
+                    Success = true,
+                    StatusCode = 200,
+                    Message = "Leave request cancelled successfully."
+                };
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
         }
 
         // ==========================================
@@ -437,24 +659,259 @@ namespace PayrollManagementAPI.Services.LeaveDetails
         // ADMIN / HR: APPROVE ANY EMPLOYEE REQUEST
         // No ReportingTo restriction.
         // ==========================================
-        public async Task<bool> ApproveLeaveForAdminAsync(
+        public async Task<LeaveActionResultDto> ApproveLeaveForAdminAsync(
+            int requestId,
+            int approverId,
+            bool confirmConflict = false)
+        {
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            try
+            {
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.LeaveType)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        !r.IsDeleted &&
+                        r.Status == "Pending");
+
+                if (request == null)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to approve leave. The request may not be pending."
+                    };
+                }
+
+                var result = await ApproveCoreAsync(request, approverId, confirmConflict);
+                if (!result.Success)
+                {
+                    await transaction.RollbackAsync();
+                    return result;
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return result;
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        // ==========================================
+        // ADMIN / HR: REJECT ANY EMPLOYEE REQUEST
+        // No ReportingTo restriction.
+        // ==========================================
+        public async Task<LeaveActionResultDto> RejectLeaveForAdminAsync(
+            int requestId,
+            int approverId,
+            bool allowApproved = false)
+        {
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            try
+            {
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.LeaveType)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        !r.IsDeleted &&
+                        (r.Status == "Pending" || (allowApproved && r.Status == "Approved")));
+
+                if (request == null)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = allowApproved
+                            ? "Unable to reject leave. Request not found or already rejected/cancelled."
+                            : "Unable to reject leave. The request may not be pending."
+                    };
+                }
+
+                if (request.Status == "Approved")
+                {
+                    await RestoreLeaveBalanceAsync(request, approverId);
+                }
+
+                request.Status = "Rejected";
+                request.ApprovedBy = approverId;
+                request.ApprovedDate = DateTime.UtcNow;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return new LeaveActionResultDto
+                {
+                    Success = true,
+                    StatusCode = 200,
+                    Message = "Leave request rejected successfully."
+                };
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        // ==========================================
+        // ADMIN / HR: CANCEL ANY EMPLOYEE REQUEST
+        // ==========================================
+        public async Task<LeaveActionResultDto> CancelLeaveForAdminAsync(
             int requestId,
             int approverId)
         {
-            using var transaction =
-                await _context.Database.BeginTransactionAsync();
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-            var request = await _context.Tbl_LeaveRequests
-                .FirstOrDefaultAsync(r =>
-                    r.Id == requestId &&
-                    !r.IsDeleted &&
-                    r.Status == "Pending");
+            try
+            {
+                var request = await _context.Tbl_LeaveRequests
+                    .Include(r => r.LeaveType)
+                    .FirstOrDefaultAsync(r =>
+                        r.Id == requestId &&
+                        !r.IsDeleted &&
+                        (r.Status == "Pending" || r.Status == "Approved"));
 
-            if (request == null)
-                return false;
+                if (request == null)
+                {
+                    await transaction.RollbackAsync();
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to cancel leave. Only pending or approved requests can be cancelled."
+                    };
+                }
+
+                if (request.Status == "Approved")
+                {
+                    await RestoreLeaveBalanceAsync(request, approverId);
+                }
+
+                request.Status = "Cancelled";
+                request.ApprovedBy = approverId;
+                request.ApprovedDate = DateTime.UtcNow;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return new LeaveActionResultDto
+                {
+                    Success = true,
+                    StatusCode = 200,
+                    Message = "Leave request cancelled successfully."
+                };
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        // ==========================================
+        // SHARED APPROVAL & RESTORE HELPERS
+        // ==========================================
+        private async Task<LeaveActionResultDto> ApproveCoreAsync(
+            LeaveRequest request,
+            int approverId,
+            bool confirmConflict)
+        {
+            var conflict = await CheckAttendanceConflictAsync(request.Id);
+            if (conflict.HasConflict && !confirmConflict)
+            {
+                return new LeaveActionResultDto
+                {
+                    Success = false,
+                    StatusCode = 409,
+                    Message = conflict.Message,
+                    RequiresConflictConfirmation = true,
+                    ConflictingDates = conflict.ConflictingDates
+                };
+            }
+
+            bool isCompOff = _ledgerService.IsCompOffLeaveType(request.LeaveType?.LeaveTypeName);
+            if (isCompOff)
+            {
+                var debitResult = await _ledgerService.DeductCompOffFifoAsync(
+                    request.EmployeeID,
+                    request.LeaveTypeID,
+                    request.Id,
+                    request.Days,
+                    approverId,
+                    request.FromDate.Date);
+
+                if (!debitResult.Success)
+                {
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = debitResult.Message
+                    };
+                }
+            }
+            else
+            {
+                int financialYear = GetFinancialYear(request.FromDate);
+
+                var allocation = await _context.Tb_AssignLeaveTypes
+                    .FirstOrDefaultAsync(a =>
+                        a.EmployeeID == request.EmployeeID &&
+                        a.LeaveTypeID == request.LeaveTypeID &&
+                        a.FinancialYear == financialYear &&
+                        !a.IsDeleted);
+
+                if (allocation == null ||
+                    allocation.AvailedDays + request.Days > allocation.AllocatedDays)
+                {
+                    return new LeaveActionResultDto
+                    {
+                        Success = false,
+                        StatusCode = 400,
+                        Message = "Unable to approve leave. It exceeds the employee's available leave balance."
+                    };
+                }
+
+                allocation.AvailedDays += request.Days;
+            }
+
+            request.Status = "Approved";
+            request.ApprovedBy = approverId;
+            request.ApprovedDate = DateTime.UtcNow;
+
+            return new LeaveActionResultDto
+            {
+                Success = true,
+                StatusCode = 200,
+                Message = "Leave request approved successfully."
+            };
+        }
+
+        private async Task RestoreLeaveBalanceAsync(
+            LeaveRequest request,
+            int actorId)
+        {
+            bool isCompOff = _ledgerService.IsCompOffLeaveType(request.LeaveType?.LeaveTypeName);
+            if (isCompOff)
+            {
+                await _ledgerService.ReverseCompOffForRequestAsync(request.Id, actorId);
+                return;
+            }
 
             int financialYear = GetFinancialYear(request.FromDate);
-
             var allocation = await _context.Tb_AssignLeaveTypes
                 .FirstOrDefaultAsync(a =>
                     a.EmployeeID == request.EmployeeID &&
@@ -462,49 +919,10 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                     a.FinancialYear == financialYear &&
                     !a.IsDeleted);
 
-            if (allocation == null ||
-                allocation.AvailedDays + request.Days >
-                allocation.AllocatedDays)
+            if (allocation != null)
             {
-                return false;
+                allocation.AvailedDays = Math.Max(0m, allocation.AvailedDays - request.Days);
             }
-
-            allocation.AvailedDays += request.Days;
-
-            request.Status = "Approved";
-            request.ApprovedBy = approverId;
-            request.ApprovedDate = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
-
-            return true;
-        }
-
-        // ==========================================
-        // ADMIN / HR: REJECT ANY EMPLOYEE REQUEST
-        // No ReportingTo restriction.
-        // ==========================================
-        public async Task<bool> RejectLeaveForAdminAsync(
-            int requestId,
-            int approverId)
-        {
-            var request = await _context.Tbl_LeaveRequests
-                .FirstOrDefaultAsync(r =>
-                    r.Id == requestId &&
-                    !r.IsDeleted &&
-                    r.Status == "Pending");
-
-            if (request == null)
-                return false;
-
-            request.Status = "Rejected";
-            request.ApprovedBy = approverId;
-            request.ApprovedDate = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-
-            return true;
         }
 
         // ==========================================

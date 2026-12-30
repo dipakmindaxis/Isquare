@@ -48,6 +48,7 @@ namespace CompanyPlatform.Core.Data
         public DbSet<LeaveType> Tb_LeaveTypes { get; set; }
         public DbSet<AssignLeaveType> Tb_AssignLeaveTypes { get; set; }
         public DbSet<LeaveRequest> Tbl_LeaveRequests { get; set; }
+        public DbSet<LeaveCreditLedger> Tbl_LeaveCreditLedger { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.Onboarding> Tbl_Onboardings { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingChecklistMaster> Tbl_OnboardingChecklistMasters { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.EmployeeOnboardingChecklist> Tbl_EmployeeOnboardingChecklists { get; set; }

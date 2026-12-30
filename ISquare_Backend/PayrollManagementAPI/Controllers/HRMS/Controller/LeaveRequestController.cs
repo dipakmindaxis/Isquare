@@ -165,11 +165,24 @@ namespace PayrollManagementAPI.Controllers
         }
 
         // ==========================================
+        // CHECK ATTENDANCE / OUTDOOR DUTY CONFLICT
+        // GET: api/leave-requests/{id}/attendance-conflict
+        // ==========================================
+        [HttpGet("{id}/attendance-conflict")]
+        public async Task<IActionResult> CheckAttendanceConflict(int id)
+        {
+            var result = await _leaveRequestService.CheckAttendanceConflictAsync(id);
+            return Ok(result);
+        }
+
+        // ==========================================
         // MANAGER: APPROVE LEAVE
-        // PUT: api/leave-requests/{id}/approve
+        // PUT: api/leave-requests/{id}/approve?confirmConflict=false
         // ==========================================
         [HttpPut("{id}/approve")]
-        public async Task<IActionResult> ApproveLeave(int id)
+        public async Task<IActionResult> ApproveLeave(
+            int id,
+            [FromQuery] bool confirmConflict = false)
         {
             if (!TryGetEmployeeId(out int managerId))
             {
@@ -182,20 +195,24 @@ namespace PayrollManagementAPI.Controllers
             var result =
                 await _leaveRequestService.ApproveLeaveAsync(
                     id,
-                    managerId);
+                    managerId,
+                    confirmConflict);
 
-            if (!result)
+            if (!result.Success)
             {
-                return BadRequest(new
+                return StatusCode(result.StatusCode, new
                 {
-                    message = "Unable to approve leave. The request may not be pending, may exceed the available balance, or may not belong to your team."
+                    success = false,
+                    message = result.Message,
+                    requiresConflictConfirmation = result.RequiresConflictConfirmation,
+                    conflictingDates = result.ConflictingDates
                 });
             }
 
             return Ok(new
             {
                 success = true,
-                message = "Leave request approved successfully."
+                message = result.Message
             });
         }
 
@@ -219,18 +236,53 @@ namespace PayrollManagementAPI.Controllers
                     id,
                     managerId);
 
-            if (!result)
+            if (!result.Success)
             {
-                return BadRequest(new
+                return StatusCode(result.StatusCode, new
                 {
-                    message = "Unable to reject leave. The request may not be pending or may not belong to your team."
+                    success = false,
+                    message = result.Message
                 });
             }
 
             return Ok(new
             {
                 success = true,
-                message = "Leave request rejected successfully."
+                message = result.Message
+            });
+        }
+
+        // ==========================================
+        // EMPLOYEE: CANCEL OWN LEAVE
+        // PUT: api/leave-requests/{id}/cancel
+        // ==========================================
+        [HttpPut("{id}/cancel")]
+        public async Task<IActionResult> CancelLeave(int id)
+        {
+            if (!TryGetEmployeeId(out int employeeId))
+            {
+                return Unauthorized(new
+                {
+                    success = false,
+                    message = "Employee ID not found in login token."
+                });
+            }
+
+            var result = await _leaveRequestService.CancelLeaveAsync(id, employeeId);
+
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new
+                {
+                    success = false,
+                    message = result.Message
+                });
+            }
+
+            return Ok(new
+            {
+                success = true,
+                message = result.Message
             });
         }
 
@@ -264,11 +316,13 @@ namespace PayrollManagementAPI.Controllers
 
         // ==========================================
         // ADMIN / HR: APPROVE ANY EMPLOYEE REQUEST
-        // PUT: api/leave-requests/{id}/admin-approve
+        // PUT: api/leave-requests/{id}/admin-approve?confirmConflict=false
         // ==========================================
         [HttpPut("{id}/admin-approve")]
         [Authorize(Roles = "Admin,HR")]
-        public async Task<IActionResult> AdminApproveLeave(int id)
+        public async Task<IActionResult> AdminApproveLeave(
+            int id,
+            [FromQuery] bool confirmConflict = false)
         {
             if (!TryGetEmployeeId(out int approverId))
             {
@@ -282,31 +336,36 @@ namespace PayrollManagementAPI.Controllers
             var result =
                 await _leaveRequestService.ApproveLeaveForAdminAsync(
                     id,
-                    approverId);
+                    approverId,
+                    confirmConflict);
 
-            if (!result)
+            if (!result.Success)
             {
-                return BadRequest(new
+                return StatusCode(result.StatusCode, new
                 {
                     success = false,
-                    message = "Unable to approve leave. The request may not be pending or may exceed the employee's available leave balance."
+                    message = result.Message,
+                    requiresConflictConfirmation = result.RequiresConflictConfirmation,
+                    conflictingDates = result.ConflictingDates
                 });
             }
 
             return Ok(new
             {
                 success = true,
-                message = "Leave request approved successfully."
+                message = result.Message
             });
         }
 
         // ==========================================
         // ADMIN / HR: REJECT ANY EMPLOYEE REQUEST
-        // PUT: api/leave-requests/{id}/admin-reject
+        // PUT: api/leave-requests/{id}/admin-reject?allowApproved=false
         // ==========================================
         [HttpPut("{id}/admin-reject")]
         [Authorize(Roles = "Admin,HR")]
-        public async Task<IActionResult> AdminRejectLeave(int id)
+        public async Task<IActionResult> AdminRejectLeave(
+            int id,
+            [FromQuery] bool allowApproved = false)
         {
             if (!TryGetEmployeeId(out int approverId))
             {
@@ -320,21 +379,57 @@ namespace PayrollManagementAPI.Controllers
             var result =
                 await _leaveRequestService.RejectLeaveForAdminAsync(
                     id,
-                    approverId);
+                    approverId,
+                    allowApproved);
 
-            if (!result)
+            if (!result.Success)
             {
-                return BadRequest(new
+                return StatusCode(result.StatusCode, new
                 {
                     success = false,
-                    message = "Unable to reject leave. The request may not be pending."
+                    message = result.Message
                 });
             }
 
             return Ok(new
             {
                 success = true,
-                message = "Leave request rejected successfully."
+                message = result.Message
+            });
+        }
+
+        // ==========================================
+        // ADMIN / HR: CANCEL ANY EMPLOYEE REQUEST
+        // PUT: api/leave-requests/{id}/admin-cancel
+        // ==========================================
+        [HttpPut("{id}/admin-cancel")]
+        [Authorize(Roles = "Admin,HR")]
+        public async Task<IActionResult> AdminCancelLeave(int id)
+        {
+            if (!TryGetEmployeeId(out int approverId))
+            {
+                return Unauthorized(new
+                {
+                    success = false,
+                    message = "Employee ID not found in login token."
+                });
+            }
+
+            var result = await _leaveRequestService.CancelLeaveForAdminAsync(id, approverId);
+
+            if (!result.Success)
+            {
+                return StatusCode(result.StatusCode, new
+                {
+                    success = false,
+                    message = result.Message
+                });
+            }
+
+            return Ok(new
+            {
+                success = true,
+                message = result.Message
             });
         }
     }
