@@ -137,23 +137,95 @@ namespace PayrollManagementAPI.Controllers
         [HttpGet("my-assets")]
         public async Task<IActionResult> GetMyAssets()
         {
-            if (IsCustomerRole() || !await HasModulePermissionAsync("CanView"))
-                return Forbid();
-
-            var isActiveClaim = User.FindFirstValue("IsActive");
-            var isDeletedClaim = User.FindFirstValue("IsDeleted");
-            if (string.Equals(isActiveClaim, "False", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(isDeletedClaim, "True", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                return Forbid();
+                // 1. Get authenticated user details
+                var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                             ?? User.FindFirstValue("UserId");
+
+                var employeeIdClaim = User.FindFirstValue("EmployeeId");
+                var role = User.FindFirstValue(ClaimTypes.Role);
+
+                // 2. Debug logs
+                Console.WriteLine("========== EMPLOYEE ASSET DEBUG ==========");
+                Console.WriteLine($"User ID          : {userId}");
+                Console.WriteLine($"Role             : {role}");
+                Console.WriteLine($"Employee ID Claim: {employeeIdClaim}");
+                Console.WriteLine($"Is Authenticated : {User.Identity?.IsAuthenticated}");
+                Console.WriteLine("==========================================");
+
+                // 3. Check customer role
+                if (IsCustomerRole())
+                {
+                    Console.WriteLine("Access Denied: Customer role.");
+                    return Forbid();
+                }
+
+                // 4. Check active user
+                var isActiveClaim = User.FindFirstValue("IsActive");
+                var isDeletedClaim = User.FindFirstValue("IsDeleted");
+
+                if (string.Equals(isActiveClaim, "False", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(isDeletedClaim, "True", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("Access Denied: User inactive or deleted.");
+                    return Forbid();
+                }
+
+                // 5. Check EmployeeId
+                var employeeId = GetAuthenticatedEmployeeId();
+
+                if (!employeeId.HasValue)
+                {
+                    Console.WriteLine("ERROR: EmployeeId claim missing or invalid.");
+                    return BadRequest(new
+                    {
+                        message = "EmployeeId claim is missing or invalid in JWT token.",
+                        employeeIdClaim
+                    });
+                }
+
+                Console.WriteLine($"Authenticated Employee ID: {employeeId.Value}");
+
+                // 6. Check module permission
+                var hasPermission = await HasModulePermissionAsync("CanView");
+
+                if (!hasPermission)
+                {
+                    Console.WriteLine("Access Denied: EmployeeAsset CanView permission missing.");
+                    return Forbid();
+                }
+
+                // 7. Fetch employee allocated assets
+                var result = await _employeeAssetService.GetMyAssetsAsync(employeeId.Value);
+
+                Console.WriteLine($"Assets Found: {result.Count}");
+
+                foreach (var asset in result)
+                {
+                    Console.WriteLine(
+                        $"Asset ID: {asset.AssetID}, " +
+                        $"Asset Code: {asset.AssetCode}, " +
+                        $"Asset Name: {asset.AssetName}, " +
+                        $"Status: {asset.AllocationStatus}"
+                    );
+                }
+
+                Console.WriteLine("========== DEBUG COMPLETED ==========");
+
+                return Ok(result);
             }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"GetMyAssets ERROR: {ex.Message}");
+                Console.WriteLine(ex.StackTrace);
 
-            var employeeId = GetAuthenticatedEmployeeId();
-            if (!employeeId.HasValue)
-                return Forbid();
-
-            var result = await _employeeAssetService.GetMyAssetsAsync(employeeId.Value);
-            return Ok(result);
+                return StatusCode(500, new
+                {
+                    message = "Error while fetching employee allocated assets.",
+                    error = ex.Message
+                });
+            }
         }
 
         [HttpGet("{id:int}")]

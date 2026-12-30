@@ -147,3 +147,13 @@ export const closeLostEmployeeAsset = async (
   );
   return response.data;
 };
+
+export const getMyEmployeeAssets = async (): Promise<
+  EmployeeAssetItem[]
+> => {
+  const response = await apiClient.get<EmployeeAssetItem[]>(
+    `${API_ENDPOINTS.EmployeeAsset}/my-assets`,
+  );
+
+  return Array.isArray(response.data) ? response.data : [];
+};

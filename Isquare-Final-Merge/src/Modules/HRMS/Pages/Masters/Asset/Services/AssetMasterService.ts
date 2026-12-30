@@ -36,6 +36,7 @@ export interface AssetMasterPayload {
   model: string | null;
   serialNumber: string | null;
   purchaseDate: string | null;
+
   warrantyExpiryDate: string | null;
   remarks: string | null;
 }
