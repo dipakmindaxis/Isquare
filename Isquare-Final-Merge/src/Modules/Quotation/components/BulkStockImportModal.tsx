@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import axios from "axios";
 import * as XLSX from "xlsx";
 import { Download, FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +14,7 @@ interface BulkStockImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  itemCodes?: string[];
 }
 
 const normalizeAction = (raw: string): "Opening" | "StockIn" | "StockOut" => {
@@ -26,6 +28,7 @@ export const BulkStockImportModal: React.FC<BulkStockImportModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  itemCodes = [],
 }) => {
   const [rows, setRows] = useState<BulkStockImportRow[]>([]);
   const [fileName, setFileName] = useState<string>("");
@@ -35,16 +38,25 @@ export const BulkStockImportModal: React.FC<BulkStockImportModalProps> = ({
   if (!isOpen) return null;
 
   const handleDownloadTemplate = () => {
+    const uniqueCodes = Array.from(
+      new Set(
+        itemCodes
+          .map((c) => c.trim())
+          .filter((c) => c !== ""),
+      ),
+    );
+    const templateRows = (uniqueCodes.length > 0 ? uniqueCodes : ["PRD-001"]).map(
+      (code) => ({
+        "Item Code": code,
+        "Action Type": "StockIn",
+        Quantity: 10,
+        "Reference No": "OPEN-2026",
+        Remarks: "Bulk opening or stock adjustment",
+      }),
+    );
+
     exportToExcel(
-      [
-        {
-          "Item Code": "PRD-001",
-          "Action Type": "StockIn",
-          Quantity: 25,
-          "Reference No": "OPEN-2026",
-          Remarks: "Bulk opening or stock adjustment",
-        },
-      ],
+      templateRows,
       "Bulk_Stock_Import_Template",
       "StockImport",
     );
@@ -114,8 +126,13 @@ export const BulkStockImportModal: React.FC<BulkStockImportModalProps> = ({
       if (res.failed > 0) {
         toast.warning(`${res.failed} row(s) had validation issues.`);
       }
-    } catch {
-      toast.error("Bulk stock import failed.");
+    } catch (err) {
+      const msg = axios.isAxiosError<{ message?: string; title?: string }>(err)
+        ? err.response?.data?.message ||
+          err.response?.data?.title ||
+          `Bulk stock import failed (HTTP ${err.response?.status ?? "Error"}).`
+        : "Bulk stock import failed.";
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }

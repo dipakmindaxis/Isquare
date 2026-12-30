@@ -32,6 +32,8 @@ import MyOnboardingPage from "./Modules/HRMS/Pages/Onboarding/MyOnboardingPage";
 import OnboardingEmailHistoryPage from "./Modules/HRMS/Pages/Onboarding/OnboardingEmailHistoryPage";
 import AttendancePage from "./Modules/HRMS/Pages/Attendance/AttendancePage";
 import OutdoorDutyPage from "./Modules/HRMS/Pages/OutdoorDuty/OutdoorDutyPage";
+import SalaryManagementMaster from "./Modules/HRMS/Pages/Masters/SalaryManagement/SalaryManagementMaster";
+import SalaryStructurePage from "./Modules/HRMS/Pages/SalaryStructure/SalaryStructurePage";
 import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
 import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
 import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
@@ -300,6 +302,14 @@ const router = createBrowserRouter([
       {
         path: "outdoor-duty",
         element: <OutdoorDutyPage />,
+      },
+      {
+        path: "masters/salary-management",
+        element: <SalaryManagementMaster />,
+      },
+      {
+        path: "salary-structure",
+        element: <SalaryStructurePage />,
       },
       {
         path: "outdoor",

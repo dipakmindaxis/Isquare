@@ -85,6 +85,12 @@ const mainMenuLinks: MenuItem[] = [
     formName: "OutdoorDuty",
   },
   {
+    icon: <Wallet />,
+    label: "Salary Structure",
+    to: "/salary-structure",
+    formName: "SalaryStructure",
+  },
+  {
     icon: <CalendarOff />,
     label: "Leave Request",
     to: "/leave-requests",
@@ -157,6 +163,11 @@ const masterMenu: MenuItem = {
       label: "Expense Type Master",
       to: "/masters/expense-types",
       formName: "ExpenseType",
+    },
+    {
+      icon: <Layers />,
+      label: "Salary Management",
+      to: "/masters/salary-management",
     },
     {
       icon: <Layers />,
