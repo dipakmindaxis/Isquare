@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CompanyPlatform.CRM.DTO.CompanyProfile
 {
@@ -19,8 +19,20 @@ namespace CompanyPlatform.CRM.DTO.CompanyProfile
         [StringLength(20)]
         public string? PAN { get; set; }
 
+        [StringLength(20)]
+        public string? TAN { get; set; }
+
+        [StringLength(150)]
+        public string? SignatoryName { get; set; }
+
+        [StringLength(150)]
+        public string? SignatoryDesignation { get; set; }
+
         [StringLength(500)]
         public string? Address { get; set; }
+
+        [StringLength(500)]
+        public string? CitTdsAddress { get; set; }
 
         [StringLength(100)]
         public string? City { get; set; }

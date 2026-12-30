@@ -19,9 +19,28 @@ interface CompanyProfileModalProps {
   onSuccess: () => void;
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const TAN_REGEX = /^[A-Z]{4}[0-9]{5}[A-Z]$/;
+
+interface FormErrors {
+  companyName: string;
+  pan: string;
+  tan: string;
+  signatoryName: string;
+  signatoryDesignation: string;
+  address: string;
+  citTdsAddress: string;
+}
+
+const EMPTY_ERRORS: FormErrors = {
+  companyName: "",
+  pan: "",
+  tan: "",
+  signatoryName: "",
+  signatoryDesignation: "",
+  address: "",
+  citTdsAddress: "",
+};
 
 const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
   isOpen,
@@ -34,97 +53,77 @@ const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
   const isEdit = mode === "edit";
 
   const [companyName, setCompanyName] = useState<string>("");
-  const [legalName, setLegalName] = useState<string>("");
-  const [gstin, setGstin] = useState<string>("");
   const [pan, setPan] = useState<string>("");
+  const [tan, setTan] = useState<string>("");
+  const [signatoryName, setSignatoryName] = useState<string>("");
+  const [signatoryDesignation, setSignatoryDesignation] = useState<string>("");
   const [address, setAddress] = useState<string>("");
-  const [city, setCity] = useState<string>("");
-  const [state, setState] = useState<string>("");
-  const [pinCode, setPinCode] = useState<string>("");
-  const [country, setCountry] = useState<string>("");
-  const [email, setEmail] = useState<string>("");
-  const [phone, setPhone] = useState<string>("");
-  const [website, setWebsite] = useState<string>("");
-  const [logoPath, setLogoPath] = useState<string>("");
-  const [bankName, setBankName] = useState<string>("");
-  const [accountHolderName, setAccountHolderName] = useState<string>("");
-  const [accountNumber, setAccountNumber] = useState<string>("");
-  const [ifscCode, setIfscCode] = useState<string>("");
-  const [branchName, setBranchName] = useState<string>("");
-  const [accountType, setAccountType] = useState<string>("");
-  const [isDefault, setIsDefault] = useState<boolean>(false);
-  const [isActive, setIsActive] = useState<boolean>(true);
+  const [citTdsAddress, setCitTdsAddress] = useState<string>("");
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<FormErrors>(EMPTY_ERRORS);
 
   useEffect(() => {
     if (!isOpen) return;
-    setErrors({});
+    setErrors(EMPTY_ERRORS);
     if ((isEdit || isView) && selectedItem) {
       setCompanyName(selectedItem.companyName || "");
-      setLegalName(selectedItem.legalName || "");
-      setGstin(selectedItem.gstin || "");
       setPan(selectedItem.pan || "");
+      setTan(selectedItem.tan || "");
+      setSignatoryName(selectedItem.signatoryName || "");
+      setSignatoryDesignation(selectedItem.signatoryDesignation || "");
       setAddress(selectedItem.address || "");
-      setCity(selectedItem.city || "");
-      setState(selectedItem.state || "");
-      setPinCode(selectedItem.pinCode || "");
-      setCountry(selectedItem.country || "");
-      setEmail(selectedItem.email || "");
-      setPhone(selectedItem.phone || "");
-      setWebsite(selectedItem.website || "");
-      setLogoPath(selectedItem.logoPath || "");
-      setBankName(selectedItem.bankName || "");
-      setAccountHolderName(selectedItem.accountHolderName || "");
-      setAccountNumber(selectedItem.accountNumber || "");
-      setIfscCode(selectedItem.ifscCode || "");
-      setBranchName(selectedItem.branchName || "");
-      setAccountType(selectedItem.accountType || "");
-      setIsDefault(Boolean(selectedItem.isDefault));
-      setIsActive(Boolean(selectedItem.isActive));
+      setCitTdsAddress(selectedItem.citTdsAddress || "");
     } else {
       setCompanyName("");
-      setLegalName("");
-      setGstin("");
       setPan("");
+      setTan("");
+      setSignatoryName("");
+      setSignatoryDesignation("");
       setAddress("");
-      setCity("");
-      setState("");
-      setPinCode("");
-      setCountry("");
-      setEmail("");
-      setPhone("");
-      setWebsite("");
-      setLogoPath("");
-      setBankName("");
-      setAccountHolderName("");
-      setAccountNumber("");
-      setIfscCode("");
-      setBranchName("");
-      setAccountType("");
-      setIsDefault(false);
-      setIsActive(true);
+      setCitTdsAddress("");
     }
   }, [isOpen, isEdit, isView, selectedItem]);
 
   if (!isOpen) return null;
 
   const validate = (): boolean => {
-    const nextErrors: Record<string, string> = {};
-    if (!companyName.trim()) {
+    const nextErrors: FormErrors = { ...EMPTY_ERRORS };
+    const cleanCompany = companyName.trim();
+    const cleanPan = pan.trim().toUpperCase();
+    const cleanTan = tan.trim().toUpperCase();
+    const cleanSignatoryName = signatoryName.trim();
+    const cleanSignatoryDesignation = signatoryDesignation.trim();
+    const cleanAddress = address.trim();
+    const cleanCitTdsAddress = citTdsAddress.trim();
+
+    if (!cleanCompany) {
       nextErrors.companyName = "Company name is required.";
     }
-    if (email.trim() && !EMAIL_REGEX.test(email.trim())) {
-      nextErrors.email = "Enter a valid email address.";
-    }
-    if (pan.trim() && !PAN_REGEX.test(pan.trim().toUpperCase())) {
+    if (!cleanPan) {
+      nextErrors.pan = "PAN is required.";
+    } else if (!PAN_REGEX.test(cleanPan)) {
       nextErrors.pan = "PAN must be 10 characters (e.g. AAAAA0000A).";
     }
-    if (gstin.trim() && !GSTIN_REGEX.test(gstin.trim().toUpperCase())) {
-      nextErrors.gstin = "GSTIN must be 15 valid characters.";
+    if (!cleanTan) {
+      nextErrors.tan = "TAN is required.";
+    } else if (!TAN_REGEX.test(cleanTan)) {
+      nextErrors.tan = "TAN must be 10 characters (e.g. AAAA00000A).";
     }
+    if (!cleanSignatoryName) {
+      nextErrors.signatoryName = "Signatory name is required.";
+    }
+    if (!cleanSignatoryDesignation) {
+      nextErrors.signatoryDesignation = "Signatory designation is required.";
+    }
+    if (!cleanAddress) {
+      nextErrors.address = "Company address is required.";
+    }
+    if (!cleanCitTdsAddress) {
+      nextErrors.citTdsAddress = "CIT (TDS) address is required.";
+    }
+
     setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
+    return Object.values(nextErrors).every((msg) => msg === "");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -136,26 +135,14 @@ const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
         ? { companyProfileId: selectedItem.companyProfileId }
         : {}),
       companyName: companyName.trim(),
-      legalName: legalName.trim() || null,
-      gstin: gstin.trim().toUpperCase() || null,
-      pan: pan.trim().toUpperCase() || null,
-      address: address.trim() || null,
-      city: city.trim() || null,
-      state: state.trim() || null,
-      pinCode: pinCode.trim() || null,
-      country: country.trim() || null,
-      email: email.trim() || null,
-      phone: phone.trim() || null,
-      website: website.trim() || null,
-      logoPath: logoPath.trim() || null,
-      bankName: bankName.trim() || null,
-      accountHolderName: accountHolderName.trim() || null,
-      accountNumber: accountNumber.trim() || null,
-      ifscCode: ifscCode.trim().toUpperCase() || null,
-      branchName: branchName.trim() || null,
-      accountType: accountType.trim() || null,
-      isDefault,
-      isActive,
+      pan: pan.trim().toUpperCase(),
+      tan: tan.trim().toUpperCase(),
+      signatoryName: signatoryName.trim(),
+      signatoryDesignation: signatoryDesignation.trim(),
+      address: address.trim(),
+      citTdsAddress: citTdsAddress.trim(),
+      isDefault: isEdit && selectedItem ? selectedItem.isDefault : false,
+      isActive: isEdit && selectedItem ? selectedItem.isActive : true,
       isDeleted: false,
     };
 
@@ -189,50 +176,26 @@ const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
     }
   };
 
-  const renderField = (
-    label: string,
-    value: string,
-    setter: (v: string) => void,
-    options?: {
-      required?: boolean;
-      maxLength?: number;
-      placeholder?: string;
-      errorKey?: string;
-      uppercase?: boolean;
-    },
-  ) => (
-    <div>
-      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-        {label} {options?.required && <span className="text-rose-500">*</span>}
-      </label>
-      <input
-        type="text"
-        disabled={isView}
-        maxLength={options?.maxLength}
-        value={value}
-        onChange={(e) =>
-          setter(options?.uppercase ? e.target.value.toUpperCase() : e.target.value)
-        }
-        placeholder={options?.placeholder || ""}
-        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] disabled:bg-slate-50"
-      />
-      {options?.errorKey && errors[options.errorKey] && (
-        <p className="mt-1 text-xs text-rose-600">{errors[options.errorKey]}</p>
-      )}
-    </div>
-  );
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
-      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <h3 className="text-lg font-bold text-[#153E63]">
-            {isView
-              ? "View Company Profile"
-              : isEdit
-                ? "Edit Company Profile"
-                : "Add Company Profile"}
-          </h3>
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
+          <div>
+            <h3 className="text-xl font-bold text-[#153E63]">
+              {isView
+                ? "View Company Profile"
+                : isEdit
+                  ? "Edit Company Profile"
+                  : "Add Company Profile"}
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              {isView
+                ? "Organization statutory profile details"
+                : isEdit
+                  ? "Update organization statutory profile"
+                  : "Register a new organization statutory profile"}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -242,137 +205,148 @@ const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6 p-6">
-          <div>
-            <h4 className="mb-3 border-b border-slate-100 pb-1.5 text-xs font-bold uppercase tracking-wider text-[#153E63]">
-              Company & Registration Details
-            </h4>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {renderField("Company Name", companyName, setCompanyName, {
-                required: true,
-                maxLength: 200,
-                placeholder: "Enter company name",
-                errorKey: "companyName",
-              })}
-              {renderField("Legal Name", legalName, setLegalName, {
-                maxLength: 100,
-                placeholder: "Legal entity name",
-              })}
-              {renderField("GSTIN", gstin, setGstin, {
-                maxLength: 30,
-                placeholder: "15-digit GSTIN",
-                errorKey: "gstin",
-                uppercase: true,
-              })}
-              {renderField("PAN", pan, setPan, {
-                maxLength: 20,
-                placeholder: "10-character PAN",
-                errorKey: "pan",
-                uppercase: true,
-              })}
-              {renderField("Email", email, setEmail, {
-                maxLength: 150,
-                placeholder: "company@domain.com",
-                errorKey: "email",
-              })}
-              {renderField("Phone", phone, setPhone, {
-                maxLength: 20,
-                placeholder: "+91 ...",
-              })}
-              {renderField("Website", website, setWebsite, {
-                maxLength: 500,
-                placeholder: "https://...",
-              })}
-              {renderField("Logo Path / URL", logoPath, setLogoPath, {
-                maxLength: 500,
-                placeholder: "/uploads/logo.png",
-              })}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="mb-3 border-b border-slate-100 pb-1.5 text-xs font-bold uppercase tracking-wider text-[#153E63]">
-              Address Details
-            </h4>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="sm:col-span-2 lg:col-span-4">
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Address
-                </label>
-                <textarea
-                  rows={2}
-                  disabled={isView}
-                  maxLength={500}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Registered office address"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] disabled:bg-slate-50"
-                />
-              </div>
-              {renderField("City", city, setCity, { maxLength: 100 })}
-              {renderField("State", state, setState, { maxLength: 100 })}
-              {renderField("PIN Code", pinCode, setPinCode, { maxLength: 10 })}
-              {renderField("Country", country, setCountry, { maxLength: 100 })}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="mb-3 border-b border-slate-100 pb-1.5 text-xs font-bold uppercase tracking-wider text-[#153E63]">
-              Bank Details
-            </h4>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {renderField("Bank Name", bankName, setBankName, { maxLength: 150 })}
-              {renderField(
-                "Account Holder Name",
-                accountHolderName,
-                setAccountHolderName,
-                { maxLength: 150 },
+        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                Company Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                disabled={isView}
+                maxLength={200}
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                placeholder="Enter Company Name"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.companyName && (
+                <p className="mt-1 text-xs text-rose-600">
+                  {errors.companyName}
+                </p>
               )}
-              {renderField("Account Number", accountNumber, setAccountNumber, {
-                maxLength: 50,
-              })}
-              {renderField("IFSC Code", ifscCode, setIfscCode, {
-                maxLength: 20,
-                uppercase: true,
-              })}
-              {renderField("Branch Name", branchName, setBranchName, {
-                maxLength: 150,
-              })}
-              {renderField("Account Type", accountType, setAccountType, {
-                maxLength: 30,
-                placeholder: "Current / Savings",
-              })}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                PAN <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                disabled={isView}
+                maxLength={10}
+                value={pan}
+                onChange={(e) => setPan(e.target.value.toUpperCase())}
+                placeholder="ENTER PAN"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.pan && (
+                <p className="mt-1 text-xs text-rose-600">{errors.pan}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                TAN <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                disabled={isView}
+                maxLength={10}
+                value={tan}
+                onChange={(e) => setTan(e.target.value.toUpperCase())}
+                placeholder="ENTER TAN"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.tan && (
+                <p className="mt-1 text-xs text-rose-600">{errors.tan}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                Signatory Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                disabled={isView}
+                maxLength={150}
+                value={signatoryName}
+                onChange={(e) => setSignatoryName(e.target.value)}
+                placeholder="Enter Signatory Name"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.signatoryName && (
+                <p className="mt-1 text-xs text-rose-600">
+                  {errors.signatoryName}
+                </p>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                Signatory Designation <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                disabled={isView}
+                maxLength={150}
+                value={signatoryDesignation}
+                onChange={(e) => setSignatoryDesignation(e.target.value)}
+                placeholder="Enter Signatory Designation"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.signatoryDesignation && (
+                <p className="mt-1 text-xs text-rose-600">
+                  {errors.signatoryDesignation}
+                </p>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                Company Address <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                disabled={isView}
+                maxLength={500}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Enter Address"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.address && (
+                <p className="mt-1 text-xs text-rose-600">{errors.address}</p>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                CIT (TDS) Address <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                disabled={isView}
+                maxLength={500}
+                value={citTdsAddress}
+                onChange={(e) => setCitTdsAddress(e.target.value)}
+                placeholder="Enter CIT (TDS) Address"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
+              />
+              {errors.citTdsAddress && (
+                <p className="mt-1 text-xs text-rose-600">
+                  {errors.citTdsAddress}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={isView}
-                checked={isDefault}
-                onChange={(e) => setIsDefault(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-[#153E63]"
-              />
-              <span>Default Company Profile</span>
-            </label>
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                disabled={isView}
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-[#153E63]"
-              />
-              <span>Active</span>
-            </label>
-          </div>
-
-          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
+              className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
             >
               {isView ? "Close" : "Cancel"}
             </button>
@@ -380,7 +354,7 @@ const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
               >
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>

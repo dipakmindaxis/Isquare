@@ -22,8 +22,20 @@ namespace CompanyPlatform.Core.Models.CRM
         [StringLength(20)]
         public string? PAN { get; set; }
 
+        [StringLength(20)]
+        public string? TAN { get; set; }
+
+        [StringLength(150)]
+        public string? SignatoryName { get; set; }
+
+        [StringLength(150)]
+        public string? SignatoryDesignation { get; set; }
+
         [StringLength(500)]
         public string? Address { get; set; }
+
+        [StringLength(500)]
+        public string? CitTdsAddress { get; set; }
 
         [StringLength(100)]
         public string? City { get; set; }

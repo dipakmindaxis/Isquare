@@ -116,7 +116,7 @@ const LabourWelfareFundMaster: React.FC<LabourWelfareFundMasterProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search state, frequency, month..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
             />
           </div>
           <div className="w-40">
@@ -141,7 +141,7 @@ const LabourWelfareFundMaster: React.FC<LabourWelfareFundMasterProps> = ({
             setModalMode("add");
             setModalOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#153E63] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#103454] cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           <span>Add LWF</span>
@@ -149,37 +149,37 @@ const LabourWelfareFundMaster: React.FC<LabourWelfareFundMasterProps> = ({
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full divide-y divide-slate-200 text-sm">
-          <thead className="bg-slate-50 text-slate-600">
+        <table className="min-w-full divide-y divide-slate-200 text-sm">
+          <thead className="bg-[#FF7900] text-white">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Sr. No.
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 State
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Employee (₹)
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Employer (₹)
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Frequency / Month
               </th>
-              <th className="px-4 py-3 text-left text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Status
               </th>
-              <th className="px-4 py-3 text-right text-xs font-bold uppercase whitespace-nowrap">
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                 Actions
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 bg-white">
             {isLoading ? (
               <tr>
                 <td colSpan={7} className="py-10 text-center text-slate-500">
-                  <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-blue-600" />
+                  <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-[#153E63]" />
                   Loading LWF rules...
                 </td>
               </tr>
@@ -191,11 +191,11 @@ const LabourWelfareFundMaster: React.FC<LabourWelfareFundMasterProps> = ({
               </tr>
             ) : (
               pagedItems.map((item, idx) => (
-                <tr key={item.id} className="hover:bg-slate-50/80">
+                <tr key={item.id} className="transition hover:bg-slate-50/80">
                   <td className="px-4 py-3 text-slate-600">
                     {startIdx + idx + 1}
                   </td>
-                  <td className="px-4 py-3 font-semibold text-[#00234a]">
+                  <td className="px-4 py-3 font-semibold text-slate-800">
                     {item.stateName}
                   </td>
                   <td className="px-4 py-3 text-slate-700">

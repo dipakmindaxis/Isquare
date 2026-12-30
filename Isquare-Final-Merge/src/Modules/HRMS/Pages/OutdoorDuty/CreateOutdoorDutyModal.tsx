@@ -97,15 +97,15 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/60 bg-white/95 shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#153E63]/10 text-[#153E63]">
               <Briefcase className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-[#00234a]">
+              <h3 className="text-lg font-bold text-[#153E63]">
                 New Outdoor Duty Request
               </h3>
               <p className="text-xs text-slate-500">
@@ -132,7 +132,7 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 From Date <span className="text-rose-500">*</span>
               </label>
               <input
@@ -143,12 +143,12 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
                   setFromDate(v);
                   if (toDate < v) setToDate(v);
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 To Date <span className="text-rose-500">*</span>
               </label>
               <input
@@ -156,19 +156,19 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
                 value={toDate}
                 min={fromDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
               />
             </div>
           </div>
 
           {totalDays > 0 && (
-            <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-xs font-semibold text-blue-700">
+            <div className="rounded-xl border border-[#FF7900]/25 bg-[#FF7900]/10 px-3.5 py-2 text-xs font-semibold text-[#153E63]">
               Duration: {totalDays} Day{totalDays === 1 ? "" : "s"}
             </div>
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Description / Purpose <span className="text-rose-500">*</span>
             </label>
             <textarea
@@ -177,11 +177,11 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Enter client visit location, purpose, or remarks..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-200/80 pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-4">
             <button
               type="button"
               onClick={onClose}
@@ -192,7 +192,7 @@ const CreateOutdoorDutyModal: React.FC<CreateOutdoorDutyModalProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
             >
               {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{isSaving ? "Submitting..." : "Submit Request"}</span>

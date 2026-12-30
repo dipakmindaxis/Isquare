@@ -68,10 +68,12 @@ const CompanyProfilePage: React.FC = () => {
       const matchSearch =
         !q ||
         p.companyName.toLowerCase().includes(q) ||
-        (p.legalName || "").toLowerCase().includes(q) ||
-        (p.gstin || "").toLowerCase().includes(q) ||
-        (p.email || "").toLowerCase().includes(q) ||
-        (p.city || "").toLowerCase().includes(q);
+        (p.pan || "").toLowerCase().includes(q) ||
+        (p.tan || "").toLowerCase().includes(q) ||
+        (p.signatoryName || "").toLowerCase().includes(q) ||
+        (p.signatoryDesignation || "").toLowerCase().includes(q) ||
+        (p.address || "").toLowerCase().includes(q) ||
+        (p.citTdsAddress || "").toLowerCase().includes(q);
       const matchStatus =
         statusFilter === "All" ||
         (statusFilter === "Active" && p.isActive) ||
@@ -145,7 +147,7 @@ const CompanyProfilePage: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search company, GSTIN, email, city..."
+                placeholder="Search company, PAN, TAN, signatory..."
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
               />
             </div>
@@ -184,16 +186,19 @@ const CompanyProfilePage: React.FC = () => {
                     Company Name
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                    GSTIN / PAN
+                    PAN
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                    Contact
+                    TAN
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                    City / State
+                    Signatory
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
-                    Status
+                    Company Address
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
+                    CIT (TDS) Address
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                     Actions
@@ -203,14 +208,14 @@ const CompanyProfilePage: React.FC = () => {
               <tbody className="divide-y divide-slate-100 bg-white">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-500">
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
                       <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
                       Loading company profiles...
                     </td>
                   </tr>
                 ) : paginatedProfiles.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-500">
+                    <td colSpan={8} className="py-12 text-center text-slate-500">
                       <Building2 className="mx-auto mb-2 h-8 w-8 text-slate-300" />
                       No company profiles found.
                     </td>
@@ -225,47 +230,31 @@ const CompanyProfilePage: React.FC = () => {
                         {(currentPage - 1) * itemsPerPage + idx + 1}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-slate-800">
-                            {item.companyName}
-                          </span>
-                          {item.isDefault && (
-                            <span className="rounded-full bg-[#153E63]/10 px-2 py-0.5 text-[10px] font-bold text-[#153E63]">
-                              Default
-                            </span>
-                          )}
+                        <span className="font-semibold text-slate-800">
+                          {item.companyName}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        {item.pan || "-"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        {item.tan || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <div className="font-medium text-slate-700">
+                          {item.signatoryName || "-"}
                         </div>
-                        {item.legalName && (
-                          <span className="block text-xs text-slate-500">
-                            {item.legalName}
-                          </span>
+                        {item.signatoryDesignation && (
+                          <div className="text-xs text-slate-400">
+                            {item.signatoryDesignation}
+                          </div>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                        <div>{item.gstin || "-"}</div>
-                        <div className="text-xs text-slate-400">
-                          {item.pan || "-"}
-                        </div>
+                      <td className="max-w-xs truncate px-4 py-3 text-slate-600" title={item.address || ""}>
+                        {item.address || "-"}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                        <div>{item.email || "-"}</div>
-                        <div className="text-xs text-slate-400">
-                          {item.phone || "-"}
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                        {[item.city, item.state].filter(Boolean).join(", ") || "-"}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                            item.isActive
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-rose-200 bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          {item.isActive ? "Active" : "Inactive"}
-                        </span>
+                      <td className="max-w-xs truncate px-4 py-3 text-slate-600" title={item.citTdsAddress || ""}>
+                        {item.citTdsAddress || "-"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-2">
