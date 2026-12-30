@@ -95,17 +95,13 @@ const mainMenuLinks: MenuItem[] = [
     to: "/onboarding",
   },
   {
-    icon: <Laptop />,
-    label: "Asset Active Allocation",
-    to: "/employee-assets/active",
-    formName: "EmployeeAsset",
-  },
-  {
-    icon: <History />,
-    label: "Asset Allocation History",
-    to: "/employee-assets/history",
-    formName: "EmployeeAsset",
-  },
+  icon: <Laptop />,
+  label: "Employee Asset",
+  to: "/employee-assets/active",
+  formName: "EmployeeAsset",
+},
+ 
+  
   {
     icon: <Calendar />,
     label: "Calendar",
@@ -704,9 +700,11 @@ export const Sidebar = ({ isOpen }: SidebarProps) => {
   const isRSM = location.pathname.startsWith("/rsm");
   const isVMS = location.pathname.startsWith("/vms");
 
-  const visibleMainMenu = mainMenuLinks.filter(
-    (l) => (!l.formName || hasPermission(l.formName, "CanView")) && (!l.adminOnly || isAdmin),
-  );
+ const visibleMainMenu = mainMenuLinks.filter(
+  (l) =>
+    (!l.formName || hasPermission(l.formName, "CanView")) &&
+    (!l.adminOnly || isAdmin),
+);
   
   const visibleMasterSub =
     masterMenu.subMenu?.filter(
