@@ -16,7 +16,7 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import { FaEdit } from "react-icons/fa";
+// import { FaEdit } from "react-icons/fa";
 import { toast } from "sonner";
 import {
   exportAttendanceCsv,
@@ -147,7 +147,7 @@ const AttendancePage: React.FC = () => {
       "Checked-In",
       "Absent",
       "Half Day",
-      "On Leave",
+      "OnLeave",
       "Half Leave",
       "Holiday",
       "Weekly Off",
@@ -506,7 +506,7 @@ const AttendancePage: React.FC = () => {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {isAdminOrHr && (
+                        {/* {isAdminOrHr && (
                           <button
                             type="button"
                             onClick={() => {
@@ -518,7 +518,7 @@ const AttendancePage: React.FC = () => {
                           >
                             <FaEdit className="h-3.5 w-3.5" />
                           </button>
-                        )}
+                        )} */}
                         <button
                           type="button"
                           onClick={() => {

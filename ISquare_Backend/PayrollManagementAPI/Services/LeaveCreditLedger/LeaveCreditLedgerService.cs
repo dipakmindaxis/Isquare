@@ -179,6 +179,22 @@ namespace PayrollManagementAPI.Services.LeaveCreditLedger
 
             if (dto.AttendanceID.HasValue && dto.AttendanceID.Value > 0)
             {
+                var attendance = await _context.Tbl_Attendance
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == dto.AttendanceID.Value && !a.IsDeleted);
+
+                if (attendance == null)
+                    return (false, "Referenced attendance record not found or deleted.");
+
+                if (attendance.Status != CompanyPlatform.Core.Models.HRMS.AttendanceStatus.Present &&
+                    attendance.Status != CompanyPlatform.Core.Models.HRMS.AttendanceStatus.OutdoorDuty)
+                {
+                    return (false, "Comp-Off can only be credited for Present or OutdoorDuty attendance.");
+                }
+
+                if (!attendance.InTime.HasValue || !attendance.OutTime.HasValue || attendance.OutTime.Value <= attendance.InTime.Value)
+                    return (false, "Attendance must have valid InTime < OutTime to credit Comp-Off.");
+
                 bool duplicateAttendance = await _context.Tbl_LeaveCreditLedger.AnyAsync(x =>
                     x.TransactionType == "CREDIT" &&
                     x.AttendanceID == dto.AttendanceID.Value);

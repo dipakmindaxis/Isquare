@@ -18,7 +18,6 @@ import {
   getTeamLeaveHistory,
   getAllPendingLeaveRequests,
   getAllLeaveHistory,
-  getAllLeaveCreditLedger,
   approveTeamLeave,
   rejectTeamLeave,
   cancelMyLeave,
@@ -29,6 +28,10 @@ import {
   type LeaveBalanceItem,
   type LeaveCreditLedgerItem,
 } from "./Services/LeaveRequestService";
+import {
+  allocateOnLeaveAttendanceForApprovedRequest,
+  getAllCOffLedgersFromDatabase,
+} from "../Attendance/Services/AttendanceService";
 import {
   getEmployeeSelectionList,
   getLeaveTypes,
@@ -121,7 +124,7 @@ const LeaveRequestPage: React.FC = () => {
     setIsLoading(true);
     try {
       if (activeTab === "admin-ledger") {
-        const ledgerData = await getAllLeaveCreditLedger();
+        const ledgerData = await getAllCOffLedgersFromDatabase();
         setLedgerItems(ledgerData);
         setItems([]);
         return;
@@ -194,6 +197,13 @@ const LeaveRequestPage: React.FC = () => {
         res = isAdminAction
           ? await adminApproveLeave(item.id, Boolean(confirmConflict))
           : await approveTeamLeave(item.id, Boolean(confirmConflict));
+        await allocateOnLeaveAttendanceForApprovedRequest({
+          employeeId: item.employeeId,
+          fromDate: item.fromDate,
+          toDate: item.toDate,
+          leaveTypeName: item.leaveTypeName,
+          isHalfDay: item.isHalfDay,
+        });
       } else if (action === "reject") {
         res = isAdminAction
           ? await adminRejectLeave(item.id, item.status.trim().toLowerCase() === "approved")
