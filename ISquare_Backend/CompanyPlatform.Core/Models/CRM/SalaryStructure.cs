@@ -69,6 +69,9 @@ namespace CompanyPlatform.Core.Models.CRM
         [Column(TypeName = "decimal(18, 2)")]
         public decimal Amount { get; set; }
 
+        [Column(TypeName = "decimal(18, 2)")]
+        public decimal GrossSalary { get; set; }
+
         public DateTime? EffectiveDate { get; set; }
 
         [Required]

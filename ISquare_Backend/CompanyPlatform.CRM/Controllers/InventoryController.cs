@@ -265,9 +265,17 @@ namespace CompanyPlatform.CRM.Controllers
         public async Task<IActionResult> BulkAdjust([FromBody] List<BulkStockImportRowDto> rows)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
-            var (userId, userName) = await GetCurrentActorAsync();
-            var result = await _inventoryService.BulkImportAdjustmentsAsync(rows, userId, userName);
-            return Ok(result);
+            try
+            {
+                var (userId, userName) = await GetCurrentActorAsync();
+                var result = await _inventoryService.BulkImportAdjustmentsAsync(rows, userId, userName);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in bulk stock import");
+                return StatusCode(500, new { message = ex.Message });
+            }
         }
     }
 }

@@ -55,6 +55,8 @@ namespace CompanyPlatform.Core.Data
         public DbSet<CompanyPlatform.Core.Models.HRMS.Attendance> Tbl_Attendance { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceLocationLog> Tbl_AttendanceLocationLog { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceRegularization> Tbl_AttendanceRegularizations { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.LabourWelfareFund> Tbl_LabourWelfareFunds { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.CRM.SalaryStructure> Tbl_SalaryStructures { get; set; }
         public DbSet<Holiday> Tbl_Holidays { get; set; }
         public DbSet<Sector> Sectors { get; set; }
         public DbSet<WeekOff> WeekOffs { get; set; }
@@ -885,6 +887,27 @@ namespace CompanyPlatform.Core.Data
 
             builder.Entity<AttendanceRegularization>()
                 .HasIndex(r => new { r.EmployeeID, r.AttendanceDate });
+
+            builder.Entity<LabourWelfareFund>()
+                .HasOne(l => l.State)
+                .WithMany()
+                .HasForeignKey(l => l.StateId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<CompanyPlatform.Core.Models.CRM.SalaryStructure>()
+                .HasOne(s => s.Employee)
+                .WithMany(e => e.SalaryStructures)
+                .HasForeignKey(s => s.EmployeeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<CompanyPlatform.Core.Models.CRM.SalaryStructure>()
+                .HasOne(s => s.SalaryComponent)
+                .WithMany()
+                .HasForeignKey(s => s.SalaryComponentID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<CompanyPlatform.Core.Models.CRM.SalaryStructure>()
+                .HasIndex(s => new { s.EmployeeID, s.EffectiveDate });
         }
     }
 }

@@ -1304,14 +1304,28 @@ namespace CompanyPlatform.CRM.Services.Inventory
             if (rows == null || rows.Count == 0)
                 return result;
 
-            var productsByCode = await _context.Products
-                .Where(p => !p.IsDeleted && p.IsActive)
-                .ToDictionaryAsync(p => p.ItemCode.Trim().ToUpper());
+            var activeProducts = await _context.Products
+                .Where(p => !p.IsDeleted && p.IsActive && !string.IsNullOrWhiteSpace(p.ItemCode))
+                .OrderBy(p => p.ProductId)
+                .ToListAsync();
+
+            var productsByCode = new Dictionary<string, CompanyPlatform.Core.Models.CRM.Product>();
+            foreach (var p in activeProducts)
+            {
+                var key = p.ItemCode.Trim().ToUpper();
+                if (!productsByCode.ContainsKey(key))
+                {
+                    productsByCode[key] = p;
+                }
+            }
 
             await _stockLock.WaitAsync();
             try
             {
-                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+                var strategy = _context.Database.CreateExecutionStrategy();
+                await strategy.ExecuteAsync(async () =>
+                {
+                    await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                 DateTime now = DateTime.UtcNow;
                 string? cleanUser = string.IsNullOrWhiteSpace(userName) ? null : userName.Trim();
 
@@ -1394,8 +1408,9 @@ namespace CompanyPlatform.CRM.Services.Inventory
                     result.Succeeded++;
                 }
 
-                await _context.SaveChangesAsync();
-                await transaction.CommitAsync();
+                    await _context.SaveChangesAsync();
+                    await transaction.CommitAsync();
+                });
                 return result;
             }
             finally

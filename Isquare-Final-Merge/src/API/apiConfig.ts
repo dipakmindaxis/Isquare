@@ -2,7 +2,7 @@
 //const BASE_URL = "https://sama9890-001-site1.jtempurl.com/api";
 const BASE_URL = "https://localhost:44363/api";
 //const BASE_URL = "https://localhost:7296/api";
-//const BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
+//onst BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
 
 export interface ApiEndpoints {
   BaseUrl: string;
@@ -48,6 +48,8 @@ export interface ApiEndpoints {
   WeekOffs: string;
   Sector: string;
   SalarySettingPercentage: string;
+  LabourWelfareFund: string;
+  SalaryStructure: string;
   LeaveAllocations: string;
   Calendar: string;
   Attendance: string;
@@ -134,6 +136,8 @@ export const API_ENDPOINTS: ApiEndpoints = {
   WeekOffs: `${BASE_URL}/week-offs`,
   Sector: `${BASE_URL}/Sector`,
   SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
+  LabourWelfareFund: `${BASE_URL}/LabourWelfareFund`,
+  SalaryStructure: `${BASE_URL}/SalaryStructure`,
   LeaveAllocations: `${BASE_URL}/leave-allocations`,
   LeaveRequests: `${BASE_URL}/leave-requests`,
   Onboarding: `${BASE_URL}/onboarding`,
