@@ -514,15 +514,15 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
       id: "All",
       label: "All",
       icon: <CalendarIcon className="h-3 w-3" />,
-      activeClass: "border-blue-600 bg-blue-600 text-white",
+      activeClass: "border-[#153E63] bg-[#153E63] text-white",
       idleClass: "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
     },
     {
       id: "Events",
       label: "Events",
       icon: <CalendarDays className="h-3 w-3" />,
-      activeClass: "border-blue-600 bg-blue-600 text-white",
-      idleClass: "border-slate-200 bg-white text-blue-700 hover:bg-blue-50",
+      activeClass: "border-[#153E63] bg-[#153E63] text-white",
+      idleClass: "border-slate-200 bg-white text-[#153E63] hover:bg-[#153E63]/5",
     },
     {
       id: "Holidays",
@@ -552,7 +552,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
     return (
       <div
         key={`${ev.id}-${ev.startDateTime}`}
-        className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 transition hover:border-blue-200 hover:bg-slate-50/60"
+        className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 transition hover:border-[#153E63]/20 hover:bg-slate-50/60"
       >
         <div
           onClick={() => openViewEvent(ev)}
@@ -563,7 +563,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
               className="h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: ev.eventColor || "#2563EB" }}
             />
-            <span className="truncate text-sm font-bold text-[#00234a]">
+            <span className="truncate text-sm font-bold text-[#153E63]">
               {ev.eventTitle}
             </span>
           </div>
@@ -624,7 +624,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
           {/* Header */}
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold text-[#00234a]">Company Calendar</h1>
+              <h1 className="text-2xl font-bold text-[#153E63]">Company Calendar</h1>
               <p className="mt-1 text-sm text-slate-500">
                 {allMerged.length} event{allMerged.length === 1 ? "" : "s"} in{" "}
                 {FULL_MONTHS[viewMonth]} {viewYear} &mdash;{" "}
@@ -699,7 +699,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
               <button
                 type="button"
                 onClick={fetchCalendarData}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
               >
                 <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
                 <span>Refresh</span>
@@ -709,7 +709,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                 <button
                   type="button"
                   onClick={() => openAddForDate(selectedDate)}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#00234a] px-3.5 py-2 text-sm font-bold text-white transition hover:bg-[#FF7900] cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#153E63] px-3.5 py-2 text-sm font-bold text-white transition hover:bg-[#FF7900] cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Create Event</span>
@@ -854,7 +854,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                 {isLoading ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-slate-500">
-                      <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
+                      <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
                       Loading events...
                     </td>
                   </tr>
@@ -892,7 +892,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                               style={{ backgroundColor: ev.eventColor || "#2563EB" }}
                             />
                             <div className="min-w-0">
-                              <span className="block text-[15px] font-bold text-[#00234a]">
+                              <span className="block text-[15px] font-bold text-[#153E63]">
                                 {ev.eventTitle}
                               </span>
                               {ev.locationOrLink && (
@@ -921,7 +921,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                           {formatDisplayTime(ev.endDateTime, ev.isAllDay)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3.5">
-                          <span className="inline-flex rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold text-blue-700">
+                          <span className="inline-flex rounded-full border border-[#153E63]/20 bg-[#153E63]/10 px-2.5 py-0.5 text-[13px] font-semibold text-[#153E63]">
                             {audienceLabel}
                           </span>
                         </td>
@@ -1010,10 +1010,10 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         {/* Card Header */}
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-600">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#153E63]/20 bg-[#153E63]/10 text-[#153E63]">
             <CalendarIcon className="h-5 w-5" />
           </div>
-          <h2 className="text-xl font-bold text-[#00234a]">Company Calendar</h2>
+          <h2 className="text-xl font-bold text-[#153E63]">Company Calendar</h2>
         </div>
 
         {/* Single-Line Toolbar (strictly 1 horizontal row on desktop) */}
@@ -1068,7 +1068,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                       onChange={(e) =>
                         setAnchorDate(new Date(viewYear, Number(e.target.value), 1))
                       }
-                      className="bg-transparent text-[11px] font-bold text-[#00234a] outline-none cursor-pointer"
+                      className="bg-transparent text-[11px] font-bold text-[#153E63] outline-none cursor-pointer"
                     >
                       {SHORT_MONTHS.map((m, idx) => (
                         <option key={m} value={idx}>
@@ -1081,7 +1081,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                       onChange={(e) =>
                         setAnchorDate(new Date(Number(e.target.value), viewMonth, 1))
                       }
-                      className="bg-transparent text-[11px] font-bold text-[#00234a] outline-none cursor-pointer"
+                      className="bg-transparent text-[11px] font-bold text-[#153E63] outline-none cursor-pointer"
                     >
                       {yearOptions.map((y) => (
                         <option key={y} value={y}>
@@ -1091,7 +1091,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                     </select>
                   </div>
                 ) : (
-                  <span className="whitespace-nowrap px-1.5 text-[11px] font-bold text-[#00234a]">
+                  <span className="whitespace-nowrap px-1.5 text-[11px] font-bold text-[#153E63]">
                     {viewMode === "week"
                       ? `${pad(activeRange.start.getDate())} ${SHORT_MONTHS[activeRange.start.getMonth()]} – ${formatShortDate(activeRange.end)}`
                       : `${formatDayHeader(anchorDate)} ${anchorDate.getFullYear()}`}
@@ -1121,8 +1121,8 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                     onClick={() => setViewMode(v.id)}
                     className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold transition cursor-pointer ${
                       viewMode === v.id
-                        ? "bg-blue-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-[#00234a]"
+                        ? "bg-[#153E63] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-[#153E63]"
                     }`}
                   >
                     {v.icon}
@@ -1134,7 +1134,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
               <button
                 type="button"
                 onClick={() => navigate("/hrms/calendar")}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#00234a] transition hover:border-blue-400 hover:text-blue-700 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#153E63] transition hover:border-[#153E63] hover:text-[#153E63] cursor-pointer"
               >
                 <span>Full Calendar</span>
                 <ExternalLink className="h-3 w-3" />
@@ -1144,7 +1144,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                 <button
                   type="button"
                   onClick={() => openAddForDate(selectedDate)}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-blue-700 cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#153E63] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#103454] cursor-pointer"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add Event</span>
@@ -1157,7 +1157,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
         {/* Main Split Layout: Calendar Grid + Upcoming Events */}
         {isLoading ? (
           <div className="py-16 text-center text-slate-500">
-            <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-blue-600" />
+            <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
             Loading calendar...
           </div>
         ) : (
@@ -1202,7 +1202,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                             <span
                               className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-md px-1 text-xs font-bold ${
                                 isToday
-                                  ? "bg-blue-600 text-white"
+                                  ? "bg-[#153E63] text-white"
                                   : cell.isSunday
                                     ? "bg-rose-100/80 text-rose-600"
                                     : cell.isCurrentMonth
@@ -1219,7 +1219,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                                   e.stopPropagation();
                                   openAddForDate(cell.dateIso);
                                 }}
-                                className="hidden rounded p-0.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 group-hover:inline-flex cursor-pointer"
+                                className="hidden rounded p-0.5 text-slate-400 hover:bg-[#153E63]/5 hover:text-[#153E63] group-hover:inline-flex cursor-pointer"
                                 title="Add event on this date"
                               >
                                 <Plus className="h-3 w-3" />
@@ -1250,7 +1250,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                                   setSelectedDate(cell.dateIso);
                                   setViewMode("day");
                                 }}
-                                className="px-1 text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
+                                className="px-1 text-[10px] font-bold text-[#153E63] hover:underline cursor-pointer"
                               >
                                 +{dayItems.length - 2} more
                               </button>
@@ -1275,7 +1275,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                         key={iso}
                         className={`rounded-xl border p-3.5 transition ${
                           isToday
-                            ? "border-blue-400 bg-blue-50/30"
+                            ? "border-[#153E63]/40 bg-[#153E63]/5"
                             : isSunday
                               ? "border-rose-100 bg-rose-50/40"
                               : "border-slate-200 bg-white"
@@ -1285,10 +1285,10 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                           <span
                             className={`inline-flex rounded-lg px-2.5 py-1 text-xs font-bold ${
                               isToday
-                                ? "bg-blue-600 text-white"
+                                ? "bg-[#153E63] text-white"
                                 : isSunday
                                   ? "bg-rose-100 text-rose-700"
-                                  : "text-[#00234a]"
+                                  : "text-[#153E63]"
                             }`}
                           >
                             {formatDayHeader(d)}
@@ -1299,7 +1299,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                               <button
                                 type="button"
                                 onClick={() => openAddForDate(iso)}
-                                className="rounded p-1 text-slate-500 hover:bg-blue-50 hover:text-blue-600 cursor-pointer"
+                                className="rounded p-1 text-slate-500 hover:bg-[#153E63]/5 hover:text-[#153E63] cursor-pointer"
                                 title="Add event"
                               >
                                 <Plus className="h-3.5 w-3.5" />
@@ -1323,11 +1323,11 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                   className={`rounded-xl border p-4 ${
                     anchorDate.getDay() === 0
                       ? "border-rose-200 bg-rose-50/35"
-                      : "border-blue-300 bg-blue-50/20"
+                      : "border-[#153E63]/30 bg-[#153E63]/5"
                   }`}
                 >
                   <div className="mb-3 flex items-center justify-between">
-                    <span className="inline-flex rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white">
+                    <span className="inline-flex rounded-lg bg-[#153E63] px-3 py-1 text-xs font-bold text-white">
                       {formatDayHeader(anchorDate)}
                     </span>
                     <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -1336,7 +1336,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                         <button
                           type="button"
                           onClick={() => openAddForDate(toIsoDate(anchorDate))}
-                          className="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700 cursor-pointer"
+                          className="rounded p-1 text-slate-500 hover:bg-[#153E63]/10 hover:text-[#153E63] cursor-pointer"
                           title="Add event"
                         >
                           <Plus className="h-4 w-4" />
@@ -1359,11 +1359,11 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
             <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
               <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#153E63]/10 text-[#153E63]">
                     <CalendarIcon className="h-4 w-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-[#00234a]">
+                    <h3 className="text-sm font-bold text-[#153E63]">
                       Upcoming Events ({filteredItems.length})
                     </h3>
                     <p className="text-[11px] text-slate-500">{activeRange.label}</p>
@@ -1372,7 +1372,7 @@ const CalendarPage: React.FC<CalendarPageProps> = ({ isEmbedded = false }) => {
                 <button
                   type="button"
                   onClick={() => navigate("/hrms/calendar")}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#153E63] hover:text-[#103454] cursor-pointer"
                 >
                   <span>View All</span>
                   <ArrowRight className="h-3 w-3" />

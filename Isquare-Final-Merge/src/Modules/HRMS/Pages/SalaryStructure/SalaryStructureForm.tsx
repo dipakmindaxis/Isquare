@@ -248,26 +248,26 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[320px] items-center justify-center rounded-[24px] border border-white/70 bg-white/80 p-8 shadow-sm backdrop-blur-xl">
-        <Loader2 className="mr-2 h-6 w-6 animate-spin text-blue-600" />
+      <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <Loader2 className="mr-2 h-6 w-6 animate-spin text-[#153E63]" />
         <span className="text-sm text-slate-600">Loading salary form...</span>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/70 bg-white/80 px-3.5 py-2 text-sm font-semibold text-[#00234a] shadow-xs hover:bg-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#153E63] shadow-sm transition hover:bg-slate-50 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Back to List</span>
           </button>
-          <h2 className="text-2xl font-bold text-[#00234a]">
+          <h2 className="border-b-2 border-[#FF7900] pb-1.5 text-2xl font-bold tracking-[-0.03em] text-[#153E63]">
             {mode === "create"
               ? "Create New Salary Structure"
               : mode === "edit"
@@ -281,11 +281,11 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-[24px] border border-white/70 bg-white/85 p-6 shadow-sm backdrop-blur-xl"
+        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div className="md:col-span-1">
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Employee <span className="text-rose-500">*</span>
             </label>
             <SearchableSelect
@@ -309,7 +309,7 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Effective Date <span className="text-rose-500">*</span>
             </label>
             <input
@@ -317,12 +317,12 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
               disabled={isView}
               value={effectiveDate}
               onChange={(e) => setEffectiveDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Monthly Gross Salary (₹) <span className="text-rose-500">*</span>
             </label>
             <input
@@ -332,7 +332,7 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
               disabled={isView}
               value={grossSalary}
               onChange={(e) => setGrossSalary(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-[#00234a] outline-none focus:border-blue-500 disabled:bg-slate-50"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm font-bold text-[#153E63] outline-none focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
             />
           </div>
 
@@ -343,14 +343,14 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                 disabled={isView}
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded accent-blue-600"
+                className="h-4 w-4 rounded accent-[#153E63]"
               />
               <span>Active</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                   isActive
-                    ? "bg-emerald-100 text-emerald-700"
-                    : "bg-rose-100 text-rose-700"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-rose-200 bg-rose-50 text-rose-700"
                 }`}
               >
                 {isActive ? "Active" : "Inactive"}
@@ -362,39 +362,39 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
         {/* Earnings Breakdown */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-[#00234a]">
+            <h3 className="text-base font-bold text-[#153E63]">
               Earnings Breakdown (Monthly)
             </h3>
-            <div className="flex items-center gap-4 text-sm font-bold">
+            <div className="flex items-center gap-4 text-sm font-semibold">
               <span className="text-slate-600">
                 Gross:{" "}
-                <span className="text-[#00234a]">₹{grossNum.toFixed(2)}</span>
+                <span className="text-[#153E63]">₹{grossNum.toFixed(2)}</span>
               </span>
-              <span className="text-blue-700">
+              <span className="text-[#FF7900]">
                 Total Salary: ₹{totalSalary.toFixed(2)}
               </span>
             </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-slate-600">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-[#FF7900] text-white">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-bold uppercase">
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
                     Component
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold uppercase">
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
                     Calculation Base
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-bold uppercase">
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">
                     Percentage
                   </th>
-                  <th className="px-4 py-3 text-right text-xs font-bold uppercase">
+                  <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                     Expected Amount (₹)
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 bg-white">
                 {breakdownRows.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-8 text-center text-slate-500">
@@ -403,9 +403,9 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                   </tr>
                 ) : (
                   breakdownRows.map((row) => (
-                    <tr key={row.salaryComponentID}>
+                    <tr key={row.salaryComponentID} className="hover:bg-slate-50/80">
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[#00234a]">
+                        <div className="font-semibold text-slate-800">
                           {row.componentName}
                         </div>
                         <span className="text-[11px] font-semibold uppercase text-emerald-700">
@@ -413,14 +413,14 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                           {row.isManual ? "MANUAL" : "AUTO"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-700">
+                      <td className="px-4 py-3 text-slate-600">
                         {row.calculationBase}
                       </td>
                       <td className="px-4 py-3">
                         {row.isManual ? (
                           <span className="text-xs text-slate-400">Manual</span>
                         ) : (
-                          <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700">
+                          <span className="inline-flex rounded-full border border-[#153E63]/20 bg-[#153E63]/10 px-2.5 py-0.5 text-xs font-semibold text-[#153E63]">
                             {row.percentage}%
                           </span>
                         )}
@@ -438,10 +438,10 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                                 [row.salaryComponentID]: e.target.value,
                               }))
                             }
-                            className="w-36 rounded-lg border border-slate-200 px-2.5 py-1 text-right text-sm font-semibold outline-none focus:border-blue-500"
+                            className="w-36 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-right text-sm font-semibold text-[#153E63] outline-none focus:border-[#153E63] focus:bg-white"
                           />
                         ) : (
-                          <span className="font-bold text-[#00234a]">
+                          <span className="font-semibold text-[#153E63]">
                             ₹{row.amount.toFixed(2)}
                           </span>
                         )}
@@ -450,9 +450,12 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                   ))
                 )}
               </tbody>
-              <tfoot className="bg-slate-50/90 font-bold text-[#00234a]">
+              <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-[#153E63]">
                 <tr>
-                  <td colSpan={3} className="px-4 py-3 text-right text-xs uppercase">
+                  <td
+                    colSpan={3}
+                    className="px-4 py-3 text-right text-xs uppercase tracking-wide"
+                  >
                     Monthly Gross Salary
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -462,11 +465,11 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                 <tr>
                   <td
                     colSpan={3}
-                    className="px-4 py-3 text-right text-xs uppercase text-blue-700"
+                    className="px-4 py-3 text-right text-xs uppercase tracking-wide text-[#FF7900]"
                   >
-                    Total Salary (Gross + Manual)
+                    Total Salary
                   </td>
-                  <td className="px-4 py-3 text-right text-blue-700">
+                  <td className="px-4 py-3 text-right font-bold text-[#FF7900]">
                     ₹{totalSalary.toFixed(2)}
                   </td>
                 </tr>
@@ -478,8 +481,8 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
         {/* Revision History (View / Revise) */}
         {revisions.length > 0 && (
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#00234a]">
-              <History className="h-4 w-4 text-blue-600" />
+            <div className="flex items-center gap-2 text-sm font-bold text-[#153E63]">
+              <History className="h-4 w-4 text-[#FF7900]" />
               <span>Revision History ({revisions.length})</span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -488,14 +491,14 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
                   key={`${rev.effectiveDate}-${idx}`}
                   className="rounded-xl border border-slate-200 bg-white p-3 text-xs"
                 >
-                  <div className="font-bold text-[#00234a]">
+                  <div className="font-semibold text-[#153E63]">
                     {rev.effectiveDate.split("T")[0]}
                   </div>
                   <div className="mt-1 text-slate-600">
                     Gross: ₹{rev.grossSalary.toFixed(2)} &bull; Total: ₹
                     {rev.totalSalary.toFixed(2)}
                   </div>
-                  <span className="mt-1 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                  <span className="mt-1 inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                     {rev.status}
                   </span>
                 </div>
@@ -508,7 +511,7 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 cursor-pointer"
           >
             {isView ? "Close" : "Cancel"}
           </button>
@@ -516,7 +519,7 @@ const SalaryStructureForm: React.FC<SalaryStructureFormProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-bold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
             >
               {isSaving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

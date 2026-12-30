@@ -104,13 +104,13 @@ const OnboardingEmailHistoryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate("/hrms/onboarding")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Back</span>
             </button>
             <div>
-              <h1 className="text-2xl font-bold text-[#00234a]">
+              <h1 className="text-2xl font-bold text-[#153E63]">
                 Onboarding Completion Emails
               </h1>
               <p className="text-sm text-slate-500">
@@ -122,7 +122,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
           <button
             type="button"
             onClick={fetchHistory}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
           >
             <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -139,7 +139,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
               <p className="text-xs font-bold uppercase tracking-wide text-amber-700">
                 Pending
               </p>
-              <p className="text-2xl font-extrabold text-[#00234a]">
+              <p className="text-2xl font-extrabold text-[#153E63]">
                 {pendingCount}
               </p>
             </div>
@@ -153,7 +153,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
               <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
                 Sent
               </p>
-              <p className="text-2xl font-extrabold text-[#00234a]">
+              <p className="text-2xl font-extrabold text-[#153E63]">
                 {sentCount}
               </p>
             </div>
@@ -167,7 +167,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
               <p className="text-xs font-bold uppercase tracking-wide text-rose-700">
                 Failed
               </p>
-              <p className="text-2xl font-extrabold text-[#00234a]">
+              <p className="text-2xl font-extrabold text-[#153E63]">
                 {failedCount}
               </p>
             </div>
@@ -237,7 +237,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
               {isLoading ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-500">
-                    <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
+                    <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
                     Loading email history...
                   </td>
                 </tr>
@@ -255,7 +255,7 @@ const OnboardingEmailHistoryPage: React.FC = () => {
                       {startIdx + idx + 1}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      <div className="font-bold text-[#00234a]">
+                      <div className="font-bold text-[#153E63]">
                         {item.employeeName || "-"}
                       </div>
                       <div className="text-xs text-slate-500">

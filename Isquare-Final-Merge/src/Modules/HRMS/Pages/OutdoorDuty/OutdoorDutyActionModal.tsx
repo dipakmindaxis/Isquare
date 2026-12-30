@@ -133,15 +133,15 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-        <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/60 bg-white/95 shadow-2xl backdrop-blur-xl">
-          <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+        <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#153E63]/10 text-[#153E63]">
                 <Briefcase className="h-5 w-5" />
               </div>
               <div className="flex items-center gap-2.5">
-                <h3 className="text-lg font-bold text-[#00234a]">
+                <h3 className="text-lg font-bold text-[#153E63]">
                   Outdoor Duty #{requestId}
                 </h3>
                 {detail && (
@@ -165,7 +165,7 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
           <div className="flex-1 space-y-4 overflow-y-auto p-6">
             {isLoading ? (
               <div className="py-12 text-center text-slate-500">
-                <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-blue-600" />
+                <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
                 Loading Outdoor Duty details...
               </div>
             ) : !detail ? (
@@ -174,14 +174,14 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
               </p>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                   <div className="flex items-start gap-2.5">
                     <User className="mt-0.5 h-4 w-4 text-slate-400" />
                     <div>
                       <span className="block text-xs font-semibold uppercase text-slate-400">
                         Employee
                       </span>
-                      <p className="text-sm font-bold text-[#00234a]">
+                      <p className="text-sm font-bold text-[#153E63]">
                         {detail.employeeName}
                       </p>
                       <p className="text-xs text-slate-500">
@@ -196,11 +196,11 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
                       <span className="block text-xs font-semibold uppercase text-slate-400">
                         Duration / Dates
                       </span>
-                      <p className="text-sm font-bold text-[#00234a]">
+                      <p className="text-sm font-bold text-[#153E63]">
                         {formatDisplayDate(detail.fromDate)} &ndash;{" "}
                         {formatDisplayDate(detail.toDate)}
                       </p>
-                      <p className="text-xs font-medium text-blue-700">
+                      <p className="text-xs font-semibold text-[#FF7900]">
                         {detail.totalDays} Day
                         {detail.totalDays === 1 ? "" : "s"} &bull; Applied{" "}
                         {formatDisplayDate(detail.appliedDate)}
@@ -262,7 +262,7 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
                       value={managerRemarks}
                       onChange={(e) => setManagerRemarks(e.target.value)}
                       placeholder="Optional approval or rejection remarks..."
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white"
                     />
                   </div>
                 )}
@@ -270,7 +270,7 @@ const OutdoorDutyActionModal: React.FC<OutdoorDutyActionModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-200/80 px-6 py-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 px-6 py-4">
             <button
               type="button"
               onClick={onClose}

@@ -23,80 +23,82 @@ const SalaryManagementMaster: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[#00234a]">
-            Salary Management
-          </h1>
-          <p className="text-sm text-slate-500">
-            Manage salary components, professional tax slabs, Labour Welfare
-            Fund (LWF) and salary settings.
-          </p>
+    <div className="min-h-screen bg-[#f8f9fa] p-6">
+      <div className="mx-auto max-w-7xl space-y-6">
+        {/* Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="border-b-2 border-[#FF7900] pb-2 text-3xl font-bold tracking-[-0.03em] text-[#153E63]">
+              Salary Management
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-500">
+              Manage salary components, professional tax slabs, Labour Welfare
+              Fund (LWF) and salary settings.
+            </p>
+          </div>
         </div>
-      </div>
 
-      {/* 4 Segmented Pill Tabs */}
-      <div className="flex justify-center">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-white/70 bg-white/80 p-1.5 shadow-xs backdrop-blur-xl">
-          <button
-            type="button"
-            onClick={() => switchTab("component")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${
-              activeTab === "component"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-[#00234a]"
-            }`}
-          >
-            <Layers className="h-4 w-4" />
-            <span>Salary Component</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => switchTab("setting")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${
-              activeTab === "setting"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-[#00234a]"
-            }`}
-          >
-            <Percent className="h-4 w-4" />
-            <span>Salary Setting</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => switchTab("pt")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${
-              activeTab === "pt"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-[#00234a]"
-            }`}
-          >
-            <Scale className="h-4 w-4" />
-            <span>Professional Tax Slab</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => switchTab("lwf")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer ${
-              activeTab === "lwf"
-                ? "bg-blue-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-[#00234a]"
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>Labour Welfare Fund (LWF)</span>
-          </button>
+        {/* 4 Segmented Pill Tabs */}
+        <div className="flex justify-center">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => switchTab("component")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "component"
+                  ? "bg-[#153E63] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-[#153E63]"
+              }`}
+            >
+              <Layers className="h-4 w-4" />
+              <span>Salary Component</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab("setting")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "setting"
+                  ? "bg-[#153E63] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-[#153E63]"
+              }`}
+            >
+              <Percent className="h-4 w-4" />
+              <span>Salary Setting</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab("pt")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "pt"
+                  ? "bg-[#153E63] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-[#153E63]"
+              }`}
+            >
+              <Scale className="h-4 w-4" />
+              <span>Professional Tax Slab</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab("lwf")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition cursor-pointer ${
+                activeTab === "lwf"
+                  ? "bg-[#153E63] text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-[#153E63]"
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>Labour Welfare Fund (LWF)</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Active Tab Content */}
-      <div className="rounded-[24px] border border-white/70 bg-white/80 p-4 shadow-sm backdrop-blur-xl">
-        {activeTab === "component" && <SalaryComponentMaster />}
-        {activeTab === "setting" && <SalarySettingMaster />}
-        {activeTab === "pt" && <ProfessionalTaxMaster />}
-        {activeTab === "lwf" && <LabourWelfareFundMaster isEmbedded={true} />}
+        {/* Active Tab Content */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {activeTab === "component" && <SalaryComponentMaster />}
+          {activeTab === "setting" && <SalarySettingMaster />}
+          {activeTab === "pt" && <ProfessionalTaxMaster />}
+          {activeTab === "lwf" && <LabourWelfareFundMaster isEmbedded={true} />}
+        </div>
       </div>
     </div>
   );

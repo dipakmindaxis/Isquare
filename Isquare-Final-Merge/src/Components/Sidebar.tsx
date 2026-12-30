@@ -31,7 +31,6 @@ import {
   ClipboardCheck,
   Laptop,
   Scale,
-  Landmark,
   Percent,
   Wallet,
   Briefcase,
@@ -164,24 +163,26 @@ const masterMenu: MenuItem = {
       label: "Salary Management",
       to: "/masters/salary-management",
     },
-    {
-      icon: <Layers />,
-      label: "Salary Component Master",
-      to: "/masters/salary-components",
-      formName: "SalaryComponent",
-    },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Layers />,
+    //   label: "Salary Component Master",
+    //   to: "/masters/salary-components",
+    //   formName: "SalaryComponent",
+    // },
     {
       icon: <Scale />,
       label: "Statutory Master",
       to: "/masters/statutory",
       formName: "StatutorySetting",
     },
-    {
-      icon: <Landmark />,
-      label: "Professional Tax Master",
-      to: "/masters/professional-tax",
-      formName: "ProfessionalTaxSlab",
-    },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Landmark />,
+    //   label: "Professional Tax Master",
+    //   to: "/masters/professional-tax",
+    //   formName: "ProfessionalTaxSlab",
+    // },
     {
       icon: <Percent />,
       label: "Income Tax Slab Master",
@@ -205,12 +206,13 @@ const masterMenu: MenuItem = {
       label: "WeekOff Master",
       to: "/masters/week-offs",
     },
-    {
-      icon: <Sliders />,
-      label: "Salary Setting",
-      to: "/masters/salary-settings",
-      formName: "SalarySettingPercentage",
-    },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Sliders />,
+    //   label: "Salary Setting",
+    //   to: "/masters/salary-settings",
+    //   formName: "SalarySettingPercentage",
+    // },
     {
       icon: <ShieldCheck />,
       label: "Employee Statutory",

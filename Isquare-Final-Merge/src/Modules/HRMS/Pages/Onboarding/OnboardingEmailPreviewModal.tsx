@@ -140,13 +140,13 @@ const OnboardingEmailPreviewModal: React.FC<OnboardingEmailPreviewModalProps> = 
           <div className="flex items-center gap-2.5">
             <Mail className="h-5 w-5 text-[#FF7900]" />
             <div>
-              <h3 className="text-lg font-bold text-[#00234a]">
+              <h3 className="text-lg font-bold text-[#153E63]">
                 Onboarding Completion Email
               </h3>
               {record && (
                 <p className="text-xs text-slate-500">
                   {record.employeeName} ({record.employeeCode}) &bull; Status:{" "}
-                  <span className="font-semibold text-[#00234a]">
+                  <span className="font-semibold text-[#153E63]">
                     {record.emailStatus}
                   </span>
                 </p>
@@ -165,7 +165,7 @@ const OnboardingEmailPreviewModal: React.FC<OnboardingEmailPreviewModalProps> = 
         <div className="flex-1 overflow-y-auto p-6">
           {isLoading ? (
             <div className="py-12 text-center text-slate-500">
-              <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
+              <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
               Loading email details...
             </div>
           ) : !record ? (
@@ -243,7 +243,7 @@ const OnboardingEmailPreviewModal: React.FC<OnboardingEmailPreviewModalProps> = 
                 type="button"
                 disabled={isSaving || isSending}
                 onClick={handleSave}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#00234a] bg-white px-4 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#153E63] bg-white px-4 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
               >
                 {isSaving ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -256,7 +256,7 @@ const OnboardingEmailPreviewModal: React.FC<OnboardingEmailPreviewModalProps> = 
                 type="button"
                 disabled={isSaving || isSending}
                 onClick={handleSend}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#00234a] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#153E63] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
               >
                 {isSending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

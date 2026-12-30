@@ -122,7 +122,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
       <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <h3 className="text-lg font-bold text-[#00234a]">
+          <h3 className="text-lg font-bold text-[#153E63]">
             {mode === "add"
               ? "Add Labour Welfare Fund (LWF)"
               : mode === "edit"
@@ -175,7 +175,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
                 disabled={isView}
                 value={employeeContribution}
                 onChange={(e) => setEmployeeContribution(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
               />
             </div>
 
@@ -190,7 +190,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
                 disabled={isView}
                 value={employerContribution}
                 onChange={(e) => setEmployerContribution(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
               />
             </div>
           </div>
@@ -226,7 +226,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
                 value={deductionMonth}
                 onChange={(e) => setDeductionMonth(e.target.value)}
                 placeholder="e.g., June, December"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#153E63] focus:bg-white disabled:bg-slate-50"
               />
             </div>
           </div>
@@ -237,7 +237,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
               disabled={isView}
               checked={isActive}
               onChange={(e) => setIsActive(e.target.checked)}
-              className="h-4 w-4 rounded accent-blue-600"
+              className="h-4 w-4 rounded accent-[#153E63]"
             />
             <span>Active</span>
           </label>
@@ -254,7 +254,7 @@ const LabourWelfareFundModal: React.FC<LabourWelfareFundModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-bold text-white hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
               >
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{isSaving ? "Saving..." : "Save LWF"}</span>
