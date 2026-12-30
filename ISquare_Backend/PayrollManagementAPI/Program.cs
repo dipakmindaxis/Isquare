@@ -42,7 +42,6 @@ using CompanyPlatform.CRM.Services.CompanyTimeline;
 using CompanyPlatform.CRM.Services.CompanyVisit;
 using CompanyPlatform.CRM.Services.ContactType;
 using CompanyPlatform.CRM.Services.Customer;
-using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.CustomerArea;
 using CompanyPlatform.CRM.Services.CustomerCategory;
 using CompanyPlatform.CRM.Services.CustomerSource;
@@ -55,6 +54,7 @@ using CompanyPlatform.CRM.Services.Enquiry;
 using CompanyPlatform.CRM.Services.FollowUp;
 using CompanyPlatform.CRM.Services.History;
 using CompanyPlatform.CRM.Services.Industry;
+using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.InvoiceItem;
 using CompanyPlatform.CRM.Services.InvoicePayment;
 using CompanyPlatform.CRM.Services.InvoiceService;
@@ -97,9 +97,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using PayrollManagementAPI.Services.LoanMaster;
 using OfficeOpenXml;
 using PayrollManagementAPI.Services.AssetMaster;
+using PayrollManagementAPI.Services.Attendance;
+using PayrollManagementAPI.Services.AttendanceRegularization;
 using PayrollManagementAPI.Services.Calendar;
 using PayrollManagementAPI.Services.Department;
 using PayrollManagementAPI.Services.Designation;
@@ -109,23 +110,23 @@ using PayrollManagementAPI.Services.EmployeeBankDetails;
 using PayrollManagementAPI.Services.EmployeeDocument;
 using PayrollManagementAPI.Services.EmployeeDocuments;
 using PayrollManagementAPI.Services.EmployeeStatutoryDetails;
+using PayrollManagementAPI.Services.ExitChecklistMaster;
 using PayrollManagementAPI.Services.ExpenseType;
 using PayrollManagementAPI.Services.Holiday;
 using PayrollManagementAPI.Services.IncomeTaxSlab;
+using PayrollManagementAPI.Services.LabourWelfareFund;
 using PayrollManagementAPI.Services.LeaveAllocation;
 using PayrollManagementAPI.Services.LeaveCreditLedger;
 using PayrollManagementAPI.Services.LeaveDetails;
 using PayrollManagementAPI.Services.LeaveType;
+using PayrollManagementAPI.Services.LoanMaster;
 using PayrollManagementAPI.Services.Onboarding;
-using PayrollManagementAPI.Services.Attendance;
-using PayrollManagementAPI.Services.AttendanceRegularization;
-using PayrollManagementAPI.Services.LabourWelfareFund;
-using PayrollManagementAPI.Services.SalaryStructure;
 using PayrollManagementAPI.Services.OutdoorDuty;
 using PayrollManagementAPI.Services.ProfessionalTaxSlab;
 using PayrollManagementAPI.Services.Role;
 using PayrollManagementAPI.Services.SalaryComponent;
 using PayrollManagementAPI.Services.SalarySettingPercentage;
+using PayrollManagementAPI.Services.SalaryStructure;
 using PayrollManagementAPI.Services.StatutorySetting;
 using PayrollManagementAPI.Services.WeekOff;
 using PayrollManagementAPI.Services.Worklocation;
@@ -234,6 +235,10 @@ builder.Services.AddSwaggerGen(options =>
     });
     options.OperationFilter<SecurityRequirementsOperationFilter>();
 });
+
+builder.Services.AddScoped<
+    IExitChecklistMasterService,
+    ExitChecklistMasterService>();
 
 
 

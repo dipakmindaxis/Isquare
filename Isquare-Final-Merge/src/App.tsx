@@ -10,7 +10,7 @@ import AccessControlManagement from "./Modules/HRMS/Pages/Masters/AccessControl/
 import Designation from "./Modules/HRMS/Pages/Masters/Designation/Designation";
 import Departments from "./Modules/HRMS/Pages/Masters/Department/Departments";
 import MultiLocation from "./Modules/HRMS/Pages/Location/MultiLocation";
-
+import ChecklistPage from "./Modules/HRMS/Pages/ExitChecklist/ChecklistPage";
 import BasicMasters from "./Modules/HRMS/Pages/Masters/BasicMasters/BasicMastersPage";
 import LeaveTypeMaster from "./Modules/HRMS/Pages/Masters/LeaveType/LeaveTypeMaster";
 import OnboardingChecklistMaster from "./Modules/HRMS/Pages/Masters/OnboardingChecklist/OnboardingChecklistMaster";
@@ -355,6 +355,14 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
+      {
+  path: "masters/exit-checklist",
+  element: (
+    <PermissionProtectedRoute formName="ExitChecklistMaster">
+      <ChecklistPage />
+    </PermissionProtectedRoute>
+  ),
+},
     ],
   },
   {
@@ -892,6 +900,8 @@ const router = createBrowserRouter([
       { path: "/employee", element: <EmployeeMaster /> },
       { path: "/master/employee", element: <EmployeeMaster /> },
       { path: "/master/employees", element: <EmployeeMaster /> },
+      
+  
     ],
   },
 

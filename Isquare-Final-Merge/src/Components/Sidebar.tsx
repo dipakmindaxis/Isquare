@@ -28,7 +28,6 @@ import {
   History,
   CalendarOff,
   Calendar,
-  CalendarCheck,
   ClipboardCheck,
   Laptop,
   Scale,
@@ -224,12 +223,12 @@ const masterMenu: MenuItem = {
     //   to: "/masters/leave-allocation",
     //   formName: "LeaveAllocation",
     // },
-    {
-      icon: <Flag />,
-      label: "Priority Master",
-      to: "/rsm/master/priority",
-      formName: "PriorityMaster",
-    },
+{
+  icon: <ClipboardCheck />,
+  label: "Exit Checklist Master",
+  to: "/masters/exit-checklist",
+  formName: "ExitChecklistMaster",
+},
   ],
 };
 
