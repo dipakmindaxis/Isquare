@@ -102,9 +102,9 @@ const Advances: React.FC = () => {
     try {
       if (activeTab === "repayment-history") {
         const res = await getMyRepayments(page, pageSize);
-        setRepayments(res.items);
-        setTotalPages(Math.max(1, res.totalPages));
-        setTotalCount(res.totalCount);
+        setRepayments(Array.isArray(res?.items) ? res.items : []);
+        setTotalPages(Math.max(1, Number(res?.totalPages) || 1));
+        setTotalCount(Number(res?.totalCount) || 0);
         return;
       }
 
@@ -126,10 +126,14 @@ const Advances: React.FC = () => {
                     ? statusFilter || "Disbursed"
                     : statusFilter || undefined,
               });
-      setItems(res.items);
-      setTotalPages(Math.max(1, res.totalPages));
-      setTotalCount(res.totalCount);
+      setItems(Array.isArray(res?.items) ? res.items : []);
+      setTotalPages(Math.max(1, Number(res?.totalPages) || 1));
+      setTotalCount(Number(res?.totalCount) || 0);
     } catch (err) {
+      setItems([]);
+      setRepayments([]);
+      setTotalPages(1);
+      setTotalCount(0);
       toast.error(extractAdvanceError(err, "Failed to load advances."));
     } finally {
       setIsLoading(false);

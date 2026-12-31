@@ -1,6 +1,6 @@
 //const BASE_URL = "https://localhost:7296/api";
 //const BASE_URL = "https://sama9890-001-site1.jtempurl.com/api";
-const BASE_URL = "https://localhost:44363/api";
+const BASE_URL = "https://localhost:44380/api";
 //const BASE_URL = "https://localhost:7296/api";
 //const BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
 
@@ -18,6 +18,7 @@ export interface ApiEndpoints {
   WorkLocations: string;
   Departments: string;
   Designations: string;
+  Advances: string;
   Roles: string;
   AccessControl: string;
   ExitChecklistMaster: string;
@@ -135,6 +136,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   ProfessionalTaxSlab: `${BASE_URL}/ProfessionalTaxSlab`,
   IncomeTaxSlab: `${BASE_URL}/IncomeTaxSlab`,
   LoanMaster: `${BASE_URL}/loan-master`,
+  Advances: `${BASE_URL}/advances`,
   Holiday: `${BASE_URL}/Holiday`,
   WeekOffs: `${BASE_URL}/week-offs`,
   Sector: `${BASE_URL}/Sector`,
