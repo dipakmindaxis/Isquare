@@ -110,6 +110,12 @@ const mainMenuLinks: MenuItem[] = [
     to: "/leave-requests",
   },
   {
+    icon: <Wallet />,
+    label: "Advances",
+    to: "/advances",
+    formName: "AdvanceManagement",
+  },
+  {
     icon: <ClipboardCheck />,
     label: "Onboarding",
     to: "/onboarding",

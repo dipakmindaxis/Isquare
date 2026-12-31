@@ -27,6 +27,8 @@ import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/Sala
 import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
+import Advances from "./Modules/HRMS/Pages/Advance/Advances";
+import AdvanceDetailsPage from "./Modules/HRMS/Pages/Advance/AdvanceDetailsPage";
 import OnboardingPage from "./Modules/HRMS/Pages/Onboarding/OnboardingPage";
 import MyOnboardingPage from "./Modules/HRMS/Pages/Onboarding/MyOnboardingPage";
 import OnboardingEmailHistoryPage from "./Modules/HRMS/Pages/Onboarding/OnboardingEmailHistoryPage";
@@ -284,6 +286,14 @@ const router = createBrowserRouter([
       {
         path: "leave-requests",
         element: <LeaveRequestPage />,
+      },
+      {
+        path: "advances",
+        element: <Advances />,
+      },
+      {
+        path: "advances/:id",
+        element: <AdvanceDetailsPage />,
       },
       {
         path: "onboarding",

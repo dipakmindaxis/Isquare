@@ -50,6 +50,14 @@ namespace CompanyPlatform.Core.Data
         public DbSet<AssignLeaveType> Tb_AssignLeaveTypes { get; set; }
         public DbSet<LeaveRequest> Tbl_LeaveRequests { get; set; }
         public DbSet<LeaveCreditLedger> Tbl_LeaveCreditLedger { get; set; }
+        public DbSet<Advance> Tbl_Advances { get; set; }
+        public DbSet<AdvanceInstallment> Tbl_AdvanceInstallments { get; set; }
+        public DbSet<AdvanceDisbursement> Tbl_AdvanceDisbursements { get; set; }
+        public DbSet<AdvanceRepayment> Tbl_AdvanceRepayments { get; set; }
+        public DbSet<AdvanceRepaymentAllocation> Tbl_AdvanceRepaymentAllocations { get; set; }
+        public DbSet<AdvanceSettings> Tbl_AdvanceSettings { get; set; }
+        public DbSet<AdvanceAuditHistory> Tbl_AdvanceAuditHistories { get; set; }
+        public DbSet<EmployeeExitAdvanceReview> Tbl_EmployeeExitAdvanceReviews { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.Onboarding> Tbl_Onboardings { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingChecklistMaster> Tbl_OnboardingChecklistMasters { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.EmployeeOnboardingChecklist> Tbl_EmployeeOnboardingChecklists { get; set; }
