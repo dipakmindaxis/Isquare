@@ -58,6 +58,9 @@ namespace CompanyPlatform.Core.Data
         public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceRegularization> Tbl_AttendanceRegularizations { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.LabourWelfareFund> Tbl_LabourWelfareFunds { get; set; }
         public DbSet<CompanyPlatform.Core.Models.CRM.SalaryStructure> Tbl_SalaryStructures { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.PayrollRun> Tbl_PayrollRuns { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.MonthlySalaryRecord> Tbl_MonthlySalaryRecords { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.Payslip> Tbl_Payslips { get; set; }
         public DbSet<Holiday> Tbl_Holidays { get; set; }
         public DbSet<Sector> Sectors { get; set; }
         public DbSet<WeekOff> WeekOffs { get; set; }
@@ -909,6 +912,36 @@ namespace CompanyPlatform.Core.Data
 
             builder.Entity<CompanyPlatform.Core.Models.CRM.SalaryStructure>()
                 .HasIndex(s => new { s.EmployeeID, s.EffectiveDate });
+
+            builder.Entity<MonthlySalaryRecord>()
+                .HasOne(m => m.Employee)
+                .WithMany()
+                .HasForeignKey(m => m.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<MonthlySalaryRecord>()
+                .HasOne(m => m.PayrollRun)
+                .WithMany(p => p.SalaryRecords)
+                .HasForeignKey(m => m.PayrollRunId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.Employee)
+                .WithMany()
+                .HasForeignKey(p => p.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.MonthlySalaryRecord)
+                .WithMany()
+                .HasForeignKey(p => p.MonthlySalaryRecordId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.PayrollRun)
+                .WithMany()
+                .HasForeignKey(p => p.PayrollRunId)
+                .OnDelete(DeleteBehavior.NoAction);
         }
     }
 }

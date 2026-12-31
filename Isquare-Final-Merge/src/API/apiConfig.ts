@@ -50,6 +50,8 @@ export interface ApiEndpoints {
   SalarySettingPercentage: string;
   LabourWelfareFund: string;
   SalaryStructure: string;
+  Payroll: string;
+  Payslip: string;
   LeaveAllocations: string;
   Calendar: string;
   Attendance: string;
@@ -138,6 +140,8 @@ export const API_ENDPOINTS: ApiEndpoints = {
   SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
   LabourWelfareFund: `${BASE_URL}/LabourWelfareFund`,
   SalaryStructure: `${BASE_URL}/SalaryStructure`,
+  Payroll: `${BASE_URL}/Payroll`,
+  Payslip: `${BASE_URL}/payslip`,
   LeaveAllocations: `${BASE_URL}/leave-allocations`,
   LeaveRequests: `${BASE_URL}/leave-requests`,
   Onboarding: `${BASE_URL}/onboarding`,
