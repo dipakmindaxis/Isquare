@@ -54,34 +54,88 @@ export const getAdvanceDashboardStats = async (): Promise<AdvanceDashboardStats>
   return res.data;
 };
 
+const normalizePagedResult = <T,>(
+  raw: unknown,
+  fallbackPage = 1,
+  fallbackPageSize = 10,
+): PagedResult<T> => {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw as T[],
+      totalCount: raw.length,
+      page: fallbackPage,
+      pageSize: fallbackPageSize,
+      totalPages: Math.max(1, Math.ceil(raw.length / fallbackPageSize)),
+    };
+  }
+
+  const obj =
+    raw && typeof raw === "object"
+      ? (raw as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+
+  const inner =
+    obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)
+      ? (obj.data as Record<string, unknown>)
+      : obj;
+
+  const rawItems =
+    inner.items ?? inner.Items ?? (Array.isArray(obj.data) ? obj.data : []);
+  const items = Array.isArray(rawItems) ? (rawItems as T[]) : [];
+
+  const totalCount = Number(
+    inner.totalCount ?? inner.TotalCount ?? items.length ?? 0,
+  );
+  const page = Number(inner.page ?? inner.Page ?? fallbackPage) || fallbackPage;
+  const pageSize =
+    Number(inner.pageSize ?? inner.PageSize ?? fallbackPageSize) ||
+    fallbackPageSize;
+  const totalPages = Math.max(
+    1,
+    Number(
+      inner.totalPages ??
+        inner.TotalPages ??
+        Math.ceil(totalCount / pageSize),
+    ) || 1,
+  );
+
+  return {
+    items,
+    totalCount: Number.isNaN(totalCount) ? 0 : totalCount,
+    page,
+    pageSize,
+    totalPages,
+  };
+};
+
 export const getMyAdvances = async (
   filter: AdvanceFilter = {},
 ): Promise<PagedResult<AdvanceListItem>> => {
-  const res = await apiClient.get<PagedResult<AdvanceListItem>>(
+  const res = await apiClient.get<unknown>(
     `${API_ENDPOINTS.Advances}/my`,
     { params: filter },
   );
-  return res.data;
+  return normalizePagedResult<AdvanceListItem>(res.data, filter.page, filter.pageSize);
 };
 
 export const getTeamApprovalAdvances = async (
   filter: AdvanceFilter = {},
 ): Promise<PagedResult<AdvanceListItem>> => {
-  const res = await apiClient.get<PagedResult<AdvanceListItem>>(
+  const res = await apiClient.get<unknown>(
     `${API_ENDPOINTS.Advances}/team-approvals`,
     { params: filter },
   );
-  return res.data;
+  return normalizePagedResult<AdvanceListItem>(res.data, filter.page, filter.pageSize);
 };
 
 export const getAllAdvances = async (
   filter: AdvanceFilter = {},
 ): Promise<PagedResult<AdvanceListItem>> => {
-  const res = await apiClient.get<PagedResult<AdvanceListItem>>(
+  const res = await apiClient.get<unknown>(
     API_ENDPOINTS.Advances,
     { params: filter },
   );
-  return res.data;
+  return normalizePagedResult<AdvanceListItem>(res.data, filter.page, filter.pageSize);
 };
 
 export const getAdvanceById = async (id: number): Promise<AdvanceDetail> => {
@@ -244,9 +298,9 @@ export const getMyRepayments = async (
   page = 1,
   pageSize = 10,
 ): Promise<PagedResult<AdvanceRepayment>> => {
-  const res = await apiClient.get<PagedResult<AdvanceRepayment>>(
+  const res = await apiClient.get<unknown>(
     `${API_ENDPOINTS.Advances}/my-repayments`,
     { params: { page, pageSize } },
   );
-  return res.data;
+  return normalizePagedResult<AdvanceRepayment>(res.data, page, pageSize);
 };
