@@ -34,6 +34,8 @@ import AttendancePage from "./Modules/HRMS/Pages/Attendance/AttendancePage";
 import OutdoorDutyPage from "./Modules/HRMS/Pages/OutdoorDuty/OutdoorDutyPage";
 import SalaryManagementMaster from "./Modules/HRMS/Pages/Masters/SalaryManagement/SalaryManagementMaster";
 import SalaryStructurePage from "./Modules/HRMS/Pages/SalaryStructure/SalaryStructurePage";
+import PayrollDashboard from "./Modules/HRMS/Pages/Payroll/PayrollDashboard";
+import PayslipsPage from "./Modules/HRMS/Pages/Payroll/PayslipsPage";
 import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
 import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
 import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
@@ -310,6 +312,14 @@ const router = createBrowserRouter([
       {
         path: "salary-structure",
         element: <SalaryStructurePage />,
+      },
+      {
+        path: "payroll-dashboard",
+        element: <PayrollDashboard />,
+      },
+      {
+        path: "payslips",
+        element: <PayslipsPage />,
       },
       {
         path: "outdoor",
