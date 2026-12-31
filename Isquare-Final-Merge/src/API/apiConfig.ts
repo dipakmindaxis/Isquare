@@ -20,6 +20,7 @@ export interface ApiEndpoints {
   Designations: string;
   Roles: string;
   AccessControl: string;
+  ExitChecklistMaster: string;
   Dashboard: string;
   EmployeeStatutoryDetails: string;
   EmployeeDocuments: string;
@@ -232,8 +233,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   EnquiryStages: `${BASE_URL}/EnquiryStage`,
   UnitOfMeasures: `${BASE_URL}/UnitOfMeasure`,
   LostReasons: `${BASE_URL}/LostReason`,
-
-  Levels: `${BASE_URL}/levels`,
+ExitChecklistMaster: `${BASE_URL}/ExitChecklistMaster`,  Levels: `${BASE_URL}/levels`,
   LevelMaster: `${BASE_URL}/level-master`,
   Task: `${BASE_URL}/Task`,
   Tasks: `${BASE_URL}/Task`,

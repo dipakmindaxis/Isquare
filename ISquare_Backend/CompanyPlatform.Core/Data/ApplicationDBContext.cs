@@ -30,6 +30,7 @@ namespace CompanyPlatform.Core.Data
         public DbSet<NonGSTInvoice> NonGSTInvoices { get; set; }
         public DbSet<NonGSTInvoiceItem> NonGSTInvoiceItems { get; set; }
 
+        public DbSet<ExitChecklistMaster> ExitChecklistMasters { get; set; }
 
         public DbSet<ProformaInvoice> ProformaInvoices { get; set; }
         public DbSet<ProformaInvoiceItem> ProformaInvoiceItems { get; set; }

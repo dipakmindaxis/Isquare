@@ -80,8 +80,8 @@ const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
     setEmployeeId(initialEmployeeId !== null ? initialEmployeeId : 0);
     setDate(defaultDate);
     setStatus(0);
-    setInTime("09:30");
-    setOutTime("18:00");
+    setInTime("");
+    setOutTime("");
     setNotes("");
     setAllowOverwrite(false);
     setContextRecord(null);
@@ -140,10 +140,15 @@ const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
       toast.error("Please confirm overwrite to update this record.");
       return;
     }
-    if (inTime && outTime && outTime <= inTime) {
-      toast.error("Out Time must be later than In Time.");
-      return;
-    }
+   if (
+  inTime &&
+  outTime &&
+  outTime <= inTime &&
+  !(inTime === "00:00" && outTime === "00:00")
+) {
+  toast.error("Out Time must be later than In Time.");
+  return;
+}
 
     setIsSaving(true);
     try {

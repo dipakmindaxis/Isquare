@@ -435,6 +435,26 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                 }
             }
 
+            var conflictingAttendances = await _context.Tbl_Attendance
+                .AsNoTracking()
+                .Where(a =>
+                    a.EmployeeID == request.EmployeeID &&
+                    !a.IsDeleted &&
+                    a.Date >= fromDate &&
+                    a.Date <= toDate &&
+                    (a.Status == AttendanceStatus.Present ||
+                     a.Status == AttendanceStatus.OutdoorDuty ||
+                     a.Status == AttendanceStatus.HalfDay ||
+                     a.InTime != null ||
+                     a.OutTime != null))
+                .Select(a => a.Date)
+                .ToListAsync();
+
+            foreach (var d in conflictingAttendances)
+            {
+                conflictingDates.Add(d.Date);
+            }
+
             if (!conflictingDates.Any())
             {
                 return new LeaveConflictDto
@@ -452,7 +472,7 @@ namespace PayrollManagementAPI.Services.LeaveDetails
                 HasConflict = true,
                 RequiresConflictConfirmation = true,
                 ConflictingDates = formatted,
-                Message = $"Approved Outdoor Duty exists on: {string.Join(", ", formatted)}. Confirm to approve this leave anyway."
+                Message = $"Existing Attendance / Approved Outdoor Duty conflict on: {string.Join(", ", formatted)}. Confirm to approve this leave anyway."
             };
         }
 
@@ -904,6 +924,24 @@ namespace PayrollManagementAPI.Services.LeaveDetails
             LeaveRequest request,
             int actorId)
         {
+            var autoOnLeaveRows = await _context.Tbl_Attendance
+                .Where(a =>
+                    a.EmployeeID == request.EmployeeID &&
+                    !a.IsDeleted &&
+                    a.Status == AttendanceStatus.OnLeave &&
+                    a.InTime == null &&
+                    a.OutTime == null &&
+                    a.Date >= request.FromDate.Date &&
+                    a.Date <= request.ToDate.Date &&
+                    a.Notes != null &&
+                    a.Notes.StartsWith("Auto-allocated On-Leave"))
+                .ToListAsync();
+
+            foreach (var row in autoOnLeaveRows)
+            {
+                row.IsDeleted = true;
+            }
+
             bool isCompOff = _ledgerService.IsCompOffLeaveType(request.LeaveType?.LeaveTypeName);
             if (isCompOff)
             {
