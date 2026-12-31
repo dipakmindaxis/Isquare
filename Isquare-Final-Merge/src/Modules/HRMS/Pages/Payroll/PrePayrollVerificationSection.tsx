@@ -43,6 +43,10 @@ const PrePayrollVerificationSection: React.FC<
   const pendingOdCount = verification
     ? verification.pendingOutdoorDutyCount
     : 0;
+  const hasBlockers =
+    !attendanceReady ||
+    !leaveReady ||
+    pendingOdCount > 0;
 
   const handleCompleteVerification = async () => {
     setIsSubmitting(true);
@@ -119,8 +123,13 @@ const PrePayrollVerificationSection: React.FC<
             </button>
             <button
               type="button"
-              disabled={isProcessed || isVerified || isSubmitting}
+              disabled={isProcessed || isVerified || isSubmitting || hasBlockers}
               onClick={() => setConfirmOpen(true)}
+              title={
+                hasBlockers
+                  ? "Resolve all pending attendance, leave, and OD items before completing verification."
+                  : undefined
+              }
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#153E63] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#103454] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
             >
               <ShieldCheck className="h-4 w-4" />
