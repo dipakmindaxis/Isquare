@@ -446,7 +446,7 @@ namespace PayrollManagementAPI.Services.Payroll
                 VerifiedBy = run?.VerifiedBy,
                 VerifiedAt = run?.VerifiedAt,
                 IsProcessed = false,
-                Employees = previewRows
+                Employees = new List<EmployeePayrollRowDto>()
             };
         }
 
@@ -538,6 +538,12 @@ namespace PayrollManagementAPI.Services.Payroll
         public async Task<PayrollVerificationSummaryDto> CompleteVerificationAsync(int month, int year, string? remarks, string verifiedBy)
         {
             ValidatePeriod(month, year);
+
+            var summary = await GetVerificationSummaryAsync(month, year);
+            if (!summary.AttendanceReady || !summary.LeaveReady || summary.PendingOutdoorDutyCount > 0)
+            {
+                throw new InvalidOperationException("Resolve all pending attendance, leave, and outdoor duty items before completing verification.");
+            }
 
             var run = await _context.Tbl_PayrollRuns
                 .FirstOrDefaultAsync(r => !r.IsDeleted && r.Month == month && r.Year == year);

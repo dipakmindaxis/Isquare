@@ -952,6 +952,17 @@ namespace CompanyPlatform.Core.Data
                 .HasForeignKey(p => p.PayrollRunId)
                 .OnDelete(DeleteBehavior.NoAction);
 
+            builder.Entity<AdvanceRepayment>()
+                .HasOne(r => r.Employee)
+                .WithMany()
+                .HasForeignKey(r => r.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<AdvanceRepaymentAllocation>()
+                .HasOne(a => a.AdvanceInstallment)
+                .WithMany()
+                .HasForeignKey(a => a.AdvanceInstallmentID)
+                .OnDelete(DeleteBehavior.NoAction);
             // ==========================================
             // Advance Management Module Configuration
             // ==========================================

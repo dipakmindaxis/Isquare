@@ -363,12 +363,13 @@ const PayrollDashboard: React.FC = () => {
           onRefresh={loadData}
         />
 
-        {/* Employee Payroll Table */}
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-[#153E63]">
-              Employee Payroll Summary
-            </h2>
+        {/* Employee Payroll Table — visible ONLY after Payroll is Run */}
+        {isProcessed && (
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-[#153E63]">
+                Employee Payroll Summary
+              </h2>
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -521,7 +522,8 @@ const PayrollDashboard: React.FC = () => {
             currentPage={safePage}
             setCurrentPage={setCurrentPage}
           />
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Breakdown Modal */}
