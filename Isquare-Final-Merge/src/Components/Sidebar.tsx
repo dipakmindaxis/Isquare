@@ -28,11 +28,9 @@ import {
   History,
   CalendarOff,
   Calendar,
-  CalendarCheck,
   ClipboardCheck,
   Laptop,
   Scale,
-  Landmark,
   Percent,
   Wallet,
   Briefcase,
@@ -55,6 +53,8 @@ export interface MenuItem {
   isHeader?: boolean;
   subMenu?: MenuItem[];
   adminOnly?: boolean;
+  employeeOnly?: boolean;
+
 }
 
 interface SidebarItemProps {
@@ -85,8 +85,14 @@ const mainMenuLinks: MenuItem[] = [
     formName: "OutdoorDuty",
   },
   {
+    icon: <Wallet />,
+    label: "Salary Structure",
+    to: "/salary-structure",
+    formName: "SalaryStructure",
+  },
+  {
     icon: <CalendarOff />,
-    label: "Leave Request",
+    label: "Leave Management",
     to: "/leave-requests",
   },
   {
@@ -132,7 +138,7 @@ const masterMenu: MenuItem = {
     },
     {
       icon: <CalendarOff />,
-      label: "Leave Type Master",
+      label: "Leave Master",
       to: "/masters/leave-types",
       formName: "LeaveType",
     },
@@ -148,30 +154,51 @@ const masterMenu: MenuItem = {
       to: "/masters/assets",
       formName: "AssetMaster",
     },
+  {
+  icon: <Receipt />,
+  label: "Expense Type Master",
+  to: "/masters/expense-types",
+  formName: "ExpenseType",
+  adminOnly: true,
+},
     {
-      icon: <Receipt />,
-      label: "Expense Type Master",
-      to: "/masters/expense-types",
-      formName: "ExpenseType",
-    },
+  icon: <Briefcase />,
+  label: "Expense Claim",
+  to: "/expense-claims",
+  employeeOnly: true,
+},
+
+{
+  icon: <ClipboardList />,
+  label: "Expense Claim Approval",
+  to: "/admin/expense-claims",
+  adminOnly: true,
+},
     {
       icon: <Layers />,
-      label: "Salary Component Master",
-      to: "/masters/salary-components",
-      formName: "SalaryComponent",
+      label: "Salary Management",
+      to: "/masters/salary-management",
     },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Layers />,
+    //   label: "Salary Component Master",
+    //   to: "/masters/salary-components",
+    //   formName: "SalaryComponent",
+    // },
     {
       icon: <Scale />,
       label: "Statutory Master",
       to: "/masters/statutory",
       formName: "StatutorySetting",
     },
-    {
-      icon: <Landmark />,
-      label: "Professional Tax Master",
-      to: "/masters/professional-tax",
-      formName: "ProfessionalTaxSlab",
-    },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Landmark />,
+    //   label: "Professional Tax Master",
+    //   to: "/masters/professional-tax",
+    //   formName: "ProfessionalTaxSlab",
+    // },
     {
       icon: <Percent />,
       label: "Income Tax Slab Master",
@@ -195,30 +222,31 @@ const masterMenu: MenuItem = {
       label: "WeekOff Master",
       to: "/masters/week-offs",
     },
-    {
-      icon: <Sliders />,
-      label: "Salary Setting",
-      to: "/masters/salary-settings",
-      formName: "SalarySettingPercentage",
-    },
+    // Merged inside Salary Management
+    // {
+    //   icon: <Sliders />,
+    //   label: "Salary Setting",
+    //   to: "/masters/salary-settings",
+    //   formName: "SalarySettingPercentage",
+    // },
     {
       icon: <ShieldCheck />,
       label: "Employee Statutory",
       to: "/masters/employee-statutory",
       formName: "EmployeeStatutory",
     },
-    {
-      icon: <CalendarCheck />,
-      label: "Leave Allocation",
-      to: "/masters/leave-allocation",
-      formName: "LeaveAllocation",
-    },
-    {
-      icon: <Flag />,
-      label: "Priority Master",
-      to: "/rsm/master/priority",
-      formName: "PriorityMaster",
-    },
+    // {
+    //   icon: <CalendarCheck />,
+    //   label: "Leave Allocation",
+    //   to: "/masters/leave-allocation",
+    //   formName: "LeaveAllocation",
+    // },
+{
+  icon: <ClipboardCheck />,
+  label: "Exit Checklist Master",
+  to: "/masters/exit-checklist",
+  formName: "ExitChecklistMaster",
+},
   ],
 };
 
@@ -597,6 +625,11 @@ export const Sidebar = ({ isOpen }: SidebarProps) => {
     );
   }, [user?.role]);
 
+  // ADD THIS CODE BELOW isAdmin
+console.log("Logged In User:", user);
+console.log("User Role:", user?.role);
+console.log("Is Admin:", isAdmin);
+
   const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
   const handleToggle = (label: string) => {
     setOpenMenuLabel((prev) => (prev === label ? null : label));
@@ -707,9 +740,12 @@ export const Sidebar = ({ isOpen }: SidebarProps) => {
 );
   
   const visibleMasterSub =
-    masterMenu.subMenu?.filter(
-      (l) => (!l.formName || hasPermission(l.formName, "CanView")) && (!l.adminOnly || isAdmin),
-    ) || [];
+  masterMenu.subMenu?.filter(
+    (l) =>
+      (!l.formName || hasPermission(l.formName, "CanView")) &&
+      (!l.adminOnly || isAdmin) &&
+      (!l.employeeOnly || !isAdmin),
+  ) || [];
 
  const visibleVmsMenu = getVisibleMenu(vmsMenuConfig);
 

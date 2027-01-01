@@ -20,6 +20,7 @@ export interface ApiEndpoints {
   Designations: string;
   Roles: string;
   AccessControl: string;
+  ExitChecklistMaster: string;
   Dashboard: string;
   EmployeeStatutoryDetails: string;
   EmployeeDocuments: string;
@@ -48,6 +49,8 @@ export interface ApiEndpoints {
   WeekOffs: string;
   Sector: string;
   SalarySettingPercentage: string;
+  LabourWelfareFund: string;
+  SalaryStructure: string;
   LeaveAllocations: string;
   Calendar: string;
   Attendance: string;
@@ -134,6 +137,8 @@ export const API_ENDPOINTS: ApiEndpoints = {
   WeekOffs: `${BASE_URL}/week-offs`,
   Sector: `${BASE_URL}/Sector`,
   SalarySettingPercentage: `${BASE_URL}/SalarySettingPercentage`,
+  LabourWelfareFund: `${BASE_URL}/LabourWelfareFund`,
+  SalaryStructure: `${BASE_URL}/SalaryStructure`,
   LeaveAllocations: `${BASE_URL}/leave-allocations`,
   LeaveRequests: `${BASE_URL}/leave-requests`,
   Onboarding: `${BASE_URL}/onboarding`,
@@ -188,6 +193,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   Call: `${BASE_URL}/Call`,
   Calls: `${BASE_URL}/Call`,
   Meeting: `${BASE_URL}/Meeting`,
+  ExpenseClaim: `${BASE_URL}/ExpenseClaim`,
   Meetings: `${BASE_URL}/Meeting`,
   Reminder: `${BASE_URL}/Reminder`,
   Reminders: `${BASE_URL}/Reminder`,
@@ -224,8 +230,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   EnquiryStages: `${BASE_URL}/EnquiryStage`,
   UnitOfMeasures: `${BASE_URL}/UnitOfMeasure`,
   LostReasons: `${BASE_URL}/LostReason`,
-
-  Levels: `${BASE_URL}/levels`,
+ExitChecklistMaster: `${BASE_URL}/ExitChecklistMaster`,  Levels: `${BASE_URL}/levels`,
   LevelMaster: `${BASE_URL}/level-master`,
   Task: `${BASE_URL}/Task`,
   Tasks: `${BASE_URL}/Task`,

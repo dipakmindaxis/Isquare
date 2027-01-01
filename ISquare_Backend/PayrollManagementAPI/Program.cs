@@ -11,6 +11,8 @@ using CompanyPlatform.Core.Services.Common;
 using CompanyPlatform.Core.Services.Companies;
 using CompanyPlatform.Core.Services.Department;
 using CompanyPlatform.Core.Services.Designation;
+using PayrollManagementAPI.Services.ExpenseClaim;
+
 using CompanyPlatform.Core.Services.Email;
 using CompanyPlatform.Core.Services.EmployeePFDetails;
 using CompanyPlatform.Core.Services.EmployeeTDSDetails;
@@ -42,7 +44,6 @@ using CompanyPlatform.CRM.Services.CompanyTimeline;
 using CompanyPlatform.CRM.Services.CompanyVisit;
 using CompanyPlatform.CRM.Services.ContactType;
 using CompanyPlatform.CRM.Services.Customer;
-using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.CustomerArea;
 using CompanyPlatform.CRM.Services.CustomerCategory;
 using CompanyPlatform.CRM.Services.CustomerSource;
@@ -55,6 +56,7 @@ using CompanyPlatform.CRM.Services.Enquiry;
 using CompanyPlatform.CRM.Services.FollowUp;
 using CompanyPlatform.CRM.Services.History;
 using CompanyPlatform.CRM.Services.Industry;
+using CompanyPlatform.CRM.Services.Inventory;
 using CompanyPlatform.CRM.Services.InvoiceItem;
 using CompanyPlatform.CRM.Services.InvoicePayment;
 using CompanyPlatform.CRM.Services.InvoiceService;
@@ -97,9 +99,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using PayrollManagementAPI.Services.LoanMaster;
 using OfficeOpenXml;
 using PayrollManagementAPI.Services.AssetMaster;
+using PayrollManagementAPI.Services.Attendance;
+using PayrollManagementAPI.Services.AttendanceRegularization;
 using PayrollManagementAPI.Services.Calendar;
 using PayrollManagementAPI.Services.Department;
 using PayrollManagementAPI.Services.Designation;
@@ -109,20 +112,24 @@ using PayrollManagementAPI.Services.EmployeeBankDetails;
 using PayrollManagementAPI.Services.EmployeeDocument;
 using PayrollManagementAPI.Services.EmployeeDocuments;
 using PayrollManagementAPI.Services.EmployeeStatutoryDetails;
+using PayrollManagementAPI.Services.ExitChecklistMaster;
+using PayrollManagementAPI.Services.ExpenseClaim;
 using PayrollManagementAPI.Services.ExpenseType;
 using PayrollManagementAPI.Services.Holiday;
 using PayrollManagementAPI.Services.IncomeTaxSlab;
+using PayrollManagementAPI.Services.LabourWelfareFund;
 using PayrollManagementAPI.Services.LeaveAllocation;
+using PayrollManagementAPI.Services.LeaveCreditLedger;
 using PayrollManagementAPI.Services.LeaveDetails;
 using PayrollManagementAPI.Services.LeaveType;
+using PayrollManagementAPI.Services.LoanMaster;
 using PayrollManagementAPI.Services.Onboarding;
-using PayrollManagementAPI.Services.Attendance;
-using PayrollManagementAPI.Services.AttendanceRegularization;
 using PayrollManagementAPI.Services.OutdoorDuty;
 using PayrollManagementAPI.Services.ProfessionalTaxSlab;
 using PayrollManagementAPI.Services.Role;
 using PayrollManagementAPI.Services.SalaryComponent;
 using PayrollManagementAPI.Services.SalarySettingPercentage;
+using PayrollManagementAPI.Services.SalaryStructure;
 using PayrollManagementAPI.Services.StatutorySetting;
 using PayrollManagementAPI.Services.WeekOff;
 using PayrollManagementAPI.Services.Worklocation;
@@ -232,6 +239,10 @@ builder.Services.AddSwaggerGen(options =>
     options.OperationFilter<SecurityRequirementsOperationFilter>();
 });
 
+builder.Services.AddScoped<
+    IExitChecklistMasterService,
+    ExitChecklistMasterService>();
+
 
 
 
@@ -270,18 +281,23 @@ builder.Services.AddScoped<IAssetMasterService, AssetMasterService>();
 builder.Services.AddScoped<IOutdoorDutyService, OutdoorDutyService>();
 builder.Services.AddScoped<ILeaveTypeService, LeaveTypeService>();
 builder.Services.AddScoped<ILeaveAllocationService, LeaveAllocationService>();
+builder.Services.AddScoped<ILeaveCreditLedgerService, LeaveCreditLedgerService>();
 builder.Services.AddScoped<ILeaveRequestService, LeaveRequestService>();
 builder.Services.AddScoped<ISalaryComponentService, SalaryComponentService>();
 builder.Services.AddScoped<IProfessionalTaxSlabService, ProfessionalTaxSlabService>();
 builder.Services.AddScoped<ISalarySettingPercentageService, SalarySettingPercentageService>();
 builder.Services.AddScoped<IOnboardingService, OnboardingService>();
 builder.Services.AddScoped<IOnboardingChecklistMasterService, OnboardingChecklistMasterService>();
+
+
 builder.Services.AddScoped<ICalendarService, CalendarService>();
 builder.Services.AddScoped<IHolidayService, HolidayService>();
 builder.Services.AddScoped<IWeekOffService, WeekOffService>();
 builder.Services.AddScoped<IAttendanceLocationLogService, AttendanceLocationLogService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IAttendanceRegularizationService, AttendanceRegularizationService>();
+builder.Services.AddScoped<ILabourWelfareFundService, LabourWelfareFundService>();
+builder.Services.AddScoped<ISalaryStructureService, SalaryStructureService>();
 builder.Services.AddHostedService<AttendanceBackgroundWorker>();
 builder.Services.AddScoped(typeof(IRepositories<>), typeof(Repositories<>));
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -302,7 +318,9 @@ builder.Services.AddScoped<IActivityTypeService, ActivityTypeService>();
 builder.Services.AddScoped<IActivityLogService, ActivityLogService>();
 builder.Services.AddScoped<ISalesActivityService, SalesActivityService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
-
+builder.Services.AddScoped<
+    IExpenseClaimService,
+    ExpenseClaimService>();
 
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<ITaskCommentService, TaskCommentService>();

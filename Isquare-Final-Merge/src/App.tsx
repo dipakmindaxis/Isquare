@@ -10,7 +10,7 @@ import AccessControlManagement from "./Modules/HRMS/Pages/Masters/AccessControl/
 import Designation from "./Modules/HRMS/Pages/Masters/Designation/Designation";
 import Departments from "./Modules/HRMS/Pages/Masters/Department/Departments";
 import MultiLocation from "./Modules/HRMS/Pages/Location/MultiLocation";
-
+import ChecklistPage from "./Modules/HRMS/Pages/ExitChecklist/ChecklistPage";
 import BasicMasters from "./Modules/HRMS/Pages/Masters/BasicMasters/BasicMastersPage";
 import LeaveTypeMaster from "./Modules/HRMS/Pages/Masters/LeaveType/LeaveTypeMaster";
 import OnboardingChecklistMaster from "./Modules/HRMS/Pages/Masters/OnboardingChecklist/OnboardingChecklistMaster";
@@ -25,6 +25,11 @@ import HolidayMaster from "./Modules/HRMS/Pages/Masters/Holiday/HolidayMaster";
 import WeekOffMaster from "./Modules/HRMS/Pages/Masters/WeekOff/WeekOffMaster";
 import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/SalarySettingMaster";
 import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
+
+import AdminExpenseClaimPage from "./Modules/HRMS/Pages/Masters/ExpenseClaim/Admin/AdminExpenseClaimPage";
+import ExpenseClaimPage from "./Modules/HRMS/Pages/Masters/ExpenseClaim/ExpenseClaimPage";
+import AddEditExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/AddEditExpenseClaim";
+import ViewExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/ViewExpenseClaim";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
 import OnboardingPage from "./Modules/HRMS/Pages/Onboarding/OnboardingPage";
@@ -32,6 +37,8 @@ import MyOnboardingPage from "./Modules/HRMS/Pages/Onboarding/MyOnboardingPage";
 import OnboardingEmailHistoryPage from "./Modules/HRMS/Pages/Onboarding/OnboardingEmailHistoryPage";
 import AttendancePage from "./Modules/HRMS/Pages/Attendance/AttendancePage";
 import OutdoorDutyPage from "./Modules/HRMS/Pages/OutdoorDuty/OutdoorDutyPage";
+import SalaryManagementMaster from "./Modules/HRMS/Pages/Masters/SalaryManagement/SalaryManagementMaster";
+import SalaryStructurePage from "./Modules/HRMS/Pages/SalaryStructure/SalaryStructurePage";
 import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
 import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
 import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
@@ -202,6 +209,27 @@ const router = createBrowserRouter([
         ),
       },
       {
+  path: "expense-claims",
+  element: <ExpenseClaimPage />,
+},
+{
+  path: "expense-claims/add",
+  element: <AddEditExpenseClaim />,
+},
+{
+  path: "expense-claims/edit/:id",
+  element: <AddEditExpenseClaim />,
+},
+{
+  path: "expense-claims/view/:id",
+  element: <ViewExpenseClaim />,
+},
+
+{
+  path: "admin/expense-claims",
+  element: <AdminExpenseClaimPage />,
+},
+      {
         path: "masters/salary-components",
         element: (
           <PermissionProtectedRoute formName="SalaryComponent">
@@ -302,6 +330,14 @@ const router = createBrowserRouter([
         element: <OutdoorDutyPage />,
       },
       {
+        path: "masters/salary-management",
+        element: <SalaryManagementMaster />,
+      },
+      {
+        path: "salary-structure",
+        element: <SalaryStructurePage />,
+      },
+      {
         path: "outdoor",
         element: <OutdoorDutyPage />,
       },
@@ -345,6 +381,14 @@ const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
+      {
+  path: "masters/exit-checklist",
+  element: (
+    <PermissionProtectedRoute formName="ExitChecklistMaster">
+      <ChecklistPage />
+    </PermissionProtectedRoute>
+  ),
+},
     ],
   },
   {
@@ -882,6 +926,8 @@ const router = createBrowserRouter([
       { path: "/employee", element: <EmployeeMaster /> },
       { path: "/master/employee", element: <EmployeeMaster /> },
       { path: "/master/employees", element: <EmployeeMaster /> },
+      
+  
     ],
   },
 
