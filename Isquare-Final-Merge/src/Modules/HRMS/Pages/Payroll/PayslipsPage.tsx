@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import axios from "axios";
 import {
   AlertCircle,
   Download,
   Eye,
   FileCheck,
   FileText,
+  Loader2,
   Mail,
   Search,
   Sparkles,
@@ -47,63 +49,136 @@ const formatInr = (val: number): string =>
   `₹ ${val.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 const printPayslipHtml = (detail: PayslipDetail, monthLabel: string) => {
-  const win = window.open("", "_blank", "width=850,height=950");
+  const win = window.open("", "_blank", "width=900,height=950");
   if (!win) {
     toast.error("Please allow popups to download/print the payslip PDF.");
     return;
   }
 
-  const earningsRows = detail.earnings
-    .map(
-      (e) =>
-        `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0">${e.name}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right">₹ ${e.amount.toFixed(2)}</td></tr>`,
-    )
-    .join("");
+  const fmtAmt = (n: number | null) => {
+    const val = typeof n === "number" && !Number.isNaN(n) ? n : 0;
+    return val.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  };
+  const fmtCur = (n: number | null) => {
+    const val = typeof n === "number" && !Number.isNaN(n) ? n : 0;
+    return `₹${val.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+  const doj = detail.dateOfJoining
+    ? new Date(detail.dateOfJoining).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    })
+    : "-";
 
-  const deductionRows = detail.deductions
-    .map(
-      (d) =>
-        `<tr><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0">${d.name}</td><td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right">₹ ${d.amount.toFixed(2)}</td></tr>`,
-    )
+  const totalRows = Math.max(detail.earnings.length, detail.deductions.length, 3);
+  const bodyRows = Array.from({ length: totalRows })
+    .map((_, idx) => {
+      const e = idx < detail.earnings.length ? detail.earnings[idx] : null;
+      const d = idx < detail.deductions.length ? detail.deductions[idx] : null;
+      return `<tr>
+        <td style="padding:5px 8px;border:1px solid #334155">${e ? e.name : ""}</td>
+        <td style="padding:5px 8px;border:1px solid #334155;text-align:right">${e ? fmtAmt(typeof e.fullAmount === "number" ? e.fullAmount : e.amount) : ""}</td>
+        <td style="padding:5px 8px;border:1px solid #334155;text-align:right">${e ? fmtAmt(e.amount) : ""}</td>
+        <td style="padding:5px 8px;border:1px solid #334155">${d ? d.name : ""}</td>
+        <td style="padding:5px 8px;border:1px solid #334155;text-align:right">${d ? fmtAmt(d.amount) : ""}</td>
+      </tr>`;
+    })
     .join("");
 
   win.document.write(`
     <html><head><title>${detail.payslipNumber}</title></head>
-    <body style="font-family:Arial,sans-serif;padding:28px;color:#1e293b">
-      <div style="text-align:center;border-bottom:2px solid #FF7900;padding-bottom:10px">
-        <h2 style="margin:0;color:#153E63">${detail.companyName}</h2>
-        <p style="margin:4px 0 0;font-size:12px;color:#64748b">${detail.companyAddress || ""}</p>
-        <p style="margin:8px 0 0;font-size:13px;font-weight:bold;color:#FF7900">PAYSLIP — ${monthLabel}</p>
+    <body style="font-family:Arial,sans-serif;padding:28px;color:#0f172a;background:#fff">
+      <div style="text-align:center">
+        <h2 style="margin:0;font-size:17px;letter-spacing:0.4px">SALARY SLIP FOR THE MONTH OF ${monthLabel.toUpperCase()}</h2>
+        <p style="margin:4px 0 0;font-size:13px;font-weight:bold">${detail.companyName}</p>
+        ${detail.companyAddress ? `<p style="margin:2px 0 0;font-size:11px;color:#475569">${detail.companyAddress}</p>` : ""}
       </div>
-      <div style="display:flex;justify-content:space-between;margin:16px 0;font-size:12px">
-        <div>
-          <p><b>Employee:</b> ${detail.employeeName} (${detail.employeeCode})</p>
-          <p><b>Department:</b> ${detail.departmentName}</p>
-          <p><b>Designation:</b> ${detail.designationName}</p>
+      <hr style="margin:16px 0;border:0;border-top:1px solid #cbd5e1" />
+      <table style="width:100%;font-size:12px;border-collapse:collapse">
+        <tr>
+          <td style="vertical-align:top;width:50%;padding-right:16px">
+            <p style="margin:3px 0"><b>Employee Name:</b> ${detail.employeeName}</p>
+            <p style="margin:3px 0"><b>Employee Id:</b> ${detail.employeeCode}</p>
+            <p style="margin:3px 0"><b>Designation:</b> ${detail.designationName}</p>
+            <p style="margin:3px 0"><b>Work Location:</b> ${detail.workLocationName || "-"}</p>
+            <p style="margin:3px 0"><b>Date Joined:</b> ${doj}</p>
+          </td>
+          <td style="vertical-align:top;width:50%;padding-left:16px">
+            <p style="margin:3px 0"><b>PAN Number:</b> ${detail.panNumber || "-"}</p>
+            <p style="margin:3px 0"><b>UAN:</b> ${detail.uanNumber || "-"}</p>
+            <p style="margin:3px 0"><b>PF Number:</b> ${detail.pfNumber || "-"}</p>
+            <p style="margin:3px 0"><b>ESI Number:</b> ${detail.esiNumber || "-"}</p>
+            <p style="margin:3px 0"><b>Bank Account Number:</b> ${detail.bankAccountNumber || "-"}</p>
+            <p style="margin:3px 0"><b>Bank Name:</b> ${detail.bankName || "-"}</p>
+            <p style="margin:3px 0"><b>Payable Days:</b> ${detail.payableDays} Days</p>
+          </td>
+        </tr>
+      </table>
+      <hr style="margin:16px 0;border:0;border-top:1px solid #cbd5e1" />
+      <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:center">
+        <thead>
+          <tr>
+            <th style="border:1px solid #334155;padding:6px">Present Days</th>
+            <th style="border:1px solid #334155;padding:6px">Absent Days</th>
+            <th style="border:1px solid #334155;padding:6px">Half Days</th>
+            <th style="border:1px solid #334155;padding:6px">Leaves</th>
+            <th style="border:1px solid #334155;padding:6px">OT Hours</th>
+            <th style="border:1px solid #334155;padding:6px">Total Fine Hours</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="border:1px solid #334155;padding:6px">${detail.presentDays ?? 0}</td>
+            <td style="border:1px solid #334155;padding:6px">${detail.absentDays ?? detail.lopDays ?? 0}</td>
+            <td style="border:1px solid #334155;padding:6px">${detail.halfDays ?? 0}</td>
+            <td style="border:1px solid #334155;padding:6px">${detail.paidLeaveDays ?? 0}</td>
+            <td style="border:1px solid #334155;padding:6px">${detail.otHours || "0 Mins"}</td>
+            <td style="border:1px solid #334155;padding:6px">${detail.totalFineHours || "00:00 Hrs"}</td>
+          </tr>
+        </tbody>
+      </table>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:14px">
+        <thead>
+          <tr>
+            <th style="border:1px solid #334155;padding:6px 8px;text-align:left">Earnings</th>
+            <th style="border:1px solid #334155;padding:6px 8px;text-align:right">Full</th>
+            <th style="border:1px solid #334155;padding:6px 8px;text-align:right">Earned Wages</th>
+            <th style="border:1px solid #334155;padding:6px 8px;text-align:left">Deductions</th>
+            <th style="border:1px solid #334155;padding:6px 8px;text-align:right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+          <tr>
+            <td style="border:1px solid #334155;padding:6px 8px;font-weight:bold">Fixed Gross</td>
+            <td style="border:1px solid #334155;padding:6px 8px;text-align:right;font-weight:bold">₹${fmtAmt(detail.grossSalary)}</td>
+            <td style="border:1px solid #334155;padding:6px 8px"></td>
+            <td style="border:1px solid #334155;padding:6px 8px"></td>
+            <td style="border:1px solid #334155;padding:6px 8px"></td>
+          </tr>
+          <tr>
+            <td style="border:1px solid #334155;padding:6px 8px;font-weight:bold">Total Earnings</td>
+            <td style="border:1px solid #334155;padding:6px 8px"></td>
+            <td style="border:1px solid #334155;padding:6px 8px;text-align:right;font-weight:bold">${fmtCur(detail.totalEarnings)}</td>
+            <td style="border:1px solid #334155;padding:6px 8px;font-weight:bold">Total Deduction</td>
+            <td style="border:1px solid #334155;padding:6px 8px;text-align:right;font-weight:bold">${fmtCur(detail.totalDeductions)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="margin-top:16px;border:1px solid #334155">
+        <div style="display:flex;justify-content:space-between;padding:12px 14px">
+          <span style="font-size:15px;font-weight:bold">Total Net Payable</span>
+          <div style="text-align:right">
+            <div style="font-size:17px;font-weight:bold">${fmtCur(detail.netSalary)}</div>
+            <div style="font-size:11px;font-style:italic;color:#475569;margin-top:2px">${detail.netPayInWords}</div>
+          </div>
         </div>
-        <div>
-          <p><b>Payslip No:</b> ${detail.payslipNumber}</p>
-          <p><b>Payable Days:</b> ${detail.payableDays} / ${detail.totalDaysInMonth}</p>
-          <p><b>LOP Days:</b> ${detail.lopDays}</p>
+        <div style="border-top:1px solid #cbd5e1;padding:8px 14px;font-size:11px;color:#64748b">
+          Employee Net Pay (Earnings - Deductions)
         </div>
       </div>
-      <div style="display:flex;gap:16px;font-size:12px">
-        <table style="flex:1;border-collapse:collapse;border:1px solid #e2e8f0">
-          <thead><tr style="background:#153E63;color:#fff"><th style="padding:7px 8px;text-align:left">Earnings</th><th style="padding:7px 8px;text-align:right">Amount</th></tr></thead>
-          <tbody>${earningsRows}</tbody>
-          <tfoot><tr style="background:#f1f5f9;font-weight:bold"><td style="padding:7px 8px">Total Earnings</td><td style="padding:7px 8px;text-align:right">₹ ${detail.totalEarnings.toFixed(2)}</td></tr></tfoot>
-        </table>
-        <table style="flex:1;border-collapse:collapse;border:1px solid #e2e8f0">
-          <thead><tr style="background:#FF7900;color:#fff"><th style="padding:7px 8px;text-align:left">Deductions</th><th style="padding:7px 8px;text-align:right">Amount</th></tr></thead>
-          <tbody>${deductionRows || '<tr><td colspan="2" style="padding:8px;color:#94a3b8">No deductions</td></tr>'}</tbody>
-          <tfoot><tr style="background:#f1f5f9;font-weight:bold"><td style="padding:7px 8px">Total Deductions</td><td style="padding:7px 8px;text-align:right">₹ ${detail.totalDeductions.toFixed(2)}</td></tr></tfoot>
-        </table>
-      </div>
-      <div style="margin-top:18px;padding:12px;background:#f0f4f8;border-radius:8px">
-        <p style="margin:0;font-size:16px;font-weight:bold;color:#153E63">Net Salary Payable: ₹ ${detail.netSalary.toFixed(2)}</p>
-        <p style="margin:4px 0 0;font-size:12px;font-style:italic;color:#475569">${detail.netPayInWords}</p>
-      </div>
-      <p style="margin-top:24px;text-align:center;font-size:10px;color:#94a3b8">System-generated payslip.</p>
+      <p style="margin-top:18px;text-align:center;font-size:10px;color:#64748b">This is a system-generated payslip and does not require a physical signature.</p>
     </body></html>
   `);
   win.document.close();
@@ -130,6 +205,7 @@ const PayslipsPage: React.FC = () => {
   const [payslips, setPayslips] = useState<PayslipListItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [sendingPayslipId, setSendingPayslipId] = useState<number | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -246,6 +322,7 @@ const PayslipsPage: React.FC = () => {
   };
 
   const handleSendEmail = async (detail: PayslipDetail) => {
+    setSendingPayslipId(detail.payslipId);
     try {
       const res = await sendPayslipEmail({
         payslipId: detail.payslipId,
@@ -255,8 +332,15 @@ const PayslipsPage: React.FC = () => {
       });
       toast.success(res.message);
       loadData();
-    } catch {
-      toast.error("Failed to send payslip email.");
+    } catch (err) {
+      const msg = axios.isAxiosError<{ message?: string; Message?: string }>(err)
+        ? err.response?.data?.message ||
+        err.response?.data?.Message ||
+        "Failed to send payslip email."
+        : "Failed to send payslip email.";
+      toast.error(msg);
+    } finally {
+      setSendingPayslipId(null);
     }
   };
 
@@ -524,6 +608,7 @@ const PayslipsPage: React.FC = () => {
                             {isAdminOrHr && (
                               <button
                                 type="button"
+                                disabled={sendingPayslipId === p.payslipId}
                                 onClick={async () => {
                                   try {
                                     const d = await getPayslipDetails(
@@ -531,13 +616,21 @@ const PayslipsPage: React.FC = () => {
                                     );
                                     await handleSendEmail(d);
                                   } catch {
-                                    toast.error("Failed to send email.");
+                                    toast.error("Failed to load payslip for email.");
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#153E63] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#103454] cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#153E63] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#103454] disabled:opacity-60 cursor-pointer"
                               >
-                                <Mail className="h-3.5 w-3.5" />
-                                <span>Email</span>
+                                {sendingPayslipId === p.payslipId ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Mail className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {sendingPayslipId === p.payslipId
+                                    ? "Sending..."
+                                    : "Email"}
+                                </span>
                               </button>
                             )}
                           </div>

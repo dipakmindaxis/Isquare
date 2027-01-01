@@ -205,6 +205,8 @@ namespace PayrollManagementAPI.Services.Payroll
                     .ThenInclude(e => e!.Department)
                 .Include(x => x.Employee)
                     .ThenInclude(e => e!.Designation)
+                .Include(x => x.Employee)
+                    .ThenInclude(e => e!.WorkLocation)
                 .FirstOrDefaultAsync(x => !x.IsDeleted && x.Id == id);
 
             if (p == null) return null;
@@ -221,6 +223,65 @@ namespace PayrollManagementAPI.Services.Payroll
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => !s.IsDeleted && s.EmployeeID == p.EmployeeID);
 
+            var bank = await _context.EmployeeBankDetails
+                .AsNoTracking()
+                .FirstOrDefaultAsync(b => !b.IsDeleted && b.EmployeeID == p.EmployeeID);
+
+            var periodStart = new DateTime(p.Year, p.Month, 1);
+            var periodEnd = new DateTime(p.Year, p.Month, DateTime.DaysInMonth(p.Year, p.Month));
+
+            var attList = await _context.Tbl_Attendance
+                .AsNoTracking()
+                .Where(a => !a.IsDeleted && a.EmployeeID == p.EmployeeID && a.Date >= periodStart && a.Date <= periodEnd)
+                .ToListAsync();
+
+            decimal halfDaysCount = attList.Count(a => a.Status == AttendanceStatus.HalfDay);
+            decimal absentDaysCount = attList.Count(a => a.Status == AttendanceStatus.Absent);
+
+            // Real OT Hours & Late/Fine Hours from Attendance punches (matching AttendanceService rules)
+            var lateCutoff = new TimeSpan(9, 15, 0);
+            var standardShift = TimeSpan.FromHours(9);
+            var totalOt = TimeSpan.Zero;
+            var totalFine = TimeSpan.Zero;
+
+            foreach (var att in attList)
+            {
+                if (att.InTime.HasValue)
+                {
+                    var lateSpan = att.InTime.Value.TimeOfDay - lateCutoff;
+                    if (lateSpan > TimeSpan.Zero)
+                        totalFine += lateSpan;
+                }
+                if (att.InTime.HasValue && att.OutTime.HasValue && att.Status != AttendanceStatus.OutdoorDuty)
+                {
+                    var worked = att.OutTime.Value - att.InTime.Value;
+                    if (worked > standardShift)
+                        totalOt += worked - standardShift;
+                }
+            }
+
+            string otHoursText = totalOt.TotalMinutes >= 60
+                ? $"{(int)totalOt.TotalHours} Hrs {totalOt.Minutes} Mins"
+                : $"{(int)totalOt.TotalMinutes} Mins";
+            string fineHoursText = $"{(int)totalFine.TotalHours:D2}:{totalFine.Minutes:D2} Hrs";
+
+            var salaryRows = await _context.Tbl_SalaryStructures
+                .AsNoTracking()
+                .Include(s => s.SalaryComponent)
+                .Where(s => !s.IsDeleted && s.EmployeeID == p.EmployeeID && (s.EffectiveDate == null || s.EffectiveDate <= periodEnd))
+                .ToListAsync();
+
+            var fullAmountMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            if (salaryRows.Count > 0)
+            {
+                var latestEff = salaryRows.Max(s => s.EffectiveDate ?? DateTime.MinValue);
+                foreach (var sr in salaryRows.Where(s => (s.EffectiveDate ?? DateTime.MinValue) == latestEff))
+                {
+                    var name = sr.SalaryComponent?.ComponentName ?? "Component";
+                    fullAmountMap[name] = sr.Amount;
+                }
+            }
+
             var rec = p.MonthlySalaryRecord;
             List<PayrollComponentLineDto> allLines = new();
             if (!string.IsNullOrWhiteSpace(rec?.ComponentsJson))
@@ -232,7 +293,14 @@ namespace PayrollManagementAPI.Services.Payroll
                 catch { allLines = new(); }
             }
 
-            var earnings = allLines.Where(c => string.Equals(c.Type, "Earning", StringComparison.OrdinalIgnoreCase)).ToList();
+            var earnings = allLines
+                .Where(c => string.Equals(c.Type, "Earning", StringComparison.OrdinalIgnoreCase))
+                .Select(c =>
+                {
+                    c.FullAmount = fullAmountMap.TryGetValue(c.Name, out var fa) ? fa : c.Amount;
+                    return c;
+                })
+                .ToList();
             var deductions = allLines.Where(c => string.Equals(c.Type, "Deduction", StringComparison.OrdinalIgnoreCase)).ToList();
 
             var netSalary = rec?.NetSalary ?? 0m;
@@ -247,6 +315,8 @@ namespace PayrollManagementAPI.Services.Payroll
                 Email = p.Employee?.EmailAddress ?? string.Empty,
                 DepartmentName = p.Employee?.Department?.DepartmentName ?? "-",
                 DesignationName = p.Employee?.Designation?.DesignationName ?? "-",
+                WorkLocationName = p.Employee?.WorkLocation?.LocationName ?? (company?.CompanyName ?? "-"),
+                DateOfJoining = p.Employee?.DateOfJoining,
                 Month = p.Month,
                 Year = p.Year,
                 PayslipNumber = p.PayslipNumber,
@@ -257,10 +327,14 @@ namespace PayrollManagementAPI.Services.Payroll
                 TotalDaysInMonth = rec?.TotalDaysInMonth ?? DateTime.DaysInMonth(p.Year, p.Month),
                 PayableDays = rec?.PayableDays ?? 0m,
                 PresentDays = rec?.PresentDays ?? 0m,
+                AbsentDays = absentDaysCount > 0 ? absentDaysCount : (rec?.LopDays ?? 0m),
+                HalfDays = halfDaysCount,
                 PaidLeaveDays = rec?.PaidLeaveDays ?? 0m,
                 HolidayWeekOffDays = rec?.HolidayWeekOffDays ?? 0m,
                 OutdoorDutyDays = rec?.OutdoorDutyDays ?? 0m,
                 LopDays = rec?.LopDays ?? 0m,
+                OtHours = otHoursText,
+                TotalFineHours = fineHoursText,
                 PfDeduction = rec?.PfDeduction ?? 0m,
                 PtDeduction = rec?.PtDeduction ?? 0m,
                 LwfDeduction = rec?.LwfDeduction ?? 0m,
@@ -278,6 +352,9 @@ namespace PayrollManagementAPI.Services.Payroll
                 PanNumber = statutory?.PANNumber,
                 UanNumber = statutory?.UANNo,
                 PfNumber = statutory?.PFNo,
+                EsiNumber = statutory?.ESINo,
+                BankAccountNumber = bank?.AccountNumber,
+                BankName = bank?.BankName,
                 NetPayInWords = NumberToIndianWords(netSalary),
                 Earnings = earnings,
                 Deductions = deductions
@@ -347,7 +424,8 @@ namespace PayrollManagementAPI.Services.Payroll
         private static byte[] GenerateSimplePdf(PayslipDetailDto detail)
         {
             QuestPDF.Settings.License = LicenseType.Community;
-            var monthLabel = new DateTime(detail.Year, detail.Month, 1).ToString("MMMM yyyy");
+            var monthLabelUpper = new DateTime(detail.Year, detail.Month, 1).ToString("MMMM yyyy").ToUpperInvariant();
+            var dojText = detail.DateOfJoining.HasValue ? detail.DateOfJoining.Value.ToString("dd MMM, yyyy") : "-";
 
             return Document.Create(container =>
             {
@@ -355,76 +433,155 @@ namespace PayrollManagementAPI.Services.Payroll
                 {
                     page.Size(PageSizes.A4);
                     page.Margin(28);
-                    page.DefaultTextStyle(x => x.FontSize(10));
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontColor(Colors.Black));
 
                     page.Header().Column(col =>
                     {
-                        col.Item().Text(detail.CompanyName).Bold().FontSize(16).FontColor("#153E63");
+                        col.Item().AlignCenter().Text($"SALARY SLIP FOR THE MONTH OF {monthLabelUpper}").Bold().FontSize(13);
+                        col.Item().AlignCenter().PaddingTop(2).Text(detail.CompanyName).Bold().FontSize(10);
                         if (!string.IsNullOrWhiteSpace(detail.CompanyAddress))
-                            col.Item().Text(detail.CompanyAddress).FontSize(9).FontColor(Colors.Grey.Darken1);
-                        col.Item().PaddingTop(4).Text($"PAYSLIP — {monthLabel}").Bold().FontSize(12).FontColor("#FF7900");
-                        col.Item().PaddingTop(4).LineHorizontal(1).LineColor("#153E63");
+                            col.Item().AlignCenter().Text(detail.CompanyAddress).FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                        col.Item().PaddingTop(8).LineHorizontal(0.8f).LineColor(Colors.Grey.Lighten1);
                     });
 
                     page.Content().PaddingVertical(12).Column(col =>
                     {
                         col.Item().Row(row =>
                         {
-                            row.RelativeItem().Column(c =>
+                            row.RelativeItem().Table(t =>
                             {
-                                c.Item().Text($"Employee: {detail.EmployeeName}").Bold();
-                                c.Item().Text($"Employee Code: {detail.EmployeeCode}");
-                                c.Item().Text($"Department: {detail.DepartmentName}");
-                                c.Item().Text($"Designation: {detail.DesignationName}");
+                                t.ColumnsDefinition(c => { c.ConstantColumn(95); c.RelativeColumn(); });
+                                void AddRow(string k, string v)
+                                {
+                                    t.Cell().PaddingVertical(2).Text(k).Bold();
+                                    t.Cell().PaddingVertical(2).Text(v);
+                                }
+                                AddRow("Employee Name:", detail.EmployeeName);
+                                AddRow("Employee Id:", detail.EmployeeCode);
+                                AddRow("Designation:", detail.DesignationName);
+                                AddRow("Work Location:", detail.WorkLocationName);
+                                AddRow("Date Joined:", dojText);
                             });
-                            row.RelativeItem().Column(c =>
+
+                            row.ConstantItem(16);
+
+                            row.RelativeItem().Table(t =>
                             {
-                                c.Item().Text($"Payslip No: {detail.PayslipNumber}").Bold();
-                                c.Item().Text($"Total Days: {detail.TotalDaysInMonth}");
-                                c.Item().Text($"Payable Days: {detail.PayableDays}");
-                                c.Item().Text($"LOP Days: {detail.LopDays}");
+                                t.ColumnsDefinition(c => { c.ConstantColumn(115); c.RelativeColumn(); });
+                                void AddRow(string k, string v)
+                                {
+                                    t.Cell().PaddingVertical(2).Text(k).Bold();
+                                    t.Cell().PaddingVertical(2).Text(v);
+                                }
+                                AddRow("PAN Number:", string.IsNullOrWhiteSpace(detail.PanNumber) ? "-" : detail.PanNumber);
+                                AddRow("UAN:", string.IsNullOrWhiteSpace(detail.UanNumber) ? "-" : detail.UanNumber);
+                                AddRow("PF Number:", string.IsNullOrWhiteSpace(detail.PfNumber) ? "-" : detail.PfNumber);
+                                AddRow("ESI Number:", string.IsNullOrWhiteSpace(detail.EsiNumber) ? "-" : detail.EsiNumber);
+                                AddRow("Bank Account Number:", string.IsNullOrWhiteSpace(detail.BankAccountNumber) ? "-" : detail.BankAccountNumber);
+                                AddRow("Bank Name:", string.IsNullOrWhiteSpace(detail.BankName) ? "-" : detail.BankName);
+                                AddRow("Payable Days:", $"{detail.PayableDays:0.##} Days");
                             });
                         });
 
-                        col.Item().PaddingTop(14).Table(table =>
+                        col.Item().PaddingVertical(8).LineHorizontal(0.8f).LineColor(Colors.Grey.Lighten1);
+
+                        // Attendance Summary Table
+                        col.Item().Table(att =>
+                        {
+                            att.ColumnsDefinition(c =>
+                            {
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                            });
+
+                            var headers = new[] { "Present Days", "Absent Days", "Half Days", "Leaves", "OT Hours", "Total Fine Hours" };
+                            foreach (var h in headers)
+                            {
+                                att.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignCenter().Text(h).Bold();
+                            }
+
+                            var vals = new[]
+                            {
+                                detail.PresentDays.ToString("0.##"),
+                                detail.AbsentDays.ToString("0.##"),
+                                detail.HalfDays.ToString("0.##"),
+                                detail.PaidLeaveDays.ToString("0.##"),
+                                detail.OtHours,
+                                detail.TotalFineHours
+                            };
+                            foreach (var v in vals)
+                            {
+                                att.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignCenter().Text(v);
+                            }
+                        });
+
+                        // Side-by-side Earnings & Deductions Table
+                        col.Item().PaddingTop(10).Table(table =>
                         {
                             table.ColumnsDefinition(c =>
                             {
-                                c.RelativeColumn(3);
-                                c.RelativeColumn(1);
-                                c.RelativeColumn(3);
-                                c.RelativeColumn(1);
+                                c.RelativeColumn(2.4f);
+                                c.RelativeColumn(1.1f);
+                                c.RelativeColumn(1.3f);
+                                c.RelativeColumn(2.4f);
+                                c.RelativeColumn(1.3f);
                             });
 
                             table.Header(h =>
                             {
-                                h.Cell().Background("#153E63").Padding(5).Text("Earnings").Bold().FontColor(Colors.White);
-                                h.Cell().Background("#153E63").Padding(5).AlignRight().Text("Amount").Bold().FontColor(Colors.White);
-                                h.Cell().Background("#FF7900").Padding(5).Text("Deductions").Bold().FontColor(Colors.White);
-                                h.Cell().Background("#FF7900").Padding(5).AlignRight().Text("Amount").Bold().FontColor(Colors.White);
+                                h.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("Earnings").Bold();
+                                h.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text("Full").Bold();
+                                h.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text("Earned Wages").Bold();
+                                h.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("Deductions").Bold();
+                                h.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text("").Bold();
                             });
 
                             int rows = Math.Max(detail.Earnings.Count, detail.Deductions.Count);
+                            rows = Math.Max(rows, 2);
                             for (int i = 0; i < rows; i++)
                             {
                                 var e = i < detail.Earnings.Count ? detail.Earnings[i] : null;
                                 var d = i < detail.Deductions.Count ? detail.Deductions[i] : null;
-                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(e?.Name ?? "");
-                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight().Text(e != null ? $"Rs. {e.Amount:F2}" : "");
-                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(d?.Name ?? "");
-                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight().Text(d != null ? $"Rs. {d.Amount:F2}" : "");
+                                table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(4).Text(e?.Name ?? "");
+                                table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(4).AlignRight().Text(e != null ? $"{(e.FullAmount ?? e.Amount):0.##}" : "");
+                                table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(4).AlignRight().Text(e != null ? $"{e.Amount:0.##}" : "");
+                                table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(4).Text(d?.Name ?? "");
+                                table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(4).AlignRight().Text(d != null ? $"{d.Amount:0.##}" : "");
                             }
 
-                            table.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Total Earnings").Bold();
-                            table.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignRight().Text($"Rs. {detail.TotalEarnings:F2}").Bold();
-                            table.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Total Deductions").Bold();
-                            table.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignRight().Text($"Rs. {detail.TotalDeductions:F2}").Bold();
+                            // Fixed Gross row
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("Fixed Gross").Bold();
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text($"₹{detail.GrossSalary:N0}").Bold();
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("");
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("");
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("");
+
+                            // Total Earnings / Total Deduction row
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("Total Earnings").Bold();
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("");
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text($"₹{detail.TotalEarnings:N2}").Bold();
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).Text("Total Deduction").Bold();
+                            table.Cell().Border(0.6f).BorderColor(Colors.Grey.Darken1).Padding(5).AlignRight().Text($"₹{detail.TotalDeductions:N2}").Bold();
                         });
 
-                        col.Item().PaddingTop(14).Background("#F0F4F8").Padding(10).Column(box =>
+                        // Net Payable Box
+                        col.Item().PaddingTop(12).Border(0.8f).BorderColor(Colors.Grey.Darken1).Column(box =>
                         {
-                            box.Item().Text($"Net Salary Payable: Rs. {detail.NetSalary:F2}").Bold().FontSize(13).FontColor("#153E63");
-                            box.Item().Text(detail.NetPayInWords).Italic().FontSize(9).FontColor(Colors.Grey.Darken2);
+                            box.Item().Padding(10).Row(r =>
+                            {
+                                r.RelativeItem().Text("Total Net Payable").Bold().FontSize(12);
+                                r.RelativeItem().AlignRight().Column(c =>
+                                {
+                                    c.Item().AlignRight().Text($"₹{detail.NetSalary:N2}").Bold().FontSize(14);
+                                    c.Item().AlignRight().Text(detail.NetPayInWords).Italic().FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+                                });
+                            });
+                            box.Item().LineHorizontal(0.6f).LineColor(Colors.Grey.Lighten1);
+                            box.Item().Padding(8).Text("Employee Net Pay (Earnings - Deductions)").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
                         });
                     });
 

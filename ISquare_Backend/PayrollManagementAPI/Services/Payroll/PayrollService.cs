@@ -1,8 +1,10 @@
-using System.Text;
+using System.Drawing;
 using System.Text.Json;
 using CompanyPlatform.Core.Data;
 using CompanyPlatform.Core.Models.HRMS;
 using Microsoft.EntityFrameworkCore;
+using OfficeOpenXml;
+using OfficeOpenXml.Style;
 using PayrollManagementAPI.DTO.Payroll;
 using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 using LwfModel = CompanyPlatform.Core.Models.HRMS.LabourWelfareFund;
@@ -95,6 +97,11 @@ namespace PayrollManagementAPI.Services.Payroll
             var lwfRules = await _context.Tbl_LabourWelfareFunds
                 .AsNoTracking()
                 .Where(l => !l.IsDeleted && l.IsActive)
+                .ToListAsync();
+
+            var pfDetailsList = await _context.EmployeePFDetails
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted)
                 .ToListAsync();
 
             var holidaysCount = await _context.Tbl_Holidays
@@ -311,7 +318,32 @@ namespace PayrollManagementAPI.Services.Payroll
                     });
                 }
 
-                decimal totalDeductions = Math.Round(structureDeductions + ptDeduction + lwfDeduction + advanceDeduction + canteenDeduction, 2);
+                // Provident Fund (PF) from tbl_EmployeePFDetails
+                var empPf = pfDetailsList.FirstOrDefault(p => p.EmployeeID == emp.ID);
+                decimal pfDeduction = 0m;
+                if (empPf != null && empPf.PFDeductionPercentage > 0)
+                {
+                    var basicEarned = components
+                        .Where(c => string.Equals(c.Type, "Earning", StringComparison.OrdinalIgnoreCase) &&
+                                    c.Name.Contains("basic", StringComparison.OrdinalIgnoreCase))
+                        .Sum(c => c.Amount);
+                    var pfBase = basicEarned > 0 ? basicEarned : totalEarnings;
+                    if (empPf.IsCappedAt15k && pfBase > 15000m)
+                        pfBase = 15000m;
+                    pfDeduction = Math.Round(pfBase * (empPf.PFDeductionPercentage / 100m), 2);
+                    if (pfDeduction > 0)
+                    {
+                        components.Add(new PayrollComponentLineDto
+                        {
+                            Name = "Provident Fund (PF)",
+                            Type = "Deduction",
+                            Source = "Statutory",
+                            Amount = pfDeduction
+                        });
+                    }
+                }
+
+                decimal totalDeductions = Math.Round(structureDeductions + pfDeduction + ptDeduction + lwfDeduction + advanceDeduction + canteenDeduction, 2);
                 decimal netSalary = Math.Max(0m, Math.Round(totalEarnings - totalDeductions, 2));
 
                 result.Add(new EmployeePayrollRowDto
@@ -333,7 +365,7 @@ namespace PayrollManagementAPI.Services.Payroll
                     TotalEarnings = Math.Round(totalEarnings, 2),
                     TotalDeductions = totalDeductions,
                     NetSalary = netSalary,
-                    PfDeduction = 0m,
+                    PfDeduction = pfDeduction,
                     PtDeduction = ptDeduction,
                     LwfDeduction = lwfDeduction,
                     AdvanceDeduction = advanceDeduction,
@@ -501,6 +533,11 @@ namespace PayrollManagementAPI.Services.Payroll
             var lwfRules = await _context.Tbl_LabourWelfareFunds
                 .AsNoTracking()
                 .Where(l => !l.IsDeleted && l.IsActive)
+                .ToListAsync();
+
+            var pfDetailsList = await _context.EmployeePFDetails
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted)
                 .ToListAsync();
 
             var lwfWarnings = new List<string>();
@@ -704,44 +741,437 @@ namespace PayrollManagementAPI.Services.Payroll
         public async Task<(byte[] Content, string FileName)> ExportExcelCsvAsync(int month, int year)
         {
             var overview = await GetOverviewAsync(month, year);
-            var sb = new StringBuilder();
-            sb.AppendLine("Employee Code,Employee Name,Department,Designation,Total Days,Payable Days,LOP Days,Gross Salary,Total Earnings,PT Deduction,LWF Deduction,Advance Deduction,Canteen Deduction,Total Deductions,Net Salary,Status");
+            var company = await _context.CompanyProfiles
+                .AsNoTracking()
+                .Where(c => !c.IsDeleted && c.IsActive)
+                .OrderByDescending(c => c.IsDefault)
+                .FirstOrDefaultAsync();
 
-            static string Esc(string? val)
+            var companyName = company?.CompanyName ?? "iSQUARE Safety Equipments Pvt. Ltd.";
+            var daysInMonth = DateTime.DaysInMonth(year, month);
+            var periodStart = new DateTime(year, month, 1);
+            var periodEnd = new DateTime(year, month, daysInMonth);
+            var monthTitle = periodStart.ToString("MMMM yyyy");
+            var runDateStr = (overview.ProcessedAt ?? DateTime.Now).ToString("dd-MM-yyyy");
+
+            var earningNames = overview.Employees
+                .SelectMany(e => e.Components)
+                .Where(c => string.Equals(c.Type, "Earning", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var deductionNames = overview.Employees
+                .SelectMany(e => e.Components)
+                .Where(c => string.Equals(c.Type, "Deduction", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            using var package = new ExcelPackage();
+            var ws = package.Workbook.Worksheets.Add("Payroll Processing");
+            ws.View.ShowGridLines = true;
+
+            int empCols = 4; // Code, Name, Dept, Desig
+            int attCols = 5; // P, A, L, WO, H
+            int dayCols = 2; // Payable, LOP
+            int earnCols = 1 + earningNames.Count + 1; // Gross + Earnings + Total Earnings
+            int dedCols = deductionNames.Count + 3; // Deductions + Total Deductions + Net Salary + Status
+            int totalCols = 1 + empCols + attCols + dayCols + earnCols + dedCols;
+
+            var navy = Color.FromArgb(21, 62, 99);
+            var orange = Color.FromArgb(255, 121, 0);
+            var borderColor = Color.FromArgb(203, 213, 225);
+
+            var sundaysInMonth = Enumerable.Range(1, daysInMonth)
+                .Count(d => new DateTime(year, month, d).DayOfWeek == DayOfWeek.Sunday);
+            var holidaysInMonth = await _context.Tbl_Holidays
+                .AsNoTracking()
+                .Where(h => !h.IsDeleted && h.Date >= periodStart && h.Date <= periodEnd)
+                .CountAsync();
+
+            // Top Banner (Rows 1-2)
+            ws.Row(1).Height = 26;
+            ws.Row(2).Height = 22;
+            ws.Cells[1, 1, 1, 4].Merge = true;
+            ws.Cells[1, 1].Value = "iSQUARE Safety Equipments Pvt. Ltd.";
+            ws.Cells[1, 1].Style.Font.Bold = true;
+            ws.Cells[1, 1].Style.Font.Size = 13;
+            ws.Cells[1, 1].Style.Font.Color.SetColor(navy);
+            ws.Cells[1, 1].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[1, 1].Style.VerticalAlignment = ExcelVerticalAlignment.Bottom;
+
+            ws.Cells[2, 1, 2, 4].Merge = true;
+            ws.Cells[2, 1].Value = "HRMS & Payroll";
+            ws.Cells[2, 1].Style.Font.Bold = true;
+            ws.Cells[2, 1].Style.Font.Size = 10;
+            ws.Cells[2, 1].Style.Font.Color.SetColor(orange);
+            ws.Cells[2, 1].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[2, 1].Style.VerticalAlignment = ExcelVerticalAlignment.Top;
+            ws.Cells[2, 1, 2, 4].Style.Border.Bottom.Style = ExcelBorderStyle.Thin;
+            ws.Cells[2, 1, 2, 4].Style.Border.Bottom.Color.SetColor(borderColor);
+
+            ws.Cells[1, 5, 1, totalCols].Merge = true;
+            ws.Cells[1, 5].Value = companyName;
+            ws.Cells[1, 5].Style.Font.Bold = true;
+            ws.Cells[1, 5].Style.Font.Size = 15;
+            ws.Cells[1, 5].Style.Font.Color.SetColor(Color.White);
+            ws.Cells[1, 5].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[1, 5].Style.Fill.BackgroundColor.SetColor(navy);
+            ws.Cells[1, 5].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[1, 5].Style.VerticalAlignment = ExcelVerticalAlignment.Bottom;
+
+            ws.Cells[2, 5, 2, totalCols].Merge = true;
+            ws.Cells[2, 5].Value = "Payroll Processing Report (Salary Statement)";
+            ws.Cells[2, 5].Style.Font.Bold = true;
+            ws.Cells[2, 5].Style.Font.Size = 11;
+            ws.Cells[2, 5].Style.Font.Color.SetColor(Color.FromArgb(255, 214, 170));
+            ws.Cells[2, 5].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[2, 5].Style.Fill.BackgroundColor.SetColor(navy);
+            ws.Cells[2, 5].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[2, 5].Style.VerticalAlignment = ExcelVerticalAlignment.Top;
+
+            // Metadata Block (Rows 4-5)
+            ws.Row(4).Height = 22;
+            ws.Row(5).Height = 22;
+            ws.Cells[4, 1].Value = "Payroll Month :";
+            ws.Cells[4, 2, 4, 4].Merge = true;
+            ws.Cells[4, 2].Value = monthTitle;
+            ws.Cells[4, 2].Style.Font.Bold = true;
+
+            ws.Cells[5, 1].Value = "Payroll Period :";
+            ws.Cells[5, 2, 5, 4].Merge = true;
+            ws.Cells[5, 2].Value = $"{periodStart:dd MMM yyyy} to {periodEnd:dd MMM yyyy}";
+            ws.Cells[5, 2].Style.Font.Bold = true;
+
+            ws.Cells[4, 5, 4, 6].Merge = true;
+            ws.Cells[4, 5].Value = "Payroll Run Date :";
+            ws.Cells[4, 7, 4, 9].Merge = true;
+            ws.Cells[4, 7].Value = runDateStr;
+            ws.Cells[4, 7].Style.Font.Bold = true;
+
+            ws.Cells[5, 5, 5, 6].Merge = true;
+            ws.Cells[5, 5].Value = "Payroll Status :";
+            ws.Cells[5, 7, 5, 9].Merge = true;
+            ws.Cells[5, 7].Value = overview.IsProcessed ? "✓ Processed" : "Pending";
+            ws.Cells[5, 7].Style.Font.Bold = true;
+            ws.Cells[5, 7].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            ws.Cells[5, 7].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[5, 7].Style.Fill.BackgroundColor.SetColor(
+                overview.IsProcessed ? Color.FromArgb(220, 252, 231) : Color.FromArgb(254, 243, 199));
+            ws.Cells[5, 7].Style.Font.Color.SetColor(
+                overview.IsProcessed ? Color.FromArgb(21, 128, 61) : Color.FromArgb(180, 83, 9));
+
+            // Right KPI Mini-Cards in Rows 4-5 (Total Employees, Processed, Pending)
+            void AddHeaderStatCard(int startCol, string label, int value, Color bg, Color fg)
             {
-                var s = val ?? string.Empty;
-                if (s.Contains(',') || s.Contains('"') || s.Contains('\n'))
-                    return $"\"{s.Replace("\"", "\"\"")}\"";
-                return s;
+                ws.Cells[4, startCol, 4, startCol + 1].Merge = true;
+                ws.Cells[4, startCol].Value = label;
+                ws.Cells[4, startCol].Style.Font.Bold = true;
+                ws.Cells[4, startCol].Style.Font.Color.SetColor(fg);
+                ws.Cells[4, startCol].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                ws.Cells[4, startCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
+                ws.Cells[4, startCol].Style.Fill.BackgroundColor.SetColor(bg);
+
+                ws.Cells[5, startCol, 5, startCol + 1].Merge = true;
+                ws.Cells[5, startCol].Value = value;
+                ws.Cells[5, startCol].Style.Font.Bold = true;
+                ws.Cells[5, startCol].Style.Font.Size = 12;
+                ws.Cells[5, startCol].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                ws.Cells[5, startCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
+                ws.Cells[5, startCol].Style.Fill.BackgroundColor.SetColor(bg);
             }
 
+            if (totalCols >= 17)
+            {
+                AddHeaderStatCard(totalCols - 5, "Total Employees", overview.TotalEmployees, Color.FromArgb(239, 246, 255), navy);
+                AddHeaderStatCard(totalCols - 3, "Processed", overview.ProcessedCount, Color.FromArgb(236, 253, 245), Color.FromArgb(21, 128, 61));
+                AddHeaderStatCard(totalCols - 1, "Pending", overview.PendingCount, Color.FromArgb(255, 247, 237), orange);
+            }
+            else
+            {
+                AddHeaderStatCard(totalCols - 1, "Total Employees", overview.Employees.Count, Color.FromArgb(232, 240, 254), navy);
+            }
+
+            // 2-Row Grouped Table Headers (Rows 7 & 8)
+            int groupRow = 7;
+            int headerRow = 8;
+            ws.Row(groupRow).Height = 22;
+            ws.Row(headerRow).Height = 26;
+
+            ws.Cells[groupRow, 1, headerRow, 1].Merge = true;
+            ws.Cells[groupRow, 1].Value = "Sr. No.";
+            ws.Cells[groupRow, 1].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[groupRow, 1].Style.Fill.BackgroundColor.SetColor(Color.FromArgb(207, 226, 243));
+
+            void StyleGroup(int startCol, int count, string title, Color bg)
+            {
+                ws.Cells[groupRow, startCol, groupRow, startCol + count - 1].Merge = true;
+                ws.Cells[groupRow, startCol].Value = title;
+                ws.Cells[groupRow, startCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
+                ws.Cells[groupRow, startCol].Style.Fill.BackgroundColor.SetColor(bg);
+            }
+
+            int gCol = 2;
+            StyleGroup(gCol, empCols, "Employee Details", Color.FromArgb(207, 226, 243)); gCol += empCols;
+            StyleGroup(gCol, attCols, "Attendance Summary", Color.FromArgb(217, 232, 251)); gCol += attCols;
+            StyleGroup(gCol, dayCols, "Days", Color.FromArgb(234, 220, 248)); gCol += dayCols;
+            StyleGroup(gCol, earnCols, "Monthly Salary Structure & Earnings", Color.FromArgb(255, 242, 204)); gCol += earnCols;
+            StyleGroup(gCol, dedCols, "Deductions & Net Salary", Color.FromArgb(252, 228, 214));
+
+            int col = 2;
+            var subHeaders = new List<string>
+            {
+                "Employee ID", "Employee Name", "Department", "Designation",
+                "P", "A", "L", "WO", "H",
+                "Payable Days", "LOP Days",
+                "Total Monthly Salary (₹)"
+            };
+            foreach (var en in earningNames) subHeaders.Add($"{en} (₹)");
+            subHeaders.Add("Total Earnings (₹)");
+            foreach (var dn in deductionNames) subHeaders.Add($"{dn} (₹)");
+            subHeaders.Add("Total Deductions (₹)");
+            subHeaders.Add("Net Salary (₹)");
+            subHeaders.Add("Status");
+
+            foreach (var sh in subHeaders)
+            {
+                ws.Cells[headerRow, col].Value = sh;
+                ws.Cells[headerRow, col].Style.Fill.PatternType = ExcelFillStyle.Solid;
+                ws.Cells[headerRow, col].Style.Fill.BackgroundColor.SetColor(Color.FromArgb(241, 245, 249));
+                col++;
+            }
+
+            using (var allHdr = ws.Cells[groupRow, 1, headerRow, totalCols])
+            {
+                allHdr.Style.Font.Bold = true;
+                allHdr.Style.Font.Color.SetColor(navy);
+                allHdr.Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                allHdr.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+                allHdr.Style.WrapText = true;
+                allHdr.Style.Border.Top.Style = ExcelBorderStyle.Thin;
+                allHdr.Style.Border.Bottom.Style = ExcelBorderStyle.Thin;
+                allHdr.Style.Border.Left.Style = ExcelBorderStyle.Thin;
+                allHdr.Style.Border.Right.Style = ExcelBorderStyle.Thin;
+                allHdr.Style.Border.Top.Color.SetColor(borderColor);
+                allHdr.Style.Border.Bottom.Color.SetColor(borderColor);
+                allHdr.Style.Border.Left.Color.SetColor(borderColor);
+                allHdr.Style.Border.Right.Color.SetColor(borderColor);
+            }
+
+            // Data Rows
+            int rowIdx = headerRow + 1;
+            int sr = 1;
             foreach (var emp in overview.Employees)
             {
-                sb.AppendLine(string.Join(",",
-                    Esc(emp.EmployeeCode),
-                    Esc(emp.EmployeeName),
-                    Esc(emp.DepartmentName),
-                    Esc(emp.DesignationName),
-                    emp.TotalDaysInMonth,
-                    emp.PayableDays,
-                    emp.LopDays,
-                    emp.GrossSalary.ToString("F2"),
-                    emp.TotalEarnings.ToString("F2"),
-                    emp.PtDeduction.ToString("F2"),
-                    emp.LwfDeduction.ToString("F2"),
-                    emp.AdvanceDeduction.ToString("F2"),
-                    emp.CanteenDeduction.ToString("F2"),
-                    emp.TotalDeductions.ToString("F2"),
-                    emp.NetSalary.ToString("F2"),
-                    Esc(emp.Status)
-                ));
+                int c = 1;
+                ws.Cells[rowIdx, c++].Value = sr++;
+                ws.Cells[rowIdx, c++].Value = emp.EmployeeCode;
+                ws.Cells[rowIdx, c++].Value = emp.EmployeeName;
+                ws.Cells[rowIdx, c++].Value = emp.DepartmentName;
+                ws.Cells[rowIdx, c++].Value = emp.DesignationName;
+                ws.Cells[rowIdx, c++].Value = emp.PresentDays;
+                ws.Cells[rowIdx, c++].Value = emp.LopDays;
+                ws.Cells[rowIdx, c++].Value = emp.PaidLeaveDays;
+                ws.Cells[rowIdx, c++].Value = sundaysInMonth;
+                ws.Cells[rowIdx, c++].Value = holidaysInMonth;
+                ws.Cells[rowIdx, c++].Value = emp.PayableDays;
+                ws.Cells[rowIdx, c++].Value = emp.LopDays;
+                ws.Cells[rowIdx, c++].Value = emp.GrossSalary;
+
+                foreach (var en in earningNames)
+                {
+                    ws.Cells[rowIdx, c++].Value = emp.Components
+                        .Where(x => string.Equals(x.Type, "Earning", StringComparison.OrdinalIgnoreCase) &&
+                                    string.Equals(x.Name, en, StringComparison.OrdinalIgnoreCase))
+                        .Sum(x => x.Amount);
+                }
+                ws.Cells[rowIdx, c++].Value = emp.TotalEarnings;
+
+                foreach (var dn in deductionNames)
+                {
+                    ws.Cells[rowIdx, c++].Value = emp.Components
+                        .Where(x => string.Equals(x.Type, "Deduction", StringComparison.OrdinalIgnoreCase) &&
+                                    string.Equals(x.Name, dn, StringComparison.OrdinalIgnoreCase))
+                        .Sum(x => x.Amount);
+                }
+                ws.Cells[rowIdx, c++].Value = emp.TotalDeductions;
+                ws.Cells[rowIdx, c++].Value = emp.NetSalary;
+                ws.Cells[rowIdx, c].Value = emp.Status;
+
+                ws.Cells[rowIdx, 1].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                ws.Cells[rowIdx, 6, rowIdx, 12].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                ws.Cells[rowIdx, 11, rowIdx, 12].Style.Numberformat.Format = "0.00";
+                ws.Cells[rowIdx, 13, rowIdx, totalCols - 1].Style.Numberformat.Format = "₹ #,##0.00";
+                ws.Cells[rowIdx, totalCols - 1].Style.Font.Bold = true;
+                ws.Cells[rowIdx, totalCols].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                using (var rowRng = ws.Cells[rowIdx, 1, rowIdx, totalCols])
+                {
+                    rowRng.Style.Border.Top.Style = ExcelBorderStyle.Thin;
+                    rowRng.Style.Border.Bottom.Style = ExcelBorderStyle.Thin;
+                    rowRng.Style.Border.Left.Style = ExcelBorderStyle.Thin;
+                    rowRng.Style.Border.Right.Style = ExcelBorderStyle.Thin;
+                    rowRng.Style.Border.Top.Color.SetColor(borderColor);
+                    rowRng.Style.Border.Bottom.Color.SetColor(borderColor);
+                    rowRng.Style.Border.Left.Color.SetColor(borderColor);
+                    rowRng.Style.Border.Right.Color.SetColor(borderColor);
+                }
+                rowIdx++;
             }
 
-            var preamble = Encoding.UTF8.GetPreamble();
-            var data = Encoding.UTF8.GetBytes(sb.ToString());
-            var result = preamble.Concat(data).ToArray();
-            var monthName = new DateTime(year, month, 1).ToString("MMM");
-            return (result, $"Payroll_{monthName}_{year}.csv");
+            // Grand Total Row
+            int totalRow = rowIdx;
+            ws.Row(totalRow).Height = 22;
+            ws.Cells[totalRow, 1, totalRow, 5].Merge = true;
+            ws.Cells[totalRow, 1].Value = "Grand Total";
+            ws.Cells[totalRow, 1].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+
+            ws.Cells[totalRow, 6].Value = overview.Employees.Sum(e => e.PresentDays);
+            ws.Cells[totalRow, 7].Value = overview.Employees.Sum(e => e.LopDays);
+            ws.Cells[totalRow, 8].Value = overview.Employees.Sum(e => e.PaidLeaveDays);
+            ws.Cells[totalRow, 9].Value = overview.Employees.Count * sundaysInMonth;
+            ws.Cells[totalRow, 10].Value = overview.Employees.Count * holidaysInMonth;
+            ws.Cells[totalRow, 11].Value = overview.Employees.Sum(e => e.PayableDays);
+            ws.Cells[totalRow, 12].Value = overview.Employees.Sum(e => e.LopDays);
+            ws.Cells[totalRow, 13].Value = overview.Employees.Sum(e => e.GrossSalary);
+
+            int dynCol = 14;
+            foreach (var en in earningNames)
+            {
+                ws.Cells[totalRow, dynCol++].Value = overview.Employees
+                    .SelectMany(e => e.Components)
+                    .Where(x => string.Equals(x.Type, "Earning", StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(x.Name, en, StringComparison.OrdinalIgnoreCase))
+                    .Sum(x => x.Amount);
+            }
+            ws.Cells[totalRow, dynCol++].Value = overview.Employees.Sum(e => e.TotalEarnings);
+
+            foreach (var dn in deductionNames)
+            {
+                ws.Cells[totalRow, dynCol++].Value = overview.Employees
+                    .SelectMany(e => e.Components)
+                    .Where(x => string.Equals(x.Type, "Deduction", StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(x.Name, dn, StringComparison.OrdinalIgnoreCase))
+                    .Sum(x => x.Amount);
+            }
+            ws.Cells[totalRow, dynCol++].Value = overview.Employees.Sum(e => e.TotalDeductions);
+            ws.Cells[totalRow, dynCol].Value = overview.Employees.Sum(e => e.NetSalary);
+
+            using (var totRange = ws.Cells[totalRow, 1, totalRow, totalCols])
+            {
+                totRange.Style.Font.Bold = true;
+                totRange.Style.Font.Color.SetColor(Color.White);
+                totRange.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                totRange.Style.Fill.BackgroundColor.SetColor(navy);
+                totRange.Style.VerticalAlignment = ExcelVerticalAlignment.Center;
+                ws.Cells[totalRow, 6, totalRow, 12].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                ws.Cells[totalRow, 11, totalRow, 12].Style.Numberformat.Format = "0.00";
+                ws.Cells[totalRow, 13, totalRow, totalCols - 1].Style.Numberformat.Format = "₹ #,##0.00";
+            }
+
+            // Summary & Remarks Boxes
+            int sumStart = totalRow + 2;
+            ws.Cells[sumStart, 1, sumStart, 4].Merge = true;
+            ws.Cells[sumStart, 1].Value = "Summary";
+            ws.Cells[sumStart, 1].Style.Font.Bold = true;
+            ws.Cells[sumStart, 1].Style.Font.Color.SetColor(navy);
+            ws.Cells[sumStart, 1].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[sumStart, 1].Style.Fill.BackgroundColor.SetColor(Color.FromArgb(217, 234, 247));
+
+            var summaryRows = new (string Label, object Val, bool IsCurrency)[]
+            {
+                ("Total Employees :", overview.Employees.Count, false),
+                ("Total Monthly Salary Structure :", overview.TotalGrossSalary, true),
+                ("Total Gross Salary :", overview.TotalEarnings, true),
+                ("Total Deduction :", overview.TotalDeductions, true),
+                ("Total Net Salary :", overview.TotalNetSalary, true),
+            };
+
+            for (int i = 0; i < summaryRows.Length; i++)
+            {
+                int r = sumStart + 1 + i;
+                ws.Cells[r, 1, r, 2].Merge = true;
+                ws.Cells[r, 1].Value = summaryRows[i].Label;
+                ws.Cells[r, 3, r, 4].Merge = true;
+                ws.Cells[r, 3].Value = summaryRows[i].Val;
+                ws.Cells[r, 3].Style.Font.Bold = true;
+                ws.Cells[r, 3].Style.HorizontalAlignment = ExcelHorizontalAlignment.Right;
+                if (summaryRows[i].IsCurrency)
+                    ws.Cells[r, 3].Style.Numberformat.Format = "₹ #,##0.00";
+
+                if (i == summaryRows.Length - 1)
+                {
+                    ws.Cells[r, 1, r, 4].Style.Font.Bold = true;
+                    ws.Cells[r, 1, r, 4].Style.Fill.PatternType = ExcelFillStyle.Solid;
+                    ws.Cells[r, 1, r, 4].Style.Fill.BackgroundColor.SetColor(Color.FromArgb(220, 252, 231));
+                    ws.Cells[r, 1, r, 4].Style.Font.Color.SetColor(Color.FromArgb(21, 128, 61));
+                }
+            }
+
+            using (var sumBox = ws.Cells[sumStart, 1, sumStart + summaryRows.Length, 4])
+            {
+                sumBox.Style.Border.BorderAround(ExcelBorderStyle.Thin, borderColor);
+            }
+
+            int remColStart = 6;
+            int remColEnd = totalCols >= 17 ? totalCols - 4 : totalCols;
+            ws.Cells[sumStart, remColStart, sumStart, remColEnd].Merge = true;
+            ws.Cells[sumStart, remColStart].Value = "Remarks";
+            ws.Cells[sumStart, remColStart].Style.Font.Bold = true;
+            ws.Cells[sumStart, remColStart].Style.Font.Color.SetColor(navy);
+            ws.Cells[sumStart, remColStart].Style.Fill.PatternType = ExcelFillStyle.Solid;
+            ws.Cells[sumStart, remColStart].Style.Fill.BackgroundColor.SetColor(Color.FromArgb(217, 234, 247));
+
+            var remarksLines = new[]
+            {
+                $"✓ Payroll for {monthTitle} has been processed successfully.",
+                "✓ Attendance and Leave records have been verified and finalized.",
+                $"✓ Salary calculated as per existing salary structure ({daysInMonth}-day calendar basis).",
+                "✓ All employees' payroll is finalized and locked."
+            };
+            for (int i = 0; i < remarksLines.Length; i++)
+            {
+                int r = sumStart + 1 + i;
+                ws.Cells[r, remColStart, r, remColEnd].Merge = true;
+                ws.Cells[r, remColStart].Value = remarksLines[i];
+                ws.Cells[r, remColStart].Style.Font.Color.SetColor(Color.FromArgb(21, 128, 61));
+            }
+
+            using (var remBox = ws.Cells[sumStart, remColStart, sumStart + summaryRows.Length, remColEnd])
+            {
+                remBox.Style.Border.BorderAround(ExcelBorderStyle.Thin, borderColor);
+            }
+
+            if (totalCols >= 17)
+            {
+                var sigHeaders = new[] { "Prepared By", "Checked By", "Approved By" };
+                var sigFooters = new[] { "HR / Payroll Team", "Accounts Team", "Authorized Signatory" };
+                for (int s = 0; s < 3; s++)
+                {
+                    int sc = totalCols - 2 + s;
+                    ws.Cells[sumStart, sc, sumStart + 1, sc].Merge = true;
+                    ws.Cells[sumStart, sc].Value = sigHeaders[s];
+                    ws.Cells[sumStart, sc].Style.Font.Bold = true;
+                    ws.Cells[sumStart, sc].Style.Font.Color.SetColor(navy);
+                    ws.Cells[sumStart, sc].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                    ws.Cells[sumStart, sc].Style.VerticalAlignment = ExcelVerticalAlignment.Top;
+
+                    ws.Cells[sumStart + 4, sc].Value = "________________";
+                    ws.Cells[sumStart + 4, sc].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+
+                    ws.Cells[sumStart + 5, sc].Value = sigFooters[s];
+                    ws.Cells[sumStart + 5, sc].Style.Font.Size = 9;
+                    ws.Cells[sumStart + 5, sc].Style.Font.Color.SetColor(Color.FromArgb(100, 116, 139));
+                    ws.Cells[sumStart + 5, sc].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+                }
+            }
+
+            // Freeze left Employee Details (Cols A-E) and top headers (Rows 1-8) so only right side scrolls
+            ws.View.FreezePanes(9, 6);
+
+            ws.Cells[headerRow, 1, totalRow - 1, totalCols].AutoFilter = true;
+            ws.Cells.AutoFitColumns();
+            return (package.GetAsByteArray(), $"Payroll_Processing_Report_{month}_{year}.xlsx");
         }
     }
 }

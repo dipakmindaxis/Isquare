@@ -6,6 +6,7 @@ namespace PayrollManagementAPI.DTO.Payroll
         public string Type { get; set; } = "Earning"; // Earning | Deduction
         public string Source { get; set; } = "SalaryStructure"; // SalaryStructure | Statutory | Advance | Canteen
         public decimal Amount { get; set; }
+        public decimal? FullAmount { get; set; }
     }
 
     public class EmployeePayrollRowDto
@@ -170,11 +171,20 @@ namespace PayrollManagementAPI.DTO.Payroll
         public string? PanNumber { get; set; }
         public string? UanNumber { get; set; }
         public string? PfNumber { get; set; }
+        public string? EsiNumber { get; set; }
+        public string? BankAccountNumber { get; set; }
+        public string? BankName { get; set; }
+        public string WorkLocationName { get; set; } = "-";
+        public DateTime? DateOfJoining { get; set; }
         public int TotalDaysInMonth { get; set; }
         public decimal PresentDays { get; set; }
+        public decimal AbsentDays { get; set; }
+        public decimal HalfDays { get; set; }
         public decimal PaidLeaveDays { get; set; }
         public decimal HolidayWeekOffDays { get; set; }
         public decimal OutdoorDutyDays { get; set; }
+        public string OtHours { get; set; } = "0 Mins";
+        public string TotalFineHours { get; set; } = "00:00 Hrs";
         public decimal PfDeduction { get; set; }
         public decimal PtDeduction { get; set; }
         public decimal LwfDeduction { get; set; }

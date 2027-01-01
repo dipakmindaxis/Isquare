@@ -1,6 +1,6 @@
 //const BASE_URL = "https://localhost:7296/api";
 //const BASE_URL = "https://sama9890-001-site1.jtempurl.com/api";
-const BASE_URL = "https://localhost:44380/api";
+const BASE_URL = "https://localhost:44363/api";
 //const BASE_URL = "https://localhost:7296/api";
 //const BASE_URL = "https://vkakde-001-site1.ltempurl.com/api";
 
@@ -235,7 +235,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   EnquiryStages: `${BASE_URL}/EnquiryStage`,
   UnitOfMeasures: `${BASE_URL}/UnitOfMeasure`,
   LostReasons: `${BASE_URL}/LostReason`,
-ExitChecklistMaster: `${BASE_URL}/ExitChecklistMaster`,  Levels: `${BASE_URL}/levels`,
+  ExitChecklistMaster: `${BASE_URL}/ExitChecklistMaster`, Levels: `${BASE_URL}/levels`,
   LevelMaster: `${BASE_URL}/level-master`,
   Task: `${BASE_URL}/Task`,
   Tasks: `${BASE_URL}/Task`,
