@@ -33,13 +33,20 @@ namespace PayrollManagementAPI.Services.LeaveDetails
         Task<IEnumerable<LeaveRequestViewDto>> GetTeamLeaveHistoryAsync(
             int managerId);
 
-        Task<bool> ApproveLeaveAsync(
+        Task<LeaveConflictDto> CheckAttendanceConflictAsync(int requestId);
+
+        Task<LeaveActionResultDto> ApproveLeaveAsync(
+            int requestId,
+            int managerId,
+            bool confirmConflict = false);
+
+        Task<LeaveActionResultDto> RejectLeaveAsync(
             int requestId,
             int managerId);
 
-        Task<bool> RejectLeaveAsync(
+        Task<LeaveActionResultDto> CancelLeaveAsync(
             int requestId,
-            int managerId);
+            int employeeId);
 
         // ==========================================
         // ADMIN / HR: ALL EMPLOYEE LEAVE REQUESTS
@@ -49,11 +56,17 @@ namespace PayrollManagementAPI.Services.LeaveDetails
 
         Task<IEnumerable<LeaveRequestViewDto>> GetAllLeaveHistoryAsync();
 
-        Task<bool> ApproveLeaveForAdminAsync(
+        Task<LeaveActionResultDto> ApproveLeaveForAdminAsync(
             int requestId,
-            int approverId);
+            int approverId,
+            bool confirmConflict = false);
 
-        Task<bool> RejectLeaveForAdminAsync(
+        Task<LeaveActionResultDto> RejectLeaveForAdminAsync(
+            int requestId,
+            int approverId,
+            bool allowApproved = false);
+
+        Task<LeaveActionResultDto> CancelLeaveForAdminAsync(
             int requestId,
             int approverId);
     }

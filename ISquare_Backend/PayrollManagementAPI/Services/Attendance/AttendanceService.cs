@@ -2,20 +2,22 @@ using CompanyPlatform.Core.Data;
 using CompanyPlatform.Core.Models.HRMS;
 using Microsoft.EntityFrameworkCore;
 using PayrollManagementAPI.DTO.Attendance;
+using PayrollManagementAPI.Services.LeaveCreditLedger;
 using System.Security.Claims;
 using AttendanceModel = CompanyPlatform.Core.Models.HRMS.Attendance;
 using EmployeeModel = CompanyPlatform.Core.Models.CRM.Employee.Employee;
 using HolidayModel = CompanyPlatform.Core.Models.HRMS.Holiday;
+using LeaveCreditLedgerEntity = CompanyPlatform.Core.Models.HRMS.LeaveCreditLedger;
 using WeekOffModel = CompanyPlatform.Core.Models.HRMS.WeekOff;
 
 namespace PayrollManagementAPI.Services.Attendance
 {
     public class AttendanceService : IAttendanceService
     {
-        private static readonly TimeSpan StandardShiftStart = new(9, 30, 0);
-        private static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(15);
-        private static readonly TimeSpan HalfDayCutoff = new(11, 30, 0);
-        private static readonly TimeSpan StandardShiftHours = TimeSpan.FromHours(8);
+        private static readonly TimeSpan LateTime = new(9, 15, 0);
+        private static readonly TimeSpan HalfDayCutoff = new(14, 0, 0);
+        private static readonly TimeSpan StandardShiftStart = new(9, 0, 0);
+        private static readonly TimeSpan StandardShiftHours = TimeSpan.FromHours(9);
 
         private readonly ApplicationDBContext _context;
         private readonly IAttendanceLocationLogService _locationLogService;
@@ -185,7 +187,7 @@ namespace PayrollManagementAPI.Services.Attendance
                 .Include(l => l.LeaveType)
                 .Where(l => !l.IsDeleted &&
                             l.EmployeeID == dto.EmployeeId &&
-                            l.Status == "Approved" &&
+                            (l.Status == "Approved" || l.Status == "Accepted") &&
                             l.FromDate.Date <= day &&
                             l.ToDate.Date >= day)
                 .OrderByDescending(l => l.Id)
@@ -206,14 +208,15 @@ namespace PayrollManagementAPI.Services.Attendance
                     throw new InvalidOperationException("Cannot overwrite an existing OnLeave record with a non-leave status.");
                 }
 
-                var isPunchOutCompletion = existing.InTime.HasValue && !existing.OutTime.HasValue && dto.OutTime.HasValue;
-                if (!dto.AllowOverwrite && !isPunchOutCompletion)
+                var isPunchOutCompletion = existing.InTime.HasValue && !existing.OutTime.HasValue && dto.OutTime.HasValue && existing.Status == dto.Status;
+                var isAutoLeaveAllocation = approvedLeave != null && dto.Status == AttendanceStatus.OnLeave;
+                if (!dto.AllowOverwrite && !isPunchOutCompletion && !isAutoLeaveAllocation)
                 {
                     throw new InvalidOperationException("An attendance record already exists for this date. Confirm overwrite to update.");
                 }
             }
 
-            if (approvedLeave != null && approvedLeave.IsHalfDay && !dto.AllowOverwrite && existing == null)
+            if (approvedLeave != null && approvedLeave.IsHalfDay && !dto.AllowOverwrite && existing == null && dto.Status != AttendanceStatus.OnLeave)
             {
                 throw new InvalidOperationException("An approved half-day leave exists for this date. Confirm overwrite to proceed.");
             }
@@ -224,15 +227,15 @@ namespace PayrollManagementAPI.Services.Attendance
             if (!isGps && finalStatus == AttendanceStatus.Present && dto.InTime.HasValue)
             {
                 var inTod = dto.InTime.Value.TimeOfDay;
-                if (inTod > HalfDayCutoff)
+                if (inTod >= HalfDayCutoff)
                 {
                     finalStatus = AttendanceStatus.HalfDay;
                 }
-                else if (inTod > StandardShiftStart + GracePeriod)
+                else if (inTod >= LateTime)
                 {
                     var monthStart = new DateTime(day.Year, day.Month, 1);
                     var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-                    var lateCountThisMonth = await _context.Tbl_Attendance
+                    var previousLateCount = await _context.Tbl_Attendance
                         .AsNoTracking()
                         .CountAsync(a => !a.IsDeleted &&
                                          a.EmployeeID == dto.EmployeeId &&
@@ -240,9 +243,11 @@ namespace PayrollManagementAPI.Services.Attendance
                                          a.Date <= monthEnd &&
                                          a.Date != day &&
                                          a.InTime != null &&
-                                         a.InTime.Value.TimeOfDay > StandardShiftStart + GracePeriod);
+                                         a.InTime.Value.TimeOfDay >= LateTime &&
+                                         a.InTime.Value.TimeOfDay < HalfDayCutoff &&
+                                         (a.InDeviceID == null || a.InDeviceID.ToUpper() != "GPS"));
 
-                    if (lateCountThisMonth >= 2)
+                    if ((previousLateCount + 1) % 3 == 0)
                     {
                         finalStatus = AttendanceStatus.HalfDay;
                     }
@@ -256,19 +261,37 @@ namespace PayrollManagementAPI.Services.Attendance
 
             if (existing == null)
             {
-                existing = new AttendanceModel
+                var softDeleted = await _context.Tbl_Attendance
+                    .FirstOrDefaultAsync(a => a.IsDeleted && a.EmployeeID == dto.EmployeeId && a.Date == day);
+
+                if (softDeleted != null)
                 {
-                    EmployeeID = dto.EmployeeId,
-                    Date = day,
-                    InTime = dto.InTime,
-                    OutTime = dto.OutTime,
-                    InDeviceID = string.IsNullOrWhiteSpace(dto.InDeviceID) ? "MANUAL" : dto.InDeviceID.Trim(),
-                    OutDeviceID = string.IsNullOrWhiteSpace(dto.OutDeviceID) ? null : dto.OutDeviceID.Trim(),
-                    Status = finalStatus,
-                    Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
-                    IsDeleted = false
-                };
-                _context.Tbl_Attendance.Add(existing);
+                    existing = softDeleted;
+                    existing.IsDeleted = false;
+                    existing.InTime = dto.InTime ?? existing.InTime;
+                    existing.OutTime = dto.OutTime ?? existing.OutTime;
+                    if (!string.IsNullOrWhiteSpace(dto.InDeviceID)) existing.InDeviceID = dto.InDeviceID.Trim();
+                    else if (string.IsNullOrWhiteSpace(existing.InDeviceID)) existing.InDeviceID = "MANUAL";
+                    if (!string.IsNullOrWhiteSpace(dto.OutDeviceID)) existing.OutDeviceID = dto.OutDeviceID.Trim();
+                    existing.Status = finalStatus;
+                    existing.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existing.Notes : dto.Notes.Trim();
+                }
+                else
+                {
+                    existing = new AttendanceModel
+                    {
+                        EmployeeID = dto.EmployeeId,
+                        Date = day,
+                        InTime = dto.InTime,
+                        OutTime = dto.OutTime,
+                        InDeviceID = string.IsNullOrWhiteSpace(dto.InDeviceID) ? "MANUAL" : dto.InDeviceID.Trim(),
+                        OutDeviceID = string.IsNullOrWhiteSpace(dto.OutDeviceID) ? null : dto.OutDeviceID.Trim(),
+                        Status = finalStatus,
+                        Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+                        IsDeleted = false
+                    };
+                    _context.Tbl_Attendance.Add(existing);
+                }
             }
             else
             {
@@ -294,18 +317,7 @@ namespace PayrollManagementAPI.Services.Attendance
                 .ToListAsync();
 
             var isWeekOff = IsEmployeeWeekOff(emp, day, weekOffRules);
-            if ((holiday != null || isWeekOff) && existing.InTime.HasValue && existing.OutTime.HasValue)
-            {
-                var worked = existing.OutTime.Value - existing.InTime.Value;
-                var creditTag = worked.TotalHours >= 7 ? "C-Off Eligible (1.0 day)" : "C-Off Eligible (0.5 day)";
-                if (string.IsNullOrWhiteSpace(existing.Notes) || !existing.Notes.Contains("C-Off Eligible", StringComparison.OrdinalIgnoreCase))
-                {
-                    existing.Notes = string.IsNullOrWhiteSpace(existing.Notes)
-                        ? creditTag
-                        : $"{existing.Notes} | {creditTag}";
-                    await _context.SaveChangesAsync();
-                }
-            }
+            await ProcessAttendanceForLeaveCreditsAsync(existing, emp, holiday, isWeekOff);
 
             return BuildRecordDto(emp, existing, holiday, isWeekOff, approvedLeave, false);
         }
@@ -334,31 +346,51 @@ namespace PayrollManagementAPI.Services.Attendance
             var existing = await _context.Tbl_Attendance
                 .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == emp.ID && a.Date == day);
 
+            var device = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim();
             if (existing == null)
             {
-                existing = new AttendanceModel
+                var softDeleted = await _context.Tbl_Attendance
+                    .FirstOrDefaultAsync(a => a.IsDeleted && a.EmployeeID == emp.ID && a.Date == day);
+
+                if (softDeleted != null)
                 {
-                    EmployeeID = emp.ID,
-                    Date = day,
-                    InTime = dto.PunchTime,
-                    InDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim(),
-                    Status = AttendanceStatus.Present,
-                    IsDeleted = false
-                };
-                _context.Tbl_Attendance.Add(existing);
+                    existing = softDeleted;
+                    existing.IsDeleted = false;
+                    existing.InTime ??= dto.PunchTime;
+                    if (string.IsNullOrWhiteSpace(existing.InDeviceID)) existing.InDeviceID = device;
+                    existing.Status = AttendanceStatus.Present;
+                }
+                else
+                {
+                    existing = new AttendanceModel
+                    {
+                        EmployeeID = emp.ID,
+                        Date = day,
+                        InTime = dto.PunchTime,
+                        InDeviceID = device,
+                        Status = AttendanceStatus.Present,
+                        IsDeleted = false
+                    };
+                    _context.Tbl_Attendance.Add(existing);
+                }
             }
             else if (!existing.InTime.HasValue)
             {
                 existing.InTime = dto.PunchTime;
-                existing.InDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim();
+                existing.InDeviceID = device;
             }
             else
             {
                 existing.OutTime = dto.PunchTime;
-                existing.OutDeviceID = string.IsNullOrWhiteSpace(dto.DeviceId) ? "BIOMETRIC" : dto.DeviceId.Trim();
+                existing.OutDeviceID = device;
+                var punchNote = $"Biometric Out ({device}) at {dto.PunchTime:HH:mm}";
+                existing.Notes = string.IsNullOrWhiteSpace(existing.Notes)
+                    ? punchNote
+                    : $"{existing.Notes} | {punchNote}";
             }
 
             await _context.SaveChangesAsync();
+            await ProcessAttendanceForLeaveCreditsAsync(existing, emp);
             return (await GetAttendanceByEmployeeAndDateAsync(emp.ID, day))!;
         }
 
@@ -367,6 +399,11 @@ namespace PayrollManagementAPI.Services.Attendance
             if (dto.ToDate.Date < dto.FromDate.Date)
                 throw new ArgumentException("To Date cannot be earlier than From Date.");
 
+            var emp = await _context.Tbl_Employee
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.ID == dto.EmployeeId && !e.IsDeleted && e.IsActive);
+
+            var upserted = new List<AttendanceModel>();
             var count = 0;
             for (var d = dto.FromDate.Date; d <= dto.ToDate.Date; d = d.AddDays(1))
             {
@@ -381,18 +418,36 @@ namespace PayrollManagementAPI.Services.Attendance
 
                 if (existing == null)
                 {
-                    _context.Tbl_Attendance.Add(new AttendanceModel
+                    var softDeleted = await _context.Tbl_Attendance
+                        .FirstOrDefaultAsync(a => a.IsDeleted && a.EmployeeID == dto.EmployeeId && a.Date == d);
+
+                    if (softDeleted != null)
                     {
-                        EmployeeID = dto.EmployeeId,
-                        Date = d,
-                        InTime = inDt,
-                        OutTime = outDt,
-                        InDeviceID = "BULK",
-                        OutDeviceID = outDt.HasValue ? "BULK" : null,
-                        Status = AttendanceStatus.Present,
-                        Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
-                        IsDeleted = false
-                    });
+                        existing = softDeleted;
+                        existing.IsDeleted = false;
+                        existing.InTime = inDt ?? existing.InTime;
+                        existing.OutTime = outDt ?? existing.OutTime;
+                        if (string.IsNullOrWhiteSpace(existing.InDeviceID)) existing.InDeviceID = "BULK";
+                        if (outDt.HasValue) existing.OutDeviceID = "BULK";
+                        existing.Status = AttendanceStatus.Present;
+                        existing.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existing.Notes : dto.Notes.Trim();
+                    }
+                    else
+                    {
+                        existing = new AttendanceModel
+                        {
+                            EmployeeID = dto.EmployeeId,
+                            Date = d,
+                            InTime = inDt,
+                            OutTime = outDt,
+                            InDeviceID = "BULK",
+                            OutDeviceID = outDt.HasValue ? "BULK" : null,
+                            Status = AttendanceStatus.Present,
+                            Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+                            IsDeleted = false
+                        };
+                        _context.Tbl_Attendance.Add(existing);
+                    }
                 }
                 else
                 {
@@ -400,10 +455,20 @@ namespace PayrollManagementAPI.Services.Attendance
                     existing.OutTime = outDt ?? existing.OutTime;
                     existing.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? existing.Notes : dto.Notes.Trim();
                 }
+                upserted.Add(existing);
                 count++;
             }
 
             await _context.SaveChangesAsync();
+
+            if (emp != null)
+            {
+                foreach (var rec in upserted)
+                {
+                    await ProcessAttendanceForLeaveCreditsAsync(rec, emp);
+                }
+            }
+
             return count;
         }
 
@@ -428,9 +493,24 @@ namespace PayrollManagementAPI.Services.Attendance
 
         public async Task<AttendanceRecordDto> ProcessLocationPunchAsync(AttendanceLocationPunchDto dto)
         {
-            var punchTime = dto.PunchDateTime == default ? DateTime.Now : dto.PunchDateTime;
+            var punchTypeNormalized = (dto.PunchType ?? string.Empty).Trim();
+            if (!string.Equals(punchTypeNormalized, "CheckIn", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(punchTypeNormalized, "CheckOut", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("PunchType must be 'CheckIn' or 'CheckOut'.");
+            }
+
+            if (dto.Latitude < -90m || dto.Latitude > 90m)
+                throw new ArgumentException("Latitude must be between -90 and 90.");
+
+            if (dto.Longitude < -180m || dto.Longitude > 180m)
+                throw new ArgumentException("Longitude must be between -180 and 180.");
+
+            var istZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+            var istNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, istZone);
+            var punchTime = istNow;
             var day = punchTime.Date;
-            var isCheckOut = string.Equals(dto.PunchType?.Trim(), "CheckOut", StringComparison.OrdinalIgnoreCase);
+            var isCheckOut = string.Equals(punchTypeNormalized, "CheckOut", StringComparison.OrdinalIgnoreCase);
 
             var emp = await _context.Tbl_Employee
                 .AsNoTracking()
@@ -442,21 +522,53 @@ namespace PayrollManagementAPI.Services.Attendance
             var existing = await _context.Tbl_Attendance
                 .FirstOrDefaultAsync(a => !a.IsDeleted && a.EmployeeID == dto.EmployeeID && a.Date == day);
 
+            if (!isCheckOut)
+            {
+                if (existing != null && existing.InTime.HasValue)
+                    throw new ArgumentException("Duplicate Check-In is not allowed for today.");
+            }
+            else
+            {
+                if (existing == null || !existing.InTime.HasValue)
+                    throw new ArgumentException("Cannot Check-Out without a Check-In for today.");
+
+                if (existing.OutTime.HasValue)
+                    throw new ArgumentException("Duplicate Check-Out is not allowed for today.");
+
+                if (punchTime <= existing.InTime.Value)
+                    throw new ArgumentException("Check-Out time must be later than Check-In time.");
+            }
+
             if (existing == null)
             {
-                existing = new AttendanceModel
+                var softDeleted = await _context.Tbl_Attendance
+                    .FirstOrDefaultAsync(a => a.IsDeleted && a.EmployeeID == dto.EmployeeID && a.Date == day);
+
+                if (softDeleted != null)
                 {
-                    EmployeeID = dto.EmployeeID,
-                    Date = day,
-                    InTime = isCheckOut ? null : punchTime,
-                    OutTime = isCheckOut ? punchTime : null,
-                    InDeviceID = isCheckOut ? null : "GPS",
-                    OutDeviceID = isCheckOut ? "GPS" : null,
-                    Status = AttendanceStatus.Present,
-                    Notes = "GPS Punch",
-                    IsDeleted = false
-                };
-                _context.Tbl_Attendance.Add(existing);
+                    existing = softDeleted;
+                    existing.IsDeleted = false;
+                    existing.InTime = punchTime;
+                    existing.InDeviceID = "GPS";
+                    existing.Status = AttendanceStatus.Present;
+                    existing.Notes = "GPS Punch";
+                }
+                else
+                {
+                    existing = new AttendanceModel
+                    {
+                        EmployeeID = dto.EmployeeID,
+                        Date = day,
+                        InTime = punchTime,
+                        OutTime = null,
+                        InDeviceID = "GPS",
+                        OutDeviceID = null,
+                        Status = AttendanceStatus.Present,
+                        Notes = "GPS Punch",
+                        IsDeleted = false
+                    };
+                    _context.Tbl_Attendance.Add(existing);
+                }
             }
             else
             {
@@ -467,7 +579,7 @@ namespace PayrollManagementAPI.Services.Attendance
                 }
                 else
                 {
-                    existing.InTime ??= punchTime;
+                    existing.InTime = punchTime;
                     existing.InDeviceID = "GPS";
                 }
             }
@@ -486,6 +598,8 @@ namespace PayrollManagementAPI.Services.Attendance
                 PunchDateTime = punchTime,
                 Source = string.IsNullOrWhiteSpace(dto.Source) ? "GPS" : dto.Source.Trim()
             });
+
+            await ProcessAttendanceForLeaveCreditsAsync(existing, emp);
 
             return (await GetAttendanceByEmployeeAndDateAsync(dto.EmployeeID, day))!;
         }
@@ -560,6 +674,104 @@ namespace PayrollManagementAPI.Services.Attendance
             return marked;
         }
 
+        // ==========================================
+        // COMP-OFF CREDIT PROCESSING ON WEEK OFF / HOLIDAY
+        // ==========================================
+        private async Task ProcessAttendanceForLeaveCreditsAsync(
+            AttendanceModel att,
+            EmployeeModel emp,
+            HolidayModel? holiday = null,
+            bool? isWeekOffOverride = null)
+        {
+            if (att.IsDeleted)
+                return;
+
+            if (att.Status != AttendanceStatus.Present &&
+                att.Status != AttendanceStatus.HalfDay &&
+                att.Status != AttendanceStatus.OutdoorDuty)
+            {
+                return;
+            }
+
+            if (!att.InTime.HasValue || !att.OutTime.HasValue || att.OutTime.Value <= att.InTime.Value)
+                return;
+
+            var day = att.Date.Date;
+            var expiryDate = day.AddMonths(3);
+            if (expiryDate < DateTime.UtcNow.Date)
+                return;
+
+            holiday ??= await _context.Tbl_Holidays
+                .AsNoTracking()
+                .FirstOrDefaultAsync(h => !h.IsDeleted && h.Date == day);
+
+            bool isWeekOff;
+            if (isWeekOffOverride.HasValue)
+            {
+                isWeekOff = isWeekOffOverride.Value;
+            }
+            else
+            {
+                var weekOffRules = await _context.WeekOffs
+                    .AsNoTracking()
+                    .Include(w => w.WeekOffDays)
+                    .Include(w => w.WeekOffEmployees.Where(we => !we.IsDeleted && we.IsActive))
+                    .Where(w => !w.IsDeleted && w.IsActive)
+                    .ToListAsync();
+                isWeekOff = IsEmployeeWeekOff(emp, day, weekOffRules);
+            }
+
+            if (holiday == null && !isWeekOff)
+                return;
+
+            var leaveTypes = await _context.Tb_LeaveTypes
+                .AsNoTracking()
+                .Where(lt => !lt.IsDeleted)
+                .ToListAsync();
+
+            var compOffType = leaveTypes.FirstOrDefault(lt =>
+                LeaveCreditLedgerService.IsCompOffName(lt.LeaveTypeName));
+
+            if (compOffType == null)
+                return;
+
+            bool duplicateAttendance = await _context.Tbl_LeaveCreditLedger.AnyAsync(x =>
+                x.TransactionType == "CREDIT" &&
+                x.AttendanceID == att.Id);
+
+            if (duplicateAttendance)
+                return;
+
+            bool duplicateDate = await _context.Tbl_LeaveCreditLedger.AnyAsync(x =>
+                x.TransactionType == "CREDIT" &&
+                x.EmployeeID == att.EmployeeID &&
+                x.LeaveTypeID == compOffType.ID &&
+                x.TransactionDate.Date == day);
+
+            if (duplicateDate)
+                return;
+
+            decimal creditDays = att.Status == AttendanceStatus.HalfDay ? 0.50m : 1.00m;
+            var occasion = holiday != null
+                ? $"Holiday ({holiday.Description})"
+                : "Week Off";
+
+            _context.Tbl_LeaveCreditLedger.Add(new LeaveCreditLedgerEntity
+            {
+                EmployeeID = att.EmployeeID,
+                LeaveTypeID = compOffType.ID,
+                AttendanceID = att.Id,
+                TransactionType = "CREDIT",
+                Days = creditDays,
+                Description = $"Auto Comp-Off credit for working on {occasion} ({day:dd-MM-yyyy})",
+                TransactionDate = day,
+                ExpiryDate = expiryDate,
+                CreatedBy = null
+            });
+
+            await _context.SaveChangesAsync();
+        }
+
         private static bool IsEmployeeWeekOff(EmployeeModel emp, DateTime date, List<WeekOffModel> rules)
         {
             var isoDayNumber = date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek;
@@ -610,8 +822,8 @@ namespace PayrollManagementAPI.Services.Attendance
 
             if (att?.InTime != null)
             {
-                var lateSpan = att.InTime.Value.TimeOfDay - StandardShiftStart;
-                if (lateSpan > GracePeriod)
+                var lateSpan = att.InTime.Value.TimeOfDay - LateTime;
+                if (lateSpan > TimeSpan.Zero)
                 {
                     lateInfo = $"Late {(int)lateSpan.TotalMinutes} min";
                 }
@@ -621,7 +833,7 @@ namespace PayrollManagementAPI.Services.Attendance
             {
                 var worked = att.OutTime.Value - att.InTime.Value;
                 totalHours = $"{(int)worked.TotalHours:D2}:{worked.Minutes:D2}";
-                if (worked > StandardShiftHours)
+                if (att.Status != AttendanceStatus.OutdoorDuty && worked > StandardShiftHours)
                 {
                     var ot = worked - StandardShiftHours;
                     overtime = $"{(int)ot.TotalHours:D2}:{ot.Minutes:D2}";
@@ -631,31 +843,44 @@ namespace PayrollManagementAPI.Services.Attendance
             string statusLabel;
             if (att != null)
             {
-                statusLabel = att.Status switch
+                if (att.Status == AttendanceStatus.Absent &&
+                    !att.InTime.HasValue &&
+                    !att.OutTime.HasValue &&
+                    leave != null &&
+                    holiday == null)
                 {
-                    AttendanceStatus.Present => att.OutTime.HasValue ? "Present" : (att.InTime.HasValue ? "Checked-In" : "Present"),
-                    AttendanceStatus.Absent => "Absent",
-                    AttendanceStatus.HalfDay => "Half Day",
-                    AttendanceStatus.OnLeave => "On Leave",
-                    AttendanceStatus.OutdoorDuty => "Present/Outdoor Duty",
-                    _ => "Present"
-                };
+                    statusLabel = leave.IsHalfDay ? "Half Leave" : "OnLeave";
+                }
+                else
+                {
+                    statusLabel = att.Status switch
+                    {
+                        AttendanceStatus.Present => att.OutTime.HasValue ? "Present" : (att.InTime.HasValue ? "Checked-In" : "Present"),
+                        AttendanceStatus.Absent => "Absent",
+                        AttendanceStatus.HalfDay => "Half Day",
+                        AttendanceStatus.OnLeave => "OnLeave",
+                        AttendanceStatus.OutdoorDuty => "Present/Outdoor Duty",
+                        _ => "Present"
+                    };
+                }
             }
             else if (hasOutdoor)
             {
                 statusLabel = "Present/Outdoor Duty";
             }
-            else if (leave != null)
-            {
-                statusLabel = leave.IsHalfDay ? "Half Leave" : "On Leave";
-            }
             else if (holiday != null)
             {
-                statusLabel = "Holiday";
+                statusLabel = string.IsNullOrWhiteSpace(holiday.Description)
+                    ? "Holiday"
+                    : $"Holiday - {holiday.Description}";
+            }
+            else if (leave != null && !isWeekOff)
+            {
+                statusLabel = leave.IsHalfDay ? "Half Leave" : "OnLeave";
             }
             else if (isWeekOff)
             {
-                statusLabel = "Weekly Off";
+                statusLabel = "Week Off";
             }
             else
             {

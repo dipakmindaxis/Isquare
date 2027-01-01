@@ -200,7 +200,7 @@ const OnboardingPage: React.FC = () => {
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         {/* Single-Line Header with Heading (Left) & Tabs + Actions (Right) */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 lg:flex-nowrap">
-          <h1 className="shrink-0 whitespace-nowrap text-2xl font-bold text-[#00234a]">
+          <h1 className="shrink-0 whitespace-nowrap text-2xl font-bold text-[#153E63]">
             Onboarding
           </h1>
 
@@ -235,7 +235,7 @@ const OnboardingPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate("/hrms/onboarding/email-history")}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
             >
               <Mail className="h-4 w-4 text-[#FF7900]" />
               <span>Email Queue</span>
@@ -252,7 +252,7 @@ const OnboardingPage: React.FC = () => {
                 fetchOnboardings();
                 fetchPendingEmailCount();
               }}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
             >
               <RefreshCw
                 className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
@@ -268,7 +268,7 @@ const OnboardingPage: React.FC = () => {
                   setSelectedItem(null);
                   setModalOpen(true);
                 }}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#00234a] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#FF7900] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#153E63] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#FF7900] cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 <span>Initiate Onboarding</span>
@@ -341,7 +341,7 @@ const OnboardingPage: React.FC = () => {
                   {isLoading ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-slate-500">
-                        <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#00234a]" />
+                        <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
                         Loading onboarding records...
                       </td>
                     </tr>
@@ -358,7 +358,7 @@ const OnboardingPage: React.FC = () => {
                           {startIdx + idx + 1}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3">
-                          <div className="font-bold text-[#00234a]">
+                          <div className="font-bold text-[#153E63]">
                             {item.employeeName}
                           </div>
                           <div className="text-xs text-slate-500">
@@ -394,7 +394,7 @@ const OnboardingPage: React.FC = () => {
                               item.status.toLowerCase() === "completed"
                                 ? "bg-emerald-100 text-emerald-700"
                                 : item.status.toLowerCase() === "in progress"
-                                  ? "bg-blue-100 text-blue-700"
+                                  ? "bg-blue-100 text-[#153E63]"
                                   : item.status.toLowerCase() === "cancelled"
                                     ? "bg-rose-100 text-rose-700"
                                     : "bg-amber-100 text-amber-700"

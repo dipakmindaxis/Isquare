@@ -16,6 +16,18 @@ import { ProductDetailsModal } from "../components/ProductDetailsModal";
 import { UnitOfMeasureMaster } from "../../RSM/Pages/Master/EnquiryMaster/UnitOfMeasure/UnitOfMeasureMaster";
 import { usePermissions } from "../../../hooks/usePermissions";
 import Pagination from "../../../Components/Common/Pagination";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "../../../Components/Common/SearchableSelect";
+import {
+  getActiveSectors,
+  type SectorItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/Sector/SectorService";
+import {
+  getAllProductCategories,
+  type ProductCategoryItem,
+} from "../../RSM/Pages/Master/EnquiryMaster/ProductCategory/ProductCategoryService";
 
 export type ProductMasterTab = "products" | "uom";
 
@@ -62,6 +74,10 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
   };
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [sectors, setSectors] = useState<SectorItem[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryItem[]>([]);
+  const [sectorFilter, setSectorFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchText, setSearchText] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -108,11 +124,58 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
 
   useEffect(() => {
     fetchProducts();
+    getActiveSectors()
+      .then(setSectors)
+      .catch(() => setSectors([]));
+    getAllProductCategories()
+      .then((list) =>
+        setCategories(
+          list.filter(
+            (c) => c.productCategoryIsActive && !c.productCategoryIsDeleted,
+          ),
+        ),
+      )
+      .catch(() => setCategories([]));
   }, []);
+
+  const categorySectorMap = useMemo(() => {
+    const map = new Map<number, number | null>();
+    categories.forEach((c) => {
+      map.set(c.productCategoryId, c.sectorId ?? null);
+    });
+    return map;
+  }, [categories]);
+
+  const filteredCategoryOptions = useMemo((): SearchableOption[] => {
+    const secId = sectorFilter !== "all" ? Number(sectorFilter) : null;
+    const list =
+      secId !== null
+        ? categories.filter((c) => c.sectorId === secId)
+        : categories;
+    return [
+      { value: "all", label: "All Categories" },
+      ...list.map(
+        (c): SearchableOption => ({
+          value: String(c.productCategoryId),
+          label: c.productCategoryName,
+        }),
+      ),
+    ];
+  }, [categories, sectorFilter]);
 
   const filteredProducts = useMemo(() => {
     const query = searchText.trim().toLowerCase();
+    const secId = sectorFilter !== "all" ? Number(sectorFilter) : null;
+    const catId = categoryFilter !== "all" ? Number(categoryFilter) : null;
+
     return products.filter((p) => {
+      if (catId !== null && p.productCategoryId !== catId) return false;
+      if (secId !== null) {
+        const pSec = p.productCategoryId
+          ? categorySectorMap.get(p.productCategoryId) ?? null
+          : null;
+        if (pSec !== secId) return false;
+      }
       if (!query) return true;
       const name = (p.productName || "").toLowerCase();
       const code = (p.itemCode || "").toLowerCase();
@@ -133,11 +196,11 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
         hsn.includes(query)
       );
     });
-  }, [products, searchText]);
+  }, [products, searchText, sectorFilter, categoryFilter, categorySectorMap]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchText, rowsPerPage]);
+  }, [searchText, sectorFilter, categoryFilter, rowsPerPage]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / rowsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -345,8 +408,53 @@ export const ProductMaster: React.FC<ProductMasterProps> = ({ isTab = false }) =
           />
         </div>
 
-        <div className="text-sm text-slate-500 font-medium">
-          Showing <span className="font-bold text-[#00234a]">{filteredProducts.length}</span> products
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-52">
+            <SearchableSelect
+              value={sectorFilter}
+              isSearchable={true}
+              isClearable={false}
+              portal={true}
+              minHeight="38px"
+              options={[
+                { value: "all", label: "All Sectors" },
+                ...sectors.map(
+                  (s): SearchableOption => ({
+                    value: String(s.sectorId),
+                    label: s.sectorName,
+                  }),
+                ),
+              ]}
+              onChange={(val: string | number | null) => {
+                const nextSector = val !== null ? String(val) : "all";
+                setSectorFilter(nextSector);
+                if (nextSector !== "all" && categoryFilter !== "all") {
+                  const catSec = categorySectorMap.get(Number(categoryFilter));
+                  if (catSec !== Number(nextSector)) {
+                    setCategoryFilter("all");
+                  }
+                }
+              }}
+            />
+          </div>
+
+          <div className="w-52">
+            <SearchableSelect
+              value={categoryFilter}
+              isSearchable={true}
+              isClearable={false}
+              portal={true}
+              minHeight="38px"
+              options={filteredCategoryOptions}
+              onChange={(val: string | number | null) =>
+                setCategoryFilter(val !== null ? String(val) : "all")
+              }
+            />
+          </div>
+
+          <div className="text-sm text-slate-500 font-medium pl-1">
+            Showing <span className="font-bold text-[#00234a]">{filteredProducts.length}</span> products
+          </div>
         </div>
       </div>
 

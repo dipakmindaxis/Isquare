@@ -221,7 +221,7 @@ const MyOnboardingPage: React.FC = () => {
   if (isLoading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <Loader2 className="mr-2 h-6 w-6 animate-spin text-[#00234a]" />
+        <Loader2 className="mr-2 h-6 w-6 animate-spin text-[#153E63]" />
         <span className="text-sm text-slate-600">Loading your onboarding...</span>
       </div>
     );
@@ -232,7 +232,7 @@ const MyOnboardingPage: React.FC = () => {
       <div className="mx-auto max-w-4xl p-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs">
           <FileText className="mx-auto mb-3 h-10 w-10 text-slate-300" />
-          <h2 className="text-xl font-bold text-[#00234a]">
+          <h2 className="text-xl font-bold text-[#153E63]">
             No Active Onboarding
           </h2>
           <p className="mt-1 text-sm text-slate-500">
@@ -251,7 +251,7 @@ const MyOnboardingPage: React.FC = () => {
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-[#00234a]">My Onboarding</h1>
+            <h1 className="text-2xl font-bold text-[#153E63]">My Onboarding</h1>
             <p className="mt-0.5 text-sm text-slate-500">
               {record.employeeName} ({record.employeeCode})
             </p>
@@ -262,7 +262,7 @@ const MyOnboardingPage: React.FC = () => {
                 isCompleted
                   ? "bg-emerald-100 text-emerald-700"
                   : record.status === "In Progress"
-                    ? "bg-blue-100 text-blue-700"
+                    ? "bg-blue-100 text-[#153E63]"
                     : "bg-amber-100 text-amber-700"
               }`}
             >
@@ -273,7 +273,7 @@ const MyOnboardingPage: React.FC = () => {
                 type="button"
                 disabled={isCompleting}
                 onClick={handleCompleteOnboarding}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#00234a] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#153E63] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
               >
                 {isCompleting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -359,7 +359,7 @@ const MyOnboardingPage: React.FC = () => {
 
       {/* Checklist Items */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="mb-3 text-lg font-bold text-[#00234a]">
+        <h2 className="mb-3 text-lg font-bold text-[#153E63]">
           Assigned Checklist
         </h2>
         <div className="divide-y divide-slate-100">
@@ -379,7 +379,7 @@ const MyOnboardingPage: React.FC = () => {
                     type="button"
                     disabled={isBusy || isCompleted}
                     onClick={() => handleToggleItem(item)}
-                    className="mt-0.5 text-[#00234a] disabled:opacity-50 cursor-pointer"
+                    className="mt-0.5 text-[#153E63] disabled:opacity-50 cursor-pointer"
                     title="Toggle completion"
                   >
                     {isBusy ? (
@@ -396,7 +396,7 @@ const MyOnboardingPage: React.FC = () => {
                         className={`text-sm font-bold ${
                           item.isCompleted
                             ? "text-slate-400 line-through"
-                            : "text-[#00234a]"
+                            : "text-[#153E63]"
                         }`}
                       >
                         {item.checklistName}
@@ -430,7 +430,7 @@ const MyOnboardingPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPreviewDoc(matchedDoc)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
                         >
                           <Eye className="h-3.5 w-3.5" />
                           <span>Preview</span>
@@ -438,7 +438,7 @@ const MyOnboardingPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleDownload(matchedDoc)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#00234a] hover:bg-slate-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#153E63] hover:bg-slate-50 cursor-pointer"
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>Download</span>
@@ -446,7 +446,7 @@ const MyOnboardingPage: React.FC = () => {
                       </>
                     )}
                     {!isCompleted && (
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#00234a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FF7900]">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#153E63] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FF7900]">
                         <Upload className="h-3.5 w-3.5" />
                         <span>{matchedDoc ? "Replace" : "Upload"}</span>
                         <input
@@ -472,7 +472,7 @@ const MyOnboardingPage: React.FC = () => {
       {/* Additional Document Upload */}
       {!isCompleted && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="mb-3 text-lg font-bold text-[#00234a]">
+          <h2 className="mb-3 text-lg font-bold text-[#153E63]">
             Upload Additional Document
           </h2>
           <form
@@ -497,7 +497,7 @@ const MyOnboardingPage: React.FC = () => {
             <button
               type="submit"
               disabled={isUploadingExtra}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00234a] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#153E63] px-4 py-2 text-sm font-bold text-white hover:bg-[#FF7900] disabled:opacity-60 cursor-pointer"
             >
               {isUploadingExtra ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

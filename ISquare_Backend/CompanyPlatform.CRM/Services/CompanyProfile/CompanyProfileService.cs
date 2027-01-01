@@ -30,7 +30,11 @@ namespace CompanyPlatform.CRM.Services.CompanyProfile
                 LegalName = item.LegalName,
                 GSTIN = item.GSTIN,
                 PAN = item.PAN,
+                TAN = item.TAN,
+                SignatoryName = item.SignatoryName,
+                SignatoryDesignation = item.SignatoryDesignation,
                 Address = item.Address,
+                CitTdsAddress = item.CitTdsAddress,
                 City = item.City,
                 State = item.State,
                 PINCode = item.PINCode,
@@ -106,7 +110,11 @@ namespace CompanyPlatform.CRM.Services.CompanyProfile
                 LegalName = dto.LegalName,
                 GSTIN = dto.GSTIN,
                 PAN = dto.PAN,
+                TAN = dto.TAN,
+                SignatoryName = dto.SignatoryName,
+                SignatoryDesignation = dto.SignatoryDesignation,
                 Address = dto.Address,
+                CitTdsAddress = dto.CitTdsAddress,
                 City = dto.City,
                 State = dto.State,
                 PINCode = dto.PINCode,
@@ -159,24 +167,28 @@ namespace CompanyPlatform.CRM.Services.CompanyProfile
             }
 
             profile.CompanyName = dto.CompanyName.Trim();
-            profile.LegalName = dto.LegalName;
-            profile.GSTIN = dto.GSTIN;
-            profile.PAN = dto.PAN;
-            profile.Address = dto.Address;
-            profile.City = dto.City;
-            profile.State = dto.State;
-            profile.PINCode = dto.PINCode;
-            profile.Country = dto.Country;
-            profile.Email = dto.Email;
-            profile.Phone = dto.Phone;
-            profile.Website = dto.Website;
-            profile.LogoPath = dto.LogoPath;
-            profile.BankName = dto.BankName;
-            profile.AccountHolderName = dto.AccountHolderName;
-            profile.AccountNumber = dto.AccountNumber;
-            profile.IFSCCode = dto.IFSCCode;
-            profile.BranchName = dto.BranchName;
-            profile.AccountType = dto.AccountType;
+            if (dto.LegalName != null) profile.LegalName = dto.LegalName;
+            if (dto.GSTIN != null) profile.GSTIN = dto.GSTIN;
+            if (dto.PAN != null) profile.PAN = dto.PAN;
+            if (dto.TAN != null) profile.TAN = dto.TAN;
+            if (dto.SignatoryName != null) profile.SignatoryName = dto.SignatoryName;
+            if (dto.SignatoryDesignation != null) profile.SignatoryDesignation = dto.SignatoryDesignation;
+            if (dto.Address != null) profile.Address = dto.Address;
+            if (dto.CitTdsAddress != null) profile.CitTdsAddress = dto.CitTdsAddress;
+            if (dto.City != null) profile.City = dto.City;
+            if (dto.State != null) profile.State = dto.State;
+            if (dto.PINCode != null) profile.PINCode = dto.PINCode;
+            if (dto.Country != null) profile.Country = dto.Country;
+            if (dto.Email != null) profile.Email = dto.Email;
+            if (dto.Phone != null) profile.Phone = dto.Phone;
+            if (dto.Website != null) profile.Website = dto.Website;
+            if (dto.LogoPath != null) profile.LogoPath = dto.LogoPath;
+            if (dto.BankName != null) profile.BankName = dto.BankName;
+            if (dto.AccountHolderName != null) profile.AccountHolderName = dto.AccountHolderName;
+            if (dto.AccountNumber != null) profile.AccountNumber = dto.AccountNumber;
+            if (dto.IFSCCode != null) profile.IFSCCode = dto.IFSCCode;
+            if (dto.BranchName != null) profile.BranchName = dto.BranchName;
+            if (dto.AccountType != null) profile.AccountType = dto.AccountType;
             profile.IsDefault = dto.IsDefault;
             profile.IsActive = dto.IsActive;
             profile.UpdatedAt = DateTime.UtcNow;

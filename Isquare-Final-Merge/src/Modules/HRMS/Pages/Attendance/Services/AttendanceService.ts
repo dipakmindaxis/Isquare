@@ -220,3 +220,106 @@ export const exportAttendanceCsv = (
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 };
+
+// ==========================================
+// LEAVE <-> ATTENDANCE INTEGRATION HELPERS
+// ==========================================
+
+export interface COffLedgerEntry {
+  id: number;
+  employeeID: number;
+  employeeName: string;
+  leaveTypeID: number;
+  leaveTypeName: string;
+  leaveRequestID: number | null;
+  attendanceID: number | null;
+  transactionType: string;
+  days: number;
+  description: string;
+  transactionDate: string;
+  expiryDate: string | null;
+  createdBy: number | null;
+}
+
+export const isCompOffLeaveType = (leaveTypeName?: string | null): boolean => {
+  if (!leaveTypeName) return false;
+  const normalized = leaveTypeName.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return (
+    normalized.includes("compoff") ||
+    normalized.includes("compensatory") ||
+    normalized.includes("coff")
+  );
+};
+
+export const getCOffLedgerFromDatabase = async (
+  employeeId: number,
+  leaveTypeId: number,
+): Promise<COffLedgerEntry[]> => {
+  const response = await apiClient.get<COffLedgerEntry[]>(
+    `${API_ENDPOINTS.LeaveCreditLedger}/employee/${employeeId}/leave-type/${leaveTypeId}`,
+  );
+  return Array.isArray(response.data) ? response.data : [];
+};
+
+export const getAllCOffLedgersFromDatabase = async (): Promise<
+  COffLedgerEntry[]
+> => {
+  const response = await apiClient.get<COffLedgerEntry[]>(
+    `${API_ENDPOINTS.LeaveCreditLedger}/all`,
+  );
+  return Array.isArray(response.data) ? response.data : [];
+};
+
+const parseDdMmYyyyOrIso = (dateStr: string): Date | null => {
+  if (!dateStr) return null;
+  const dmy = /^(\d{2})-(\d{2})-(\d{4})$/.exec(dateStr.trim());
+  if (dmy) {
+    return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+  }
+  const iso = dateStr.split("T")[0];
+  const parsed = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const toIsoDate = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+export const allocateOnLeaveAttendanceForApprovedRequest = async (params: {
+  employeeId: number;
+  fromDate: string;
+  toDate: string;
+  leaveTypeName: string;
+  isHalfDay?: boolean;
+}): Promise<void> => {
+  if (params.isHalfDay) return;
+  const start = parseDdMmYyyyOrIso(params.fromDate);
+  const end = parseDdMmYyyyOrIso(params.toDate);
+  if (!start || !end || end < start) return;
+
+  for (
+    let d = new Date(start.getTime());
+    d <= end;
+    d.setDate(d.getDate() + 1)
+  ) {
+    const iso = toIsoDate(d);
+    try {
+      await addManualAttendance({
+        employeeId: params.employeeId,
+        date: iso,
+        inTime: null,
+        outTime: null,
+        inDeviceID: "LEAVE",
+        outDeviceID: null,
+        status: 3, // OnLeave
+        notes: `Auto-allocated On-Leave (${params.leaveTypeName})`,
+        allowOverwrite: false,
+      });
+    } catch {
+      // Non-blocking: existing attendance/conflict is handled by backend protection
+    }
+  }
+};

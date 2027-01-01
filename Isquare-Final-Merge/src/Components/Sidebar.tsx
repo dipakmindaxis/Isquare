@@ -91,9 +91,31 @@ const mainMenuLinks: MenuItem[] = [
     formName: "SalaryStructure",
   },
   {
+    icon: <Wallet />,
+    label: "Payroll Processing",
+    subMenu: [
+      {
+        icon: <LayoutDashboard />,
+        label: "Payroll Dashboard",
+        to: "/payroll-dashboard",
+      },
+      {
+        icon: <FileText />,
+        label: "Payslips",
+        to: "/payslips",
+      },
+    ],
+  },
+  {
     icon: <CalendarOff />,
     label: "Leave Management",
     to: "/leave-requests",
+  },
+  {
+    icon: <Wallet />,
+    label: "Advances",
+    to: "/advances",
+    formName: "AdvanceManagement",
   },
   {
     icon: <ClipboardCheck />,
@@ -813,11 +835,19 @@ console.log("Is Admin:", isAdmin);
                   key={link.label}
                   item={{
                     ...link,
-                    to: `/hrms${link.to === "/" ? "" : link.to}`,
+                    to: link.to
+                      ? `/hrms${link.to === "/" ? "" : link.to}`
+                      : undefined,
+                    subMenu: link.subMenu
+                      ? link.subMenu.map((sub) => ({
+                          ...sub,
+                          to: sub.to ? `/hrms${sub.to}` : undefined,
+                        }))
+                      : undefined,
                   }}
                   isOpen={isOpen}
-                  isExpanded={openMenuLabel === masterMenu.label}
-                  onToggle={() => handleToggle(masterMenu.label)}
+                  isExpanded={openMenuLabel === link.label}
+                  onToggle={() => handleToggle(link.label)}
                 />
               ))}
 

@@ -50,6 +50,14 @@ namespace CompanyPlatform.Core.Data
         public DbSet<AssignLeaveType> Tb_AssignLeaveTypes { get; set; }
         public DbSet<LeaveRequest> Tbl_LeaveRequests { get; set; }
         public DbSet<LeaveCreditLedger> Tbl_LeaveCreditLedger { get; set; }
+        public DbSet<Advance> Tbl_Advances { get; set; }
+        public DbSet<AdvanceInstallment> Tbl_AdvanceInstallments { get; set; }
+        public DbSet<AdvanceDisbursement> Tbl_AdvanceDisbursements { get; set; }
+        public DbSet<AdvanceRepayment> Tbl_AdvanceRepayments { get; set; }
+        public DbSet<AdvanceRepaymentAllocation> Tbl_AdvanceRepaymentAllocations { get; set; }
+        public DbSet<AdvanceSettings> Tbl_AdvanceSettings { get; set; }
+        public DbSet<AdvanceAuditHistory> Tbl_AdvanceAuditHistories { get; set; }
+        public DbSet<EmployeeExitAdvanceReview> Tbl_EmployeeExitAdvanceReviews { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.Onboarding> Tbl_Onboardings { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.OnboardingChecklistMaster> Tbl_OnboardingChecklistMasters { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.EmployeeOnboardingChecklist> Tbl_EmployeeOnboardingChecklists { get; set; }
@@ -59,6 +67,9 @@ namespace CompanyPlatform.Core.Data
         public DbSet<CompanyPlatform.Core.Models.HRMS.AttendanceRegularization> Tbl_AttendanceRegularizations { get; set; }
         public DbSet<CompanyPlatform.Core.Models.HRMS.LabourWelfareFund> Tbl_LabourWelfareFunds { get; set; }
         public DbSet<CompanyPlatform.Core.Models.CRM.SalaryStructure> Tbl_SalaryStructures { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.PayrollRun> Tbl_PayrollRuns { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.MonthlySalaryRecord> Tbl_MonthlySalaryRecords { get; set; }
+        public DbSet<CompanyPlatform.Core.Models.HRMS.Payslip> Tbl_Payslips { get; set; }
         public DbSet<Holiday> Tbl_Holidays { get; set; }
         public DbSet<Sector> Sectors { get; set; }
         public DbSet<WeekOff> WeekOffs { get; set; }
@@ -968,6 +979,270 @@ namespace CompanyPlatform.Core.Data
                 .HasFilter("[IsDeleted] = 0");
 
 
+            builder.Entity<MonthlySalaryRecord>()
+                .HasOne(m => m.Employee)
+                .WithMany()
+                .HasForeignKey(m => m.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<MonthlySalaryRecord>()
+                .HasOne(m => m.PayrollRun)
+                .WithMany(p => p.SalaryRecords)
+                .HasForeignKey(m => m.PayrollRunId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.Employee)
+                .WithMany()
+                .HasForeignKey(p => p.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.MonthlySalaryRecord)
+                .WithMany()
+                .HasForeignKey(p => p.MonthlySalaryRecordId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<Payslip>()
+                .HasOne(p => p.PayrollRun)
+                .WithMany()
+                .HasForeignKey(p => p.PayrollRunId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<AdvanceRepayment>()
+                .HasOne(r => r.Employee)
+                .WithMany()
+                .HasForeignKey(r => r.EmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<AdvanceRepaymentAllocation>()
+                .HasOne(a => a.AdvanceInstallment)
+                .WithMany()
+                .HasForeignKey(a => a.AdvanceInstallmentID)
+                .OnDelete(DeleteBehavior.NoAction);
+            // ==========================================
+            // Advance Management Module Configuration
+            // ==========================================
+            builder.Entity<Advance>(entity =>
+            {
+                entity.HasOne(a => a.Employee)
+                    .WithMany()
+                    .HasForeignKey(a => a.EmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<CompanyPlatform.Core.Models.CRM.Employee.Employee>()
+                    .WithMany()
+                    .HasForeignKey(a => a.ReviewedByEmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(a => a.AdvanceCode).IsUnique();
+                entity.HasIndex(a => new { a.EmployeeID, a.Status });
+                entity.HasIndex(a => new { a.Status, a.RequestDate });
+                entity.HasIndex(a => new { a.EmployeeID, a.RequestDate });
+
+                entity.Property(a => a.RowVersion).IsRowVersion();
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_Advance_RequestedAmount", "[RequestedAmount] > 0");
+                    t.HasCheckConstraint("CK_tbl_Advance_ApprovedAmount", "[ApprovedAmount] IS NULL OR ([ApprovedAmount] > 0 AND [ApprovedAmount] <= [RequestedAmount])");
+                    t.HasCheckConstraint("CK_tbl_Advance_Balances", "[DisbursedAmount] >= 0 AND [RepaidAmount] >= 0 AND [OutstandingAmount] >= 0");
+                    t.HasCheckConstraint("CK_tbl_Advance_RequestedInstallments", "[RequestedInstallments] >= 1");
+                    t.HasCheckConstraint("CK_tbl_Advance_ApprovedInstallments", "[ApprovedInstallments] IS NULL OR [ApprovedInstallments] >= 1");
+                });
+            });
+
+            builder.Entity<AdvanceDisbursement>(entity =>
+            {
+                entity.HasOne(d => d.Advance)
+                    .WithMany(a => a.Disbursements)
+                    .HasForeignKey(d => d.AdvanceID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<CompanyPlatform.Core.Models.CRM.Employee.Employee>()
+                    .WithMany()
+                    .HasForeignKey(d => d.PaidByEmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<AdvanceDisbursement>()
+                    .WithMany()
+                    .HasForeignKey(d => d.ReversedDisbursementID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(d => d.AdvanceID);
+                entity.HasIndex(d => d.PaymentDate);
+                entity.HasIndex(d => d.AdvanceID)
+                    .IsUnique()
+                    .HasDatabaseName("UX_tbl_AdvanceDisbursement_Active")
+                    .HasFilter("[IsReversal] = 0 AND [IsReversed] = 0");
+                entity.HasIndex(d => d.ReversedDisbursementID)
+                    .IsUnique()
+                    .HasDatabaseName("UX_tbl_AdvanceDisbursement_Reversal")
+                    .HasFilter("[ReversedDisbursementID] IS NOT NULL");
+                entity.HasIndex(d => d.IdempotencyKey)
+                    .IsUnique()
+                    .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_AdvanceDisbursement_Amount", "[Amount] > 0");
+                });
+            });
+
+            builder.Entity<AdvanceInstallment>(entity =>
+            {
+                entity.HasOne(i => i.Advance)
+                    .WithMany(a => a.Installments)
+                    .HasForeignKey(i => i.AdvanceID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(i => new { i.AdvanceID, i.InstallmentNumber }).IsUnique();
+                entity.HasIndex(i => new { i.DueDate, i.IsActive });
+                entity.HasIndex(i => new { i.AdvanceID, i.Status });
+
+                entity.Property(i => i.RowVersion).IsRowVersion();
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_AdvanceInstallment_Number", "[InstallmentNumber] >= 1");
+                    t.HasCheckConstraint("CK_tbl_AdvanceInstallment_DueMonth", "[DueMonth] BETWEEN 1 AND 12");
+                    t.HasCheckConstraint("CK_tbl_AdvanceInstallment_DueYear", "[DueYear] BETWEEN 2000 AND 2100");
+                    t.HasCheckConstraint("CK_tbl_AdvanceInstallment_ScheduledAmount", "[ScheduledAmount] > 0");
+                    t.HasCheckConstraint("CK_tbl_AdvanceInstallment_Amounts", "[PaidAmount] >= 0 AND [ReservedPayrollAmount] >= 0 AND ([PaidAmount] + [ReservedPayrollAmount]) <= [ScheduledAmount]");
+                });
+            });
+
+            builder.Entity<AdvanceRepayment>(entity =>
+            {
+                entity.HasOne(r => r.Advance)
+                    .WithMany(a => a.Repayments)
+                    .HasForeignKey(r => r.AdvanceID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(r => r.Employee)
+                    .WithMany()
+                    .HasForeignKey(r => r.EmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<CompanyPlatform.Core.Models.CRM.Employee.Employee>()
+                    .WithMany()
+                    .HasForeignKey(r => r.ReceivedByEmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<AdvanceRepayment>()
+                    .WithMany()
+                    .HasForeignKey(r => r.ReversedRepaymentID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(r => new { r.AdvanceID, r.RepaymentDate });
+                entity.HasIndex(r => r.EmployeeID);
+                entity.HasIndex(r => r.PayrollRunID);
+                entity.HasIndex(r => r.MonthlySalaryRecordID);
+                entity.HasIndex(r => r.ReversedRepaymentID)
+                    .IsUnique()
+                    .HasDatabaseName("UX_tbl_AdvanceRepayment_Reversal")
+                    .HasFilter("[ReversedRepaymentID] IS NOT NULL");
+                entity.HasIndex(r => r.IdempotencyKey)
+                    .IsUnique()
+                    .HasFilter("[IdempotencyKey] IS NOT NULL");
+                entity.HasIndex(r => new { r.AdvanceID, r.MonthlySalaryRecordID })
+                    .IsUnique()
+                    .HasDatabaseName("UX_tbl_AdvanceRepayment_AdvanceSalaryRecord")
+                    .HasFilter("[MonthlySalaryRecordID] IS NOT NULL AND [IsReversal] = 0 AND [IsReversed] = 0 AND [Status] <> 'Cancelled'");
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_AdvanceRepayment_Amount", "[Amount] > 0");
+                });
+            });
+
+            builder.Entity<AdvanceRepaymentAllocation>(entity =>
+            {
+                entity.HasOne(a => a.AdvanceRepayment)
+                    .WithMany(r => r.Allocations)
+                    .HasForeignKey(a => a.AdvanceRepaymentID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(a => a.AdvanceInstallment)
+                    .WithMany()
+                    .HasForeignKey(a => a.AdvanceInstallmentID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(a => a.AdvanceRepaymentID);
+                entity.HasIndex(a => a.AdvanceInstallmentID);
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_AdvanceRepaymentAllocation_Amount", "[AllocatedAmount] > 0");
+                });
+            });
+
+            builder.Entity<AdvanceAuditHistory>(entity =>
+            {
+                entity.HasOne(h => h.Advance)
+                    .WithMany(a => a.AuditHistories)
+                    .HasForeignKey(h => h.AdvanceID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<CompanyPlatform.Core.Models.CRM.Employee.Employee>()
+                    .WithMany()
+                    .HasForeignKey(h => h.PerformedByEmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(h => new { h.AdvanceID, h.PerformedDate });
+            });
+
+            builder.Entity<AdvanceSettings>(entity =>
+            {
+                entity.Property(s => s.RowVersion).IsRowVersion();
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_AdvanceSettings_MaxInstallments", "[MaximumInstallments] >= 1");
+                    t.HasCheckConstraint("CK_tbl_AdvanceSettings_InterestRate", "[InterestRate] = 0");
+                    t.HasCheckConstraint("CK_tbl_AdvanceSettings_SalaryDeductionPct", "[SalaryDeductionPercentage] IS NULL OR ([SalaryDeductionPercentage] > 0 AND [SalaryDeductionPercentage] <= 100)");
+                    t.HasCheckConstraint("CK_tbl_AdvanceSettings_ReminderDays", "[ReminderDaysBeforeDue] >= 0");
+                });
+
+                entity.HasData(new AdvanceSettings
+                {
+                    ID = 1,
+                    AllowMultipleAdvances = true,
+                    MaximumInstallments = 24,
+                    InterestRate = 0m,
+                    AllowManualRepayment = true,
+                    AllowSalaryDeduction = true,
+                    AllowPartialRepayment = true,
+                    AllowEarlySettlement = true,
+                    RequireApprovalRemark = false,
+                    RequireRejectionRemark = true,
+                    RequireEmployeeAcceptanceForPartialApproval = true,
+                    ReminderDaysBeforeDue = 3,
+                    EnableDueDateReminder = true,
+                    EnableInAppNotifications = true,
+                    EnableEmailNotifications = false
+                });
+            });
+
+            builder.Entity<EmployeeExitAdvanceReview>(entity =>
+            {
+                entity.HasOne(e => e.Employee)
+                    .WithMany()
+                    .HasForeignKey(e => e.EmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<CompanyPlatform.Core.Models.CRM.Employee.Employee>()
+                    .WithMany()
+                    .HasForeignKey(e => e.ReviewedByEmployeeID)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(e => new { e.EmployeeID, e.ReviewDate });
+
+                entity.ToTable(t =>
+                {
+                    t.HasCheckConstraint("CK_tbl_EmployeeExitAdvanceReview_Outstanding", "[TotalOutstandingAtExit] >= 0");
+                });
+            });
         }
     }
 }

@@ -103,9 +103,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
         const matchedCat = active.find(
           (c) => c.productCategoryId === editingProduct.productCategoryId,
         );
-        if (matchedCat?.sectorId) {
-          setSelectedSectorId(matchedCat.sectorId);
-        }
+        setSelectedSectorId(matchedCat?.sectorId ? matchedCat.sectorId : "");
+      } else {
+        setSelectedSectorId("");
       }
     });
     masterDataService.getUnitOfMeasures().then((list) => {

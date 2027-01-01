@@ -1580,6 +1580,7 @@ export const InventoryMaster: React.FC = () => {
         isOpen={bulkImportOpen}
         onClose={() => setBulkImportOpen(false)}
         onSuccess={handleStockUpdated}
+        itemCodes={filteredSummary.map((item) => item.itemCode).filter(Boolean)}
       />
 
       <StockAdjustmentModal

@@ -20,11 +20,18 @@ import {
   getAllLeaveHistory,
   approveTeamLeave,
   rejectTeamLeave,
+  cancelMyLeave,
   adminApproveLeave,
   adminRejectLeave,
+  adminCancelLeave,
   type LeaveRequestItem,
   type LeaveBalanceItem,
+  type LeaveCreditLedgerItem,
 } from "./Services/LeaveRequestService";
+import {
+  allocateOnLeaveAttendanceForApprovedRequest,
+  getAllCOffLedgersFromDatabase,
+} from "../Attendance/Services/AttendanceService";
 import {
   getEmployeeSelectionList,
   getLeaveTypes,
@@ -43,12 +50,15 @@ type LeaveViewTab =
   | "team-pending"
   | "team-history"
   | "admin-pending"
-  | "admin-history";
+  | "admin-history"
+  | "admin-ledger";
 
 interface PendingActionState {
   item: LeaveRequestItem;
-  action: "approve" | "reject";
+  action: "approve" | "reject" | "cancel";
   isAdminAction: boolean;
+  confirmConflict?: boolean;
+  conflictMessage?: string;
 }
 
 const getStatusBadgeClasses = (status: string): string => {
@@ -75,6 +85,7 @@ const LeaveRequestPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<LeaveViewTab>("my");
   const [items, setItems] = useState<LeaveRequestItem[]>([]);
+  const [ledgerItems, setLedgerItems] = useState<LeaveCreditLedgerItem[]>([]);
   const [balances, setBalances] = useState<LeaveBalanceItem[]>([]);
   const [employees, setEmployees] = useState<EmployeeSelectItem[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeItem[]>([]);
@@ -112,6 +123,12 @@ const LeaveRequestPage: React.FC = () => {
   const fetchLeaveRequests = useCallback(async () => {
     setIsLoading(true);
     try {
+      if (activeTab === "admin-ledger") {
+        const ledgerData = await getAllCOffLedgersFromDatabase();
+        setLedgerItems(ledgerData);
+        setItems([]);
+        return;
+      }
       let data: LeaveRequestItem[] = [];
       if (activeTab === "my") {
         data = await getMyLeaveRequests();
@@ -131,6 +148,7 @@ const LeaveRequestPage: React.FC = () => {
         : "Failed to load leave requests.";
       toast.error(msg);
       setItems([]);
+      setLedgerItems([]);
     } finally {
       setIsLoading(false);
     }
@@ -172,24 +190,61 @@ const LeaveRequestPage: React.FC = () => {
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
-    const { item, action, isAdminAction } = pendingAction;
+    const { item, action, isAdminAction, confirmConflict } = pendingAction;
     try {
-      const res =
-        action === "approve"
-          ? isAdminAction
-            ? await adminApproveLeave(item.id)
-            : await approveTeamLeave(item.id)
-          : isAdminAction
-            ? await adminRejectLeave(item.id)
-            : await rejectTeamLeave(item.id);
+      let res;
+      if (action === "approve") {
+        res = isAdminAction
+          ? await adminApproveLeave(item.id, Boolean(confirmConflict))
+          : await approveTeamLeave(item.id, Boolean(confirmConflict));
+        await allocateOnLeaveAttendanceForApprovedRequest({
+          employeeId: item.employeeId,
+          fromDate: item.fromDate,
+          toDate: item.toDate,
+          leaveTypeName: item.leaveTypeName,
+          isHalfDay: item.isHalfDay,
+        });
+      } else if (action === "reject") {
+        res = isAdminAction
+          ? await adminRejectLeave(item.id, item.status.trim().toLowerCase() === "approved")
+          : await rejectTeamLeave(item.id);
+      } else {
+        res = isAdminAction
+          ? await adminCancelLeave(item.id)
+          : await cancelMyLeave(item.id);
+      }
+
       toast.success(
         res.message ||
-          `Leave request ${action === "approve" ? "approved" : "rejected"} successfully.`,
+          `Leave request ${action === "approve" ? "approved" : action === "reject" ? "rejected" : "cancelled"} successfully.`,
       );
       setPendingAction(null);
       fetchLeaveRequests();
       fetchDropdownsAndBalances();
     } catch (err) {
+      if (
+        action === "approve" &&
+        axios.isAxiosError<{
+          message?: string;
+          requiresConflictConfirmation?: boolean;
+          conflictingDates?: string[];
+        }>(err) &&
+        err.response?.status === 409 &&
+        err.response.data?.requiresConflictConfirmation
+      ) {
+        const dates = err.response.data.conflictingDates?.join(", ") || "";
+        setPendingAction({
+          item,
+          action: "approve",
+          isAdminAction,
+          confirmConflict: true,
+          conflictMessage:
+            err.response.data.message ||
+            `Conflict detected on: ${dates}. Do you still want to approve this leave request?`,
+        });
+        return;
+      }
+
       const msg = axios.isAxiosError<{ message?: string }>(err)
         ? err.response?.data?.message || "Failed to update leave request."
         : "Failed to update leave request.";
@@ -209,6 +264,7 @@ const LeaveRequestPage: React.FC = () => {
       ? [
           { id: "admin-pending" as const, label: "All Pending (HR)" },
           { id: "admin-history" as const, label: "All History (HR)" },
+          { id: "admin-ledger" as const, label: "C-Off Ledger (HR)" },
         ]
       : []),
   ];
@@ -241,12 +297,19 @@ const LeaveRequestPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3">
             {balances.map((b) => (
               <div
-                key={b.leaveTypeName}
+                key={b.leaveTypeID ?? b.leaveTypeName}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs"
               >
-                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  {b.leaveTypeName}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {b.leaveTypeName}
+                  </span>
+                  {b.isCompOff && (
+                    <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                      C-Off
+                    </span>
+                  )}
+                </div>
                 <span className="text-sm font-bold text-[#153E63]">
                   Balance: {b.balanceDays}
                 </span>
@@ -298,6 +361,7 @@ const LeaveRequestPage: React.FC = () => {
                 <option value="Pending">Pending</option>
                 <option value="Approved">Approved</option>
                 <option value="Rejected">Rejected</option>
+                <option value="Cancelled">Cancelled</option>
               </select>
 
               <select
@@ -312,6 +376,71 @@ const LeaveRequestPage: React.FC = () => {
             </div>
           </div>
 
+          {activeTab === "admin-ledger" ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-full divide-y divide-slate-200 text-sm">
+                <thead className="bg-[#FF7900] text-white">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Sr. No</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Employee</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Leave Type</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Type</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Days</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Description</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Transaction Date</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider">Expiry Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-500">
+                        <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-[#153E63]" />
+                        Loading Comp-Off ledger...
+                      </td>
+                    </tr>
+                  ) : ledgerItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-500">
+                        No Comp-Off ledger entries found.
+                      </td>
+                    </tr>
+                  ) : (
+                    ledgerItems.map((entry, idx) => (
+                      <tr key={entry.id} className="transition hover:bg-slate-50/80">
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">{idx + 1}</td>
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800">{entry.employeeName}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-700">{entry.leaveTypeName}</td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                              entry.transactionType === "CREDIT"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : entry.transactionType === "DEBIT"
+                                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : "bg-sky-50 text-sky-700 border-sky-200"
+                            }`}
+                          >
+                            {entry.transactionType}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">{entry.days}</td>
+                        <td className="max-w-[260px] truncate px-4 py-3 text-slate-600" title={entry.description}>
+                          {entry.description || "-"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {entry.transactionDate ? entry.transactionDate.split("T")[0] : "-"}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {entry.expiryDate ? entry.expiryDate.split("T")[0] : "-"}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-[#FF7900] text-white">
@@ -456,6 +585,26 @@ const LeaveRequestPage: React.FC = () => {
                                 </button>
                               </>
                             )}
+                            {(activeTab === "my" ||
+                              activeTab === "admin-pending" ||
+                              activeTab === "admin-history") &&
+                              (isPending ||
+                                item.status.trim().toLowerCase() === "approved") && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingAction({
+                                      item,
+                                      action: "cancel",
+                                      isAdminAction: activeTab !== "my",
+                                    })
+                                  }
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 cursor-pointer"
+                                  title="Cancel Leave"
+                                >
+                                  Cancel
+                                </button>
+                              )}
                           </div>
                         </td>
                       </tr>
@@ -465,6 +614,7 @@ const LeaveRequestPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          )}
 
           <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm text-slate-600 sm:flex-row">
             <span>
@@ -519,12 +669,27 @@ const LeaveRequestPage: React.FC = () => {
         onClose={() => setPendingAction(null)}
         onConfirm={handleConfirmAction}
         title={
-          pendingAction?.action === "approve"
-            ? "Approve Leave Request"
-            : "Reject Leave Request"
+          pendingAction?.confirmConflict
+            ? "Confirm Leave Conflict"
+            : pendingAction?.action === "approve"
+              ? "Approve Leave Request"
+              : pendingAction?.action === "reject"
+                ? "Reject Leave Request"
+                : "Cancel Leave Request"
         }
-        message={`Are you sure you want to ${pendingAction?.action || "update"} the leave request for ${pendingAction?.item.employeeName || "this employee"}?`}
-        confirmText={pendingAction?.action === "approve" ? "Approve" : "Reject"}
+        message={
+          pendingAction?.conflictMessage ||
+          `Are you sure you want to ${pendingAction?.action || "update"} the leave request for ${pendingAction?.item.employeeName || "this employee"}?`
+        }
+        confirmText={
+          pendingAction?.confirmConflict
+            ? "Approve Anyway"
+            : pendingAction?.action === "approve"
+              ? "Approve"
+              : pendingAction?.action === "reject"
+                ? "Reject"
+                : "Cancel Leave"
+        }
       />
     </div>
   );

@@ -32,6 +32,8 @@ import AddEditExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/AddEd
 import ViewExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/ViewExpenseClaim";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
+import Advances from "./Modules/HRMS/Pages/Advance/Advances";
+import AdvanceDetailsPage from "./Modules/HRMS/Pages/Advance/AdvanceDetailsPage";
 import OnboardingPage from "./Modules/HRMS/Pages/Onboarding/OnboardingPage";
 import MyOnboardingPage from "./Modules/HRMS/Pages/Onboarding/MyOnboardingPage";
 import OnboardingEmailHistoryPage from "./Modules/HRMS/Pages/Onboarding/OnboardingEmailHistoryPage";
@@ -39,6 +41,8 @@ import AttendancePage from "./Modules/HRMS/Pages/Attendance/AttendancePage";
 import OutdoorDutyPage from "./Modules/HRMS/Pages/OutdoorDuty/OutdoorDutyPage";
 import SalaryManagementMaster from "./Modules/HRMS/Pages/Masters/SalaryManagement/SalaryManagementMaster";
 import SalaryStructurePage from "./Modules/HRMS/Pages/SalaryStructure/SalaryStructurePage";
+import PayrollDashboard from "./Modules/HRMS/Pages/Payroll/PayrollDashboard";
+import PayslipsPage from "./Modules/HRMS/Pages/Payroll/PayslipsPage";
 import ActiveAllocationPage from "./Modules/HRMS/Pages/EmployeeAsset/ActiveAllocationPage";
 import AllocationHistoryPage from "./Modules/HRMS/Pages/EmployeeAsset/AllocationHistoryPage";
 import CalendarPage from "./Modules/HRMS/Pages/Calendar/CalendarPage";
@@ -310,6 +314,14 @@ const router = createBrowserRouter([
         element: <LeaveRequestPage />,
       },
       {
+        path: "advances",
+        element: <Advances />,
+      },
+      {
+        path: "advances/:id",
+        element: <AdvanceDetailsPage />,
+      },
+      {
         path: "onboarding",
         element: <OnboardingPage />,
       },
@@ -336,6 +348,14 @@ const router = createBrowserRouter([
       {
         path: "salary-structure",
         element: <SalaryStructurePage />,
+      },
+      {
+        path: "payroll-dashboard",
+        element: <PayrollDashboard />,
+      },
+      {
+        path: "payslips",
+        element: <PayslipsPage />,
       },
       {
         path: "outdoor",

@@ -7,6 +7,11 @@ import { saveAs } from "file-saver";
 export const IMAGE5_TEMPLATE_COLUMNS = [
   { header: "Sr.No", width: 8 },
   { header: "Item Code/Name of item", width: 38 },
+  { header: "Sector", width: 28 },
+  { header: "Category", width: 22 },
+  { header: "Brand / Manufacturer", width: 22 },
+  { header: "Model", width: 16 },
+  { header: "Size", width: 14 },
   { header: "Description", width: 50 },
   { header: "Images", width: 20 },
   { header: "HSN Code", width: 14 },
@@ -17,6 +22,8 @@ export const IMAGE5_TEMPLATE_COLUMNS = [
   { header: "Purchase Rate", width: 14 },
   { header: "Profit %", width: 10 },
   { header: "Stock", width: 10 },
+  { header: "Min Stock", width: 12 },
+  { header: "Track Stock", width: 12 },
 ];
 
 /**
@@ -24,7 +31,8 @@ export const IMAGE5_TEMPLATE_COLUMNS = [
  */
 export const STANDARD_TEMPLATE_COLUMNS = [
   { header: "Item Code", width: 14 },
-  { header: "Category", width: 20 },
+  { header: "Sector", width: 28 },
+  { header: "Category", width: 22 },
   { header: "Brand / Manufacturer", width: 22 },
   { header: "Product Name *", width: 34 },
   { header: "Model", width: 16 },
@@ -38,6 +46,8 @@ export const STANDARD_TEMPLATE_COLUMNS = [
   { header: "Purchase Rate", width: 16 },
   { header: "Profit %", width: 12 },
   { header: "Stock Quantity", width: 14 },
+  { header: "Min Stock", width: 12 },
+  { header: "Track Stock", width: 12 },
 ];
 
 export function generateProductExcelTemplateBlob(): Blob {
@@ -48,6 +58,11 @@ export function generateProductExcelTemplateBlob(): Blob {
     [
       1,
       "ES-VCH-S Vinyl Coated Hasp - Small - Red (5 mm Shackle)",
+      "Personal Protective Equipment",
+      "Lockout Tagout",
+      "ISQUARE",
+      "ES-VCH-S",
+      "Small (5mm)",
       "Vinyl Coated Hasp - Small - Red (5 mm Shackle) • Material: High tensile steel sheet, electro-plated/powder-coated to prevent rusting",
       "",
       "8466.94.00",
@@ -58,11 +73,18 @@ export function generateProductExcelTemplateBlob(): Blob {
       175.0,
       0,
       50,
+      5,
+      "Yes",
     ],
     // Sample Row 2
     [
       2,
       "PRD-101 Safety Helmet with Ratchet",
+      "Personal Protective Equipment",
+      "Head Protection",
+      "ISQUARE",
+      "SH-500",
+      "Standard",
       "High-density polymer with 4-point suspension headband and chin strap",
       "",
       "650610",
@@ -73,11 +95,18 @@ export function generateProductExcelTemplateBlob(): Blob {
       320.0,
       40.6,
       150,
+      10,
+      "Yes",
     ],
     // Sample Row 3
     [
       3,
       "PRD-102 Industrial Safety Shoes (Steel Toe)",
+      "Personal Protective Equipment",
+      "Foot Protection",
+      "ISQUARE",
+      "ST-200J",
+      "42",
       "Genuine leather, oil-resistant PU sole, 200J steel toe cap",
       "",
       "640340",
@@ -88,6 +117,8 @@ export function generateProductExcelTemplateBlob(): Blob {
       1350.0,
       37.0,
       85,
+      10,
+      "Yes",
     ],
   ];
 
@@ -99,6 +130,7 @@ export function generateProductExcelTemplateBlob(): Blob {
     STANDARD_TEMPLATE_COLUMNS.map((c) => c.header),
     [
       "PRD-001",
+      "Personal Protective Equipment",
       "Lockout Tagout",
       "ISQUARE",
       "ES-VCH-S Vinyl Coated Hasp - Small - Red (5 mm Shackle)",
@@ -113,9 +145,12 @@ export function generateProductExcelTemplateBlob(): Blob {
       175.0,
       0,
       50,
+      5,
+      "Yes",
     ],
     [
       "PRD-101",
+      "Personal Protective Equipment",
       "Head Protection",
       "ISQUARE",
       "Safety Helmet with Ratchet",
@@ -130,6 +165,8 @@ export function generateProductExcelTemplateBlob(): Blob {
       320.0,
       40.6,
       150,
+      10,
+      "Yes",
     ],
   ];
 
@@ -142,6 +179,8 @@ export function generateProductExcelTemplateBlob(): Blob {
     [""],
     ["Excel Column (Image 5)", "Product Form Field (Image 4)", "Required?", "Guideline / Notes"],
     ["Item Code/Name of item", "Product Name & Item Code", "MANDATORY", "Item name. If prefixed with a code (e.g. 'ES-VCH-S Name'), code is automatically extracted."],
+    ["Sector", "Sector", "Optional", "Business sector name (e.g. Personal Protective Equipment, Workplace Safety Equipment, Fire Protection)."],
+    ["Category", "Category", "Recommended", "Product category name matching Category Master (e.g. Head Protection, Eye Protection)."],
     ["Description", "Technical Specification", "Optional", "Detailed product specifications or notes."],
     ["Images", "Product Image", "Optional", "Product image file name, server path or URL."],
     ["HSN Code", "HSN Code", "Optional", "GST Harmonized System code (e.g. 8466.94.00)."],
