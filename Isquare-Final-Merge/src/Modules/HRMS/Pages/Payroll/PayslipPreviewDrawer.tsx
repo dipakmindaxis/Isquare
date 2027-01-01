@@ -27,8 +27,32 @@ const MONTHS = [
   "December",
 ];
 
-const formatInr = (val: number): string =>
-  `₹ ${val.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatAmount = (val: number | null): string => {
+  const num = typeof val === "number" && !Number.isNaN(val) ? val : 0;
+  return num.toLocaleString("en-IN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+};
+
+const formatCurrency = (val: number | null): string => {
+  const num = typeof val === "number" && !Number.isNaN(val) ? val : 0;
+  return `₹${num.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+const formatDateJoined = (iso: string | null): string => {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.split("T")[0];
+  return d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
 
 const PayslipPreviewDrawer: React.FC<PayslipPreviewDrawerProps> = ({
   isOpen,
@@ -42,12 +66,16 @@ const PayslipPreviewDrawer: React.FC<PayslipPreviewDrawerProps> = ({
   if (!isOpen) return null;
 
   const periodLabel = detail
-    ? `${MONTHS[Math.max(0, detail.month - 1)]} ${detail.year}`
+    ? `${MONTHS[Math.max(0, detail.month - 1)].toUpperCase()} ${detail.year}`
     : "";
+
+  const totalRows = detail
+    ? Math.max(detail.earnings.length, detail.deductions.length, 3)
+    : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-[1px]">
-      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+      <div className="flex h-full w-full max-w-4xl flex-col bg-white shadow-2xl">
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div>
@@ -56,7 +84,7 @@ const PayslipPreviewDrawer: React.FC<PayslipPreviewDrawerProps> = ({
             </h3>
             {detail && (
               <p className="text-xs text-slate-500">
-                {detail.payslipNumber} &bull; {periodLabel}
+                {detail.payslipNumber}
               </p>
             )}
           </div>
@@ -70,7 +98,7 @@ const PayslipPreviewDrawer: React.FC<PayslipPreviewDrawerProps> = ({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-20 text-slate-500">
               <Loader2 className="mb-2 h-6 w-6 animate-spin text-[#153E63]" />
@@ -81,169 +109,296 @@ const PayslipPreviewDrawer: React.FC<PayslipPreviewDrawerProps> = ({
               Payslip details not available.
             </p>
           ) : (
-            <div className="space-y-5 rounded-2xl border border-slate-200 p-5">
-              {/* Company Header */}
-              <div className="border-b-2 border-[#FF7900] pb-3 text-center">
-                <h2 className="text-xl font-bold text-[#153E63]">
-                  {detail.companyName}
+            <div className="mx-auto max-w-3xl border border-slate-300 bg-white p-6 sm:p-8 text-slate-900 shadow-xs">
+              {/* 1. Company Header */}
+              <div className="text-center">
+                <h2 className="text-base sm:text-lg font-bold tracking-wide text-slate-900 uppercase">
+                  SALARY SLIP FOR THE MONTH OF {periodLabel}
                 </h2>
+                <p className="mt-1 text-sm font-semibold text-slate-800">
+                  {detail.companyName}
+                </p>
                 {detail.companyAddress && (
-                  <p className="mt-0.5 text-xs text-slate-500">
+                  <p className="mt-0.5 text-xs text-slate-600">
                     {detail.companyAddress}
                   </p>
                 )}
-                <p className="mt-2 text-xs font-bold uppercase tracking-wider text-[#FF7900]">
-                  Payslip for {periodLabel}
-                </p>
               </div>
 
-              {/* Employee Info Grid */}
-              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-                <div>
-                  <span className="text-slate-400">Employee Name</span>
-                  <p className="font-semibold text-[#153E63]">
-                    {detail.employeeName}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Employee Code</span>
-                  <p className="font-semibold text-slate-700">
-                    {detail.employeeCode}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Department</span>
-                  <p className="font-semibold text-slate-700">
-                    {detail.departmentName}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Designation</span>
-                  <p className="font-semibold text-slate-700">
-                    {detail.designationName}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">PAN</span>
-                  <p className="font-semibold text-slate-700">
-                    {detail.panNumber || "-"}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">UAN</span>
-                  <p className="font-semibold text-slate-700">
-                    {detail.uanNumber || "-"}
-                  </p>
-                </div>
-              </div>
+              <hr className="my-5 border-slate-300" />
 
-              {/* Attendance Summary */}
-              <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs sm:grid-cols-6">
-                <div>
-                  <span className="text-slate-400">Total</span>
-                  <p className="font-bold text-[#153E63]">
-                    {detail.totalDaysInMonth}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Payable</span>
-                  <p className="font-bold text-emerald-700">
-                    {detail.payableDays}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Present</span>
-                  <p className="font-bold text-slate-700">
-                    {detail.presentDays}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">Leave</span>
-                  <p className="font-bold text-slate-700">
-                    {detail.paidLeaveDays}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">OD</span>
-                  <p className="font-bold text-[#FF7900]">
-                    {detail.outdoorDutyDays}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-slate-400">LOP</span>
-                  <p className="font-bold text-rose-600">{detail.lopDays}</p>
-                </div>
-              </div>
-
-              {/* Earnings vs Deductions */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <div className="bg-[#153E63] px-3 py-2 text-xs font-bold uppercase text-white">
-                    Earnings
+              {/* 2. Employee Information (2-Column Formal Layout) */}
+              <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 sm:gap-8">
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-[130px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Employee Name:
+                    </span>
+                    <span className="text-slate-900 uppercase">
+                      {detail.employeeName}
+                    </span>
                   </div>
-                  <div className="space-y-2 p-3 text-sm">
-                    {detail.earnings.map((e, i) => (
-                      <div key={`earn-${i}`} className="flex justify-between">
-                        <span className="text-slate-600">{e.name}</span>
-                        <span className="font-semibold text-slate-800">
-                          {formatInr(e.amount)}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="flex justify-between border-t border-slate-200 pt-2 font-bold text-[#153E63]">
-                      <span>Total Earnings</span>
-                      <span>{formatInr(detail.totalEarnings)}</span>
-                    </div>
+                  <div className="grid grid-cols-[130px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Employee Id:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.employeeCode}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[130px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Designation:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.designationName}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[130px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Work Location:
+                    </span>
+                    <span className="text-slate-900 uppercase">
+                      {detail.workLocationName || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[130px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Date Joined:
+                    </span>
+                    <span className="text-slate-900">
+                      {formatDateJoined(detail.dateOfJoining || null)}
+                    </span>
                   </div>
                 </div>
 
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <div className="bg-[#FF7900] px-3 py-2 text-xs font-bold uppercase text-white">
-                    Deductions
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      PAN Number:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.panNumber || "-"}
+                    </span>
                   </div>
-                  <div className="space-y-2 p-3 text-sm">
-                    {detail.deductions.length === 0 ? (
-                      <p className="text-xs text-slate-400">No deductions.</p>
-                    ) : (
-                      detail.deductions.map((d, i) => (
-                        <div key={`ded-${i}`} className="flex justify-between">
-                          <span className="text-slate-600">
-                            {d.name}
-                            {(d.source === "Advance" ||
-                              d.source === "Canteen") && (
-                              <span className="ml-1 rounded bg-[#FF7900]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#FF7900]">
-                                {d.source}
-                              </span>
-                            )}
-                          </span>
-                          <span className="font-semibold text-slate-800">
-                            {formatInr(d.amount)}
-                          </span>
-                        </div>
-                      ))
-                    )}
-                    <div className="flex justify-between border-t border-slate-200 pt-2 font-bold text-[#FF7900]">
-                      <span>Total Deductions</span>
-                      <span>{formatInr(detail.totalDeductions)}</span>
-                    </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">UAN:</span>
+                    <span className="text-slate-900">
+                      {detail.uanNumber || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      PF Number:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.pfNumber || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      ESI Number:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.esiNumber || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Bank Account Number:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.bankAccountNumber || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Bank Name:
+                    </span>
+                    <span className="text-slate-900 uppercase">
+                      {detail.bankName || "-"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[150px_1fr] gap-2">
+                    <span className="font-bold text-slate-800">
+                      Payable Days:
+                    </span>
+                    <span className="text-slate-900">
+                      {detail.payableDays} Days
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Net Pay */}
-              <div className="rounded-xl bg-[#153E63]/5 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[#153E63]">
-                    Net Salary Payable
+              <hr className="my-5 border-slate-300" />
+
+              {/* 3. Attendance Summary Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-700 text-xs">
+                  <thead>
+                    <tr className="bg-white">
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        Present Days
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        Absent Days
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        Half Days
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        Leaves
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        OT Hours
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-center font-bold text-slate-900">
+                        Total Fine Hours
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.presentDays ?? 0}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.absentDays ?? detail.lopDays ?? 0}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.halfDays ?? 0}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.paidLeaveDays ?? 0}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.otHours || "0 Mins"}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-center">
+                        {detail.totalFineHours || "00:00 Hrs"}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 4. Earnings and Deductions Unified Side-by-Side Table */}
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full border-collapse border border-slate-700 text-xs">
+                  <thead>
+                    <tr className="bg-white">
+                      <th className="border border-slate-700 px-3 py-2 text-left font-bold text-slate-900">
+                        Earnings
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-right font-bold text-slate-900">
+                        Full
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-right font-bold text-slate-900">
+                        Earned Wages
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-left font-bold text-slate-900">
+                        Deductions
+                      </th>
+                      <th className="border border-slate-700 px-3 py-2 text-right font-bold text-slate-900">
+                        Amount
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from({ length: totalRows }).map((_, idx) => {
+                      const earn =
+                        idx < detail.earnings.length
+                          ? detail.earnings[idx]
+                          : null;
+                      const ded =
+                        idx < detail.deductions.length
+                          ? detail.deductions[idx]
+                          : null;
+
+                      return (
+                        <tr key={`row-${idx}`}>
+                          <td className="h-7 border border-slate-700 px-3 py-1.5 text-left">
+                            {earn ? earn.name : ""}
+                          </td>
+                          <td className="border border-slate-700 px-3 py-1.5 text-right">
+                            {earn
+                              ? formatAmount(
+                                  typeof earn.fullAmount === "number"
+                                    ? earn.fullAmount
+                                    : earn.amount,
+                                )
+                              : ""}
+                          </td>
+                          <td className="border border-slate-700 px-3 py-1.5 text-right">
+                            {earn ? formatAmount(earn.amount) : ""}
+                          </td>
+                          <td className="border border-slate-700 px-3 py-1.5 text-left">
+                            {ded ? ded.name : ""}
+                          </td>
+                          <td className="border border-slate-700 px-3 py-1.5 text-right">
+                            {ded ? formatAmount(ded.amount) : ""}
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {/* Fixed Gross Row */}
+                    <tr>
+                      <td className="border border-slate-700 px-3 py-1.5 font-bold text-slate-900">
+                        Fixed Gross
+                      </td>
+                      <td className="border border-slate-700 px-3 py-1.5 text-right font-bold text-slate-900">
+                        ₹{formatAmount(detail.grossSalary)}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-1.5" />
+                      <td className="border border-slate-700 px-3 py-1.5" />
+                      <td className="border border-slate-700 px-3 py-1.5" />
+                    </tr>
+
+                    {/* Total Earnings / Total Deduction Row */}
+                    <tr>
+                      <td className="border border-slate-700 px-3 py-2 font-bold text-slate-900">
+                        Total Earnings
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2" />
+                      <td className="border border-slate-700 px-3 py-2 text-right font-bold text-slate-900">
+                        {formatCurrency(detail.totalEarnings)}
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 font-bold text-slate-900">
+                        Total Deduction
+                      </td>
+                      <td className="border border-slate-700 px-3 py-2 text-right font-bold text-slate-900">
+                        {formatCurrency(detail.totalDeductions)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 5. Net Payable Section */}
+              <div className="mt-5 border border-slate-700">
+                <div className="flex flex-wrap items-start justify-between gap-2 p-4">
+                  <span className="text-base font-bold text-slate-900">
+                    Total Net Payable
                   </span>
-                  <span className="text-2xl font-extrabold text-[#153E63]">
-                    {formatInr(detail.netSalary)}
-                  </span>
+                  <div className="text-right">
+                    <p className="text-lg font-bold text-slate-900">
+                      {formatCurrency(detail.netSalary)}
+                    </p>
+                    <p className="mt-0.5 text-xs italic text-slate-600">
+                      {detail.netPayInWords}
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-1 text-xs italic text-slate-600">
-                  {detail.netPayInWords}
-                </p>
+                <div className="border-t border-slate-300 px-4 py-2.5 text-xs text-slate-500">
+                  Employee Net Pay (Earnings - Deductions)
+                </div>
               </div>
+
+              <p className="mt-4 text-center text-[11px] text-slate-500">
+                This is a system-generated payslip and does not require a
+                physical signature.
+              </p>
             </div>
           )}
         </div>

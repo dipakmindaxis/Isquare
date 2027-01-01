@@ -29,6 +29,28 @@ interface PrePayrollVerificationSectionProps {
   onRefresh: () => void;
 }
 
+const MONTHS_SHORT: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+const extractIsoDateFromIssue = (issueText: string): string => {
+  const m = issueText.match(/(\d{2})\s+([A-Za-z]{3})\s+(\d{4})/);
+  if (!m) return "";
+  const monthNum = MONTHS_SHORT[m[2].toLowerCase()];
+  return monthNum ? `${m[3]}-${monthNum}-${m[1]}` : "";
+};
+
 const PrePayrollVerificationSection: React.FC<
   PrePayrollVerificationSectionProps
 > = ({ month, year, verification, isLoading, isProcessed, onRefresh }) => {
@@ -256,6 +278,47 @@ const PrePayrollVerificationSection: React.FC<
             </div>
           )}
         </div>
+
+        {/* Inline Attendance Issues list */}
+        {verification && verification.attendanceIssues.length > 0 && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+            <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-amber-800">
+              Attendance Issues ({verification.attendanceIssues.length})
+            </p>
+            <div className="space-y-2">
+              {verification.attendanceIssues.slice(0, 5).map((iss, idx) => {
+                const issueDate = extractIsoDateFromIssue(iss.issue);
+                return (
+                  <div
+                    key={`att-iss-${iss.employeeID}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/70 bg-white px-4 py-2.5 text-sm"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#153E63]">
+                        {iss.employeeName} ({iss.employeeCode})
+                      </span>{" "}
+                      &bull; <span className="text-slate-600">{iss.issue}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/hrms/attendance?fromPayroll=1&month=${month}&year=${year}${
+                            issueDate ? `&date=${issueDate}` : ""
+                          }`,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#153E63] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#103454] cursor-pointer"
+                    >
+                      <span>Fix Punch</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Inline Pending Leaves quick actions */}
         {verification && verification.pendingLeaves.length > 0 && (

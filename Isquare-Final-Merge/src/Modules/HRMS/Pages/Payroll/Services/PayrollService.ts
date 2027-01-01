@@ -6,6 +6,7 @@ export interface PayrollComponentLine {
   type: "Earning" | "Deduction" | string;
   source: "SalaryStructure" | "Statutory" | "Advance" | "Canteen" | string;
   amount: number;
+  fullAmount: number | null;
 }
 
 export interface EmployeePayrollRow {
@@ -137,12 +138,18 @@ export const getPayrollHistory = async (): Promise<
 export const exportPayrollExcel = async (
   month: number,
   year: number,
-): Promise<Blob> => {
+): Promise<{ blob: Blob; fileName: string }> => {
   const res = await apiClient.get<Blob>(`${API_ENDPOINTS.Payroll}/export`, {
     params: { month, year },
     responseType: "blob",
   });
-  return res.data;
+  const disposition = String(res.headers["content-disposition"] || "");
+  const match = disposition.match(/filename\*?=([^;]+)/i);
+  let fileName = `Payroll_Processing_Report_${month}_${year}.xlsx`;
+  if (match && match[1]) {
+    fileName = match[1].replace(/UTF-8''/i, "").replace(/["']/g, "").trim();
+  }
+  return { blob: res.data, fileName };
 };
 
 export const getPayrollVerification = async (

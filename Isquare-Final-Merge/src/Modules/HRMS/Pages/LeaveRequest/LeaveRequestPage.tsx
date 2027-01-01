@@ -258,8 +258,6 @@ const LeaveRequestPage: React.FC = () => {
 
   const tabs: { id: LeaveViewTab; label: string }[] = [
     { id: "my", label: "My Requests" },
-    { id: "team-pending", label: "Team Pending" },
-    { id: "team-history", label: "Team History" },
     ...(isAdminOrHr
       ? [
           { id: "admin-pending" as const, label: "All Pending (HR)" },

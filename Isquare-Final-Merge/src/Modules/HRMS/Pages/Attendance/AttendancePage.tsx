@@ -72,8 +72,13 @@ const AttendancePage: React.FC = () => {
     user && user.employeeId ? Number(user.employeeId) : 0;
 
   const isFromPayroll = searchParams.get("fromPayroll") === "1";
+  const initialDateParam = searchParams.get("date") || "";
 
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayIso());
+  const [selectedDate, setSelectedDate] = useState<string>(
+    /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam)
+      ? initialDateParam
+      : getTodayIso(),
+  );
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [employees, setEmployees] = useState<EmployeeSelectItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);

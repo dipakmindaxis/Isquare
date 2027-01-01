@@ -84,7 +84,10 @@ namespace PayrollManagementAPI.Controllers
             try
             {
                 var (content, fileName) = await _service.ExportExcelCsvAsync(month, year);
-                return File(content, "text/csv; charset=utf-8", fileName);
+                return File(
+                    content,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    fileName);
             }
             catch (ArgumentException ex)
             {
