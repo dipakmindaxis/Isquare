@@ -11,6 +11,8 @@ using CompanyPlatform.Core.Services.Common;
 using CompanyPlatform.Core.Services.Companies;
 using CompanyPlatform.Core.Services.Department;
 using CompanyPlatform.Core.Services.Designation;
+using PayrollManagementAPI.Services.ExpenseClaim;
+
 using CompanyPlatform.Core.Services.Email;
 using CompanyPlatform.Core.Services.EmployeePFDetails;
 using CompanyPlatform.Core.Services.EmployeeTDSDetails;
@@ -112,6 +114,7 @@ using PayrollManagementAPI.Services.EmployeeDocument;
 using PayrollManagementAPI.Services.EmployeeDocuments;
 using PayrollManagementAPI.Services.EmployeeStatutoryDetails;
 using PayrollManagementAPI.Services.ExitChecklistMaster;
+using PayrollManagementAPI.Services.ExpenseClaim;
 using PayrollManagementAPI.Services.ExpenseType;
 using PayrollManagementAPI.Services.Holiday;
 using PayrollManagementAPI.Services.IncomeTaxSlab;
@@ -292,6 +295,8 @@ builder.Services.AddScoped<IProfessionalTaxSlabService, ProfessionalTaxSlabServi
 builder.Services.AddScoped<ISalarySettingPercentageService, SalarySettingPercentageService>();
 builder.Services.AddScoped<IOnboardingService, OnboardingService>();
 builder.Services.AddScoped<IOnboardingChecklistMasterService, OnboardingChecklistMasterService>();
+
+
 builder.Services.AddScoped<ICalendarService, CalendarService>();
 builder.Services.AddScoped<IHolidayService, HolidayService>();
 builder.Services.AddScoped<IWeekOffService, WeekOffService>();
@@ -323,7 +328,9 @@ builder.Services.AddScoped<IActivityTypeService, ActivityTypeService>();
 builder.Services.AddScoped<IActivityLogService, ActivityLogService>();
 builder.Services.AddScoped<ISalesActivityService, SalesActivityService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
-
+builder.Services.AddScoped<
+    IExpenseClaimService,
+    ExpenseClaimService>();
 
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<ITaskCommentService, TaskCommentService>();

@@ -25,6 +25,11 @@ import HolidayMaster from "./Modules/HRMS/Pages/Masters/Holiday/HolidayMaster";
 import WeekOffMaster from "./Modules/HRMS/Pages/Masters/WeekOff/WeekOffMaster";
 import SalarySettingMaster from "./Modules/HRMS/Pages/Masters/SalarySetting/SalarySettingMaster";
 import EmployeeStatutoryMaster from "./Modules/HRMS/Pages/Masters/EmployeeStatutory/EmployeeStatutoryMaster";
+
+import AdminExpenseClaimPage from "./Modules/HRMS/Pages/Masters/ExpenseClaim/Admin/AdminExpenseClaimPage";
+import ExpenseClaimPage from "./Modules/HRMS/Pages/Masters/ExpenseClaim/ExpenseClaimPage";
+import AddEditExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/AddEditExpenseClaim";
+import ViewExpenseClaim from "./Modules/HRMS/Pages/Masters/ExpenseClaim/ViewExpenseClaim";
 import LeaveAllocationPage from "./Modules/HRMS/Pages/Masters/LeaveAllocation/LeaveAllocationPage";
 import LeaveRequestPage from "./Modules/HRMS/Pages/LeaveRequest/LeaveRequestPage";
 import Advances from "./Modules/HRMS/Pages/Advance/Advances";
@@ -207,6 +212,27 @@ const router = createBrowserRouter([
           </PermissionProtectedRoute>
         ),
       },
+      {
+  path: "expense-claims",
+  element: <ExpenseClaimPage />,
+},
+{
+  path: "expense-claims/add",
+  element: <AddEditExpenseClaim />,
+},
+{
+  path: "expense-claims/edit/:id",
+  element: <AddEditExpenseClaim />,
+},
+{
+  path: "expense-claims/view/:id",
+  element: <ViewExpenseClaim />,
+},
+
+{
+  path: "admin/expense-claims",
+  element: <AdminExpenseClaimPage />,
+},
       {
         path: "masters/salary-components",
         element: (

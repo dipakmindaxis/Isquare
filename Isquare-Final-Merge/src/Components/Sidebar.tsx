@@ -53,6 +53,8 @@ export interface MenuItem {
   isHeader?: boolean;
   subMenu?: MenuItem[];
   adminOnly?: boolean;
+  employeeOnly?: boolean;
+
 }
 
 interface SidebarItemProps {
@@ -174,12 +176,26 @@ const masterMenu: MenuItem = {
       to: "/masters/assets",
       formName: "AssetMaster",
     },
+  {
+  icon: <Receipt />,
+  label: "Expense Type Master",
+  to: "/masters/expense-types",
+  formName: "ExpenseType",
+  adminOnly: true,
+},
     {
-      icon: <Receipt />,
-      label: "Expense Type Master",
-      to: "/masters/expense-types",
-      formName: "ExpenseType",
-    },
+  icon: <Briefcase />,
+  label: "Expense Claim",
+  to: "/expense-claims",
+  employeeOnly: true,
+},
+
+{
+  icon: <ClipboardList />,
+  label: "Expense Claim Approval",
+  to: "/admin/expense-claims",
+  adminOnly: true,
+},
     {
       icon: <Layers />,
       label: "Salary Management",
@@ -631,6 +647,11 @@ export const Sidebar = ({ isOpen }: SidebarProps) => {
     );
   }, [user?.role]);
 
+  // ADD THIS CODE BELOW isAdmin
+console.log("Logged In User:", user);
+console.log("User Role:", user?.role);
+console.log("Is Admin:", isAdmin);
+
   const [openMenuLabel, setOpenMenuLabel] = useState<string | null>(null);
   const handleToggle = (label: string) => {
     setOpenMenuLabel((prev) => (prev === label ? null : label));
@@ -741,9 +762,12 @@ export const Sidebar = ({ isOpen }: SidebarProps) => {
 );
   
   const visibleMasterSub =
-    masterMenu.subMenu?.filter(
-      (l) => (!l.formName || hasPermission(l.formName, "CanView")) && (!l.adminOnly || isAdmin),
-    ) || [];
+  masterMenu.subMenu?.filter(
+    (l) =>
+      (!l.formName || hasPermission(l.formName, "CanView")) &&
+      (!l.adminOnly || isAdmin) &&
+      (!l.employeeOnly || !isAdmin),
+  ) || [];
 
  const visibleVmsMenu = getVisibleMenu(vmsMenuConfig);
 

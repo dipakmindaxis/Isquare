@@ -199,6 +199,7 @@ export const API_ENDPOINTS: ApiEndpoints = {
   Call: `${BASE_URL}/Call`,
   Calls: `${BASE_URL}/Call`,
   Meeting: `${BASE_URL}/Meeting`,
+  ExpenseClaim: `${BASE_URL}/ExpenseClaim`,
   Meetings: `${BASE_URL}/Meeting`,
   Reminder: `${BASE_URL}/Reminder`,
   Reminders: `${BASE_URL}/Reminder`,

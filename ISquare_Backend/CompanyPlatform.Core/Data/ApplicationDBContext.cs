@@ -74,11 +74,16 @@ namespace CompanyPlatform.Core.Data
         public DbSet<Sector> Sectors { get; set; }
         public DbSet<WeekOff> WeekOffs { get; set; }
         public DbSet<WeekOffDay> WeekOffDays { get; set; }
+
         public DbSet<WeekOffEmployee> WeekOffEmployees { get; set; }
         public DbSet<CalendarEvents> CalendarEvents { get; set; }
         public DbSet<CalendarEventRecipient> CalendarEventRecipients { get; set; }
         public DbSet<SalesCoordinator> SalesCoordinators{ get; set; }
         public DbSet<SalesAttachment> SalesAttachments { get; set; }
+
+        public DbSet<ExpenseClaim> ExpenseClaims { get; set; }
+        public DbSet<ExpenseClaimDetail> ExpenseClaimDetails { get; set; }
+        public DbSet<ExpenseClaimDocument> ExpenseClaimDocuments { get; set; }
         public DbSet<AddressType> AddressTypes { get; set; }
         public DbSet<PaymentTerm> PaymentTerms { get; set; }
         public DbSet<CustomerArea> CustomerAreas { get; set; }
@@ -921,6 +926,58 @@ namespace CompanyPlatform.Core.Data
 
             builder.Entity<CompanyPlatform.Core.Models.CRM.SalaryStructure>()
                 .HasIndex(s => new { s.EmployeeID, s.EffectiveDate });
+
+            // Expense Claim - Employee
+            builder.Entity<ExpenseClaim>()
+                .HasOne(e => e.Employee)
+                .WithMany()
+                .HasForeignKey(e => e.EmployeeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<ExpenseClaim>()
+                .HasOne(e => e.ApprovedByEmployee)
+                .WithMany()
+                .HasForeignKey(e => e.ApprovedByEmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<ExpenseClaim>()
+                .HasOne(e => e.RejectedByEmployee)
+                .WithMany()
+                .HasForeignKey(e => e.RejectedByEmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<ExpenseClaim>()
+                .HasOne(e => e.PaidByEmployee)
+                .WithMany()
+                .HasForeignKey(e => e.PaidByEmployeeID)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Expense Claim Detail
+            builder.Entity<ExpenseClaimDetail>()
+                .HasOne(d => d.ExpenseClaim)
+                .WithMany(c => c.Details)
+                .HasForeignKey(d => d.ExpenseClaimID)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<ExpenseClaimDetail>()
+                .HasOne(d => d.ExpenseType)
+                .WithMany()
+                .HasForeignKey(d => d.ExpenseTypeID)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Expense Claim Document
+            builder.Entity<ExpenseClaimDocument>()
+                .HasOne(d => d.ExpenseClaimDetail)
+                .WithMany(d => d.Documents)
+                .HasForeignKey(d => d.ExpenseClaimDetailID)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Claim Code Unique Index
+            builder.Entity<ExpenseClaim>()
+                .HasIndex(e => e.ClaimCode)
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
 
             builder.Entity<MonthlySalaryRecord>()
                 .HasOne(m => m.Employee)
